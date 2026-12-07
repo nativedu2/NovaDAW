@@ -1,0 +1,7 @@
+# binarios y temporales
+*.exe
+*.o
+*.bin
+build/
+dist/
+__pycache__/

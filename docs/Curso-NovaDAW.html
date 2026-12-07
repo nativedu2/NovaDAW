@@ -1,0 +1,501 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Curso de NovaDAW y NovaFX — guía completa con ejemplos</title>
+<style>
+  :root{--bg:#121316;--bg2:#17191d;--panel:#1d2024;--panel2:#23272c;--bd:#2e333a;
+        --tx:#e7e9ec;--dim:#9aa0a8;--faint:#6b7178;--gold:#f2c230;--gold2:#c79a24;
+        --green:#7ad29a;--blue:#86b7f0;--purple:#d296f0;--red:#f08a8a;}
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  body{margin:0;background:var(--bg);color:var(--tx);font:16px/1.65 -apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;}
+  a{color:var(--gold);text-decoration:none}
+  a:hover{text-decoration:underline}
+  .wrap{display:flex;max-width:1200px;margin:0 auto}
+  /* índice lateral */
+  nav{position:sticky;top:0;align-self:flex-start;width:280px;height:100vh;overflow:auto;
+      padding:22px 14px 60px;border-right:1px solid var(--bd);background:var(--bg2);font-size:14px}
+  nav h2{font-size:12px;letter-spacing:.08em;color:var(--gold);text-transform:uppercase;margin:18px 8px 6px}
+  nav a{display:block;color:var(--dim);padding:4px 8px;border-radius:6px;line-height:1.35}
+  nav a:hover{background:var(--panel);color:var(--tx);text-decoration:none}
+  nav .lead{display:flex;align-items:center;gap:10px;margin-bottom:8px}
+  nav .dot{width:26px;height:26px;border-radius:50%;background:radial-gradient(circle at 40% 35%,#3a3320,#1b1810);
+           border:2px solid var(--gold);display:flex;align-items:center;justify-content:center}
+  nav .dot b{color:var(--gold);font-size:13px}
+  main{flex:1;min-width:0;padding:34px 40px 120px;max-width:900px}
+  header.top{border-bottom:1px solid var(--bd);padding-bottom:22px;margin-bottom:10px}
+  header.top h1{font-size:30px;margin:0 0 6px}
+  header.top p{color:var(--dim);margin:0}
+  h2.sec{font-size:24px;margin:46px 0 4px;padding-top:16px;border-top:1px solid var(--bd);color:var(--gold)}
+  h3{font-size:19px;margin:28px 0 6px}
+  h4{font-size:16px;margin:20px 0 4px;color:var(--tx)}
+  p{margin:8px 0}
+  ul,ol{margin:8px 0 8px 22px}
+  li{margin:3px 0}
+  code{background:#0d0f12;border:1px solid var(--bd);border-radius:4px;padding:1px 6px;font-size:13.5px;color:#f0d98a}
+  kbd{background:var(--panel2);border:1px solid var(--bd);border-bottom-width:2px;border-radius:5px;padding:1px 7px;font-size:13px;font-family:inherit}
+  .ex{background:linear-gradient(180deg,#191b17,#15160f);border:1px solid #3a3a24;border-left:3px solid var(--gold);
+      border-radius:8px;padding:12px 16px;margin:12px 0}
+  .ex b.t{color:var(--gold);display:block;margin-bottom:3px;font-size:13px;letter-spacing:.04em;text-transform:uppercase}
+  .tip{background:#14181b;border:1px solid var(--bd);border-left:3px solid var(--blue);border-radius:8px;padding:10px 14px;margin:12px 0;color:var(--dim)}
+  .tip b{color:var(--blue)}
+  .warn{background:#1b1514;border:1px solid #4a2e2e;border-left:3px solid var(--red);border-radius:8px;padding:10px 14px;margin:12px 0}
+  .warn b{color:var(--red)}
+  table{border-collapse:collapse;width:100%;margin:12px 0;font-size:14.5px}
+  th,td{border:1px solid var(--bd);padding:7px 10px;text-align:left;vertical-align:top}
+  th{background:var(--panel2);color:var(--gold);font-weight:600}
+  tr:nth-child(even) td{background:#17191d}
+  .card{background:var(--panel);border:1px solid var(--bd);border-radius:12px;padding:4px 20px 16px;margin:16px 0}
+  .pill{display:inline-block;background:var(--panel2);border:1px solid var(--bd);border-radius:20px;padding:2px 12px;font-size:12px;color:var(--dim);margin:0 6px 6px 0}
+  .plug h3{display:flex;align-items:center;gap:10px}
+  .plug .chip{font-size:12px;border-radius:6px;padding:2px 9px;background:#2a2410;color:var(--gold);border:1px solid #3a3320}
+  .q{color:var(--faint);font-size:13px}
+  hr{border:none;border-top:1px solid var(--bd);margin:30px 0}
+  .kbdtable td:first-child{white-space:nowrap}
+  @media(max-width:860px){nav{display:none}main{padding:22px}}
+  @media print{nav{display:none}main{max-width:none;padding:0}body{background:#fff;color:#111}
+    .ex,.tip,.warn,.card{break-inside:avoid}h2.sec{break-before:page}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<nav>
+  <div class="lead"><span class="dot"><b>N</b></span><b>Curso NovaDAW</b></div>
+  <h2>El programa</h2>
+  <a href="#intro">1. Primeros pasos</a>
+  <a href="#interfaz">2. La interfaz</a>
+  <a href="#transporte">3. Transporte y tempo</a>
+  <a href="#pistas">4. Pistas</a>
+  <a href="#arreglo">5. Vista de arreglo</a>
+  <a href="#sesion">6. Vista de sesión (lanzador)</a>
+  <a href="#grabar">7. Grabación</a>
+  <a href="#editor">8. Editor de clip de audio</a>
+  <a href="#warp">9. Warp (estiramiento)</a>
+  <a href="#loop">10. Bucle y marcadores</a>
+  <a href="#midi">11. Editor MIDI (piano roll)</a>
+  <a href="#envolventes">12. Envolventes de clip</a>
+  <a href="#mezclador">13. Mezclador</a>
+  <a href="#dispositivos">14. Efectos e instrumentos</a>
+  <a href="#exportar">15. Exportación</a>
+  <a href="#ia">16. Inteligencia artificial</a>
+  <a href="#atajos">17. Atajos de teclado</a>
+  <h2>Los plugins (NovaFX)</h2>
+  <a href="#p-granreal">Piano · NovaGranReal</a>
+  <a href="#p-guitarra">Guitarra · NovaGuitarra</a>
+  <a href="#p-mono">Sinte · NovaMono</a>
+  <a href="#p-poly">Sinte · NovaPoly</a>
+  <a href="#p-amp">NovaAmp</a>
+  <a href="#p-realce">NovaRealce</a>
+  <a href="#p-valvula">NovaValvula</a>
+  <a href="#p-fuego">NovaFuego</a>
+  <a href="#p-orbita">NovaOrbita</a>
+  <a href="#p-caos">NovaCaos</a>
+  <a href="#p-sala">NovaSala</a>
+  <a href="#p-eco">NovaEco</a>
+  <a href="#p-afina">NovaAfina</a>
+  <a href="#p-quitaeco">NovaQuitaEco</a>
+  <a href="#p-master">NovaMaster</a>
+  <h2>Prácticas</h2>
+  <a href="#practicas">18. Proyectos guiados</a>
+</nav>
+<main>
+<header class="top">
+  <h1>Curso de NovaDAW y NovaFX</h1>
+  <p>Guía completa, paso a paso y con ejemplos, de todas las funciones y botones del programa y de los 15 plugins.</p>
+  <p class="q">Consejo: este documento es navegable con el índice de la izquierda y se puede imprimir o guardar como PDF desde el navegador (Ctrl+P).</p>
+</header>
+
+<!-- ============ 1 ============ -->
+<h2 class="sec" id="intro">1. Primeros pasos</h2>
+<p>NovaDAW es una estación de audio digital (DAW) para Windows, inspirada en el flujo de trabajo de Ableton Live. Sirve para componer, grabar, editar y mezclar música combinando <b>audio</b> y <b>MIDI</b>, con efectos e instrumentos propios (NovaFX) y asistencia por IA.</p>
+<h3>Instalación</h3>
+<ol>
+  <li>Ejecuta <code>NovaDAW-Instalador.exe</code>. Si aparece SmartScreen, pulsa <b>Más información → Ejecutar de todos modos</b>.</li>
+  <li>Ejecuta <code>NovaFX-Instalador.exe</code> para los plugins (elige CLAP y/o VST3).</li>
+  <li>Abre NovaDAW. Crea una pista y empieza.</li>
+</ol>
+<div class="ex"><b class="t">Ejemplo: tu primer sonido</b>
+Pulsa <kbd>Ctrl</kbd>+<kbd>T</kbd> para crear una pista MIDI, arrastra el instrumento <b>NovaGuitarra</b> desde el navegador de dispositivos a la pista y toca notas con el teclado del ordenador o un teclado MIDI. Ya suena.</div>
+
+<!-- ============ 2 ============ -->
+<h2 class="sec" id="interfaz">2. La interfaz</h2>
+<p>La ventana se divide en zonas:</p>
+<ul>
+  <li><b>Barra superior</b>: transporte (play, stop, grabar), tempo, compás, metrónomo y cuantización.</li>
+  <li><b>Lista de pistas</b> (izquierda): cada pista con su nombre, volumen, solo/mute, armado de grabación.</li>
+  <li><b>Zona central</b>: alterna entre <b>Arreglo</b> (línea de tiempo horizontal) y <b>Sesión/Lanzador</b> (rejilla de clips) con <kbd>Tab</kbd>.</li>
+  <li><b>Navegador</b> (lateral): efectos, instrumentos, muestras y presets para arrastrar a las pistas.</li>
+  <li><b>Panel inferior (Editor)</b>: edita el clip seleccionado (ondas de audio, piano roll MIDI, envolventes, dispositivos).</li>
+</ul>
+<div class="tip"><b>Rejilla y ajuste:</b> el imán a la rejilla (snap) se activa/desactiva con <kbd>Ctrl</kbd>+<kbd>4</kbd>. Mantén <kbd>Alt</kbd> mientras arrastras para moverte libre sin imán.</div>
+
+<!-- ============ 3 ============ -->
+<h2 class="sec" id="transporte">3. Transporte y tempo</h2>
+<table>
+<tr><th>Botón / tecla</th><th>Qué hace</th></tr>
+<tr><td><kbd>Espacio</kbd></td><td>Reproducir / parar.</td></tr>
+<tr><td><kbd>Inicio</kbd></td><td>Llevar el cursor al principio (o al inicio del bucle).</td></tr>
+<tr><td>Grabar (●) / <kbd>F9</kbd></td><td>Activar la grabación en las pistas armadas.</td></tr>
+<tr><td>Metrónomo</td><td>Clic de referencia al grabar.</td></tr>
+<tr><td>Tempo (BPM)</td><td>Velocidad del proyecto; arrastra el número o escríbelo.</td></tr>
+<tr><td>Bucle (loop)</td><td>Define una región que se repite; arrástrala en la regla.</td></tr>
+</table>
+<div class="ex"><b class="t">Ejemplo: ensayar un fragmento en bucle</b>
+Arrastra en la regla superior para marcar 4 compases, activa el bucle y pulsa <kbd>Espacio</kbd>: ese tramo se repetirá para que practiques o ajustes.</div>
+
+<!-- ============ 4 ============ -->
+<h2 class="sec" id="pistas">4. Pistas</h2>
+<p>Tipos de pista:</p>
+<ul>
+  <li><b>Audio</b>: graba y reproduce sonido (voz, guitarra, muestras).</li>
+  <li><b>MIDI/Instrumento</b>: notas que tocan un instrumento (NovaGuitarra, NovaGranReal, sintes…).</li>
+  <li><b>Retorno</b>: recibe envíos para efectos compartidos (una reverb para varias pistas).</li>
+  <li><b>Grupo</b>: agrupa varias pistas bajo un mismo fader.</li>
+</ul>
+<p>Cada pista tiene: <b>nombre</b> (doble clic para renombrar), <b>Volumen</b>, <b>Pan</b>, <b>Solo</b> (S), <b>Mute</b> (M) y <b>Armar</b> (para grabar).</p>
+<div class="ex"><b class="t">Ejemplo: una reverb compartida</b>
+Crea una pista de <b>Retorno</b>, ponle <b>NovaSala</b>. En tus pistas de voz y guitarra sube el <b>Envío</b> a ese retorno: ambas comparten la misma reverb y la mezcla queda cohesionada.</div>
+
+<!-- ============ 5 ============ -->
+<h2 class="sec" id="arreglo">5. Vista de arreglo</h2>
+<p>Es la línea de tiempo donde montas la canción de principio a fin.</p>
+<h4>Trabajar con clips</h4>
+<ul>
+  <li><b>Mover</b>: arrastra el clip (con imán a la rejilla).</li>
+  <li><b>Redimensionar</b>: arrastra el borde. En audio, el <b>modo de borde</b> (botón <code>Borde:</code> en el editor) decide qué hace: <b>Recortar</b>, <b>Estirar</b> (warp) o <b>Repetir</b>.</li>
+  <li><b>Cortar/Dividir</b>: con la herramienta de corte o el atajo, parte el clip en el cursor.</li>
+  <li><b>Duplicar</b>: <kbd>Ctrl</kbd>+<kbd>D</kbd> repite el clip a continuación.</li>
+  <li><b>Fundidos</b>: arrastra las esquinas superiores del clip de audio para fade in/out.</li>
+</ul>
+<div class="ex"><b class="t">Ejemplo: alargar un loop de batería sin cortar</b>
+Selecciona el clip, en el editor pon <b>Borde: Repetir</b> y arrastra el borde derecho 8 compases: el loop se rellena con copias cuadradas a la rejilla.</div>
+
+<!-- ============ 6 ============ -->
+<h2 class="sec" id="sesion">6. Vista de sesión (lanzador)</h2>
+<p>Pulsa <kbd>Tab</kbd> para la rejilla de clips, al estilo Live, ideal para improvisar y montar por partes.</p>
+<ul>
+  <li><b>Slot</b>: cada celda contiene un clip. El triángulo ▶ lo lanza.</li>
+  <li><b>Escena</b>: una fila; lanza todos los clips de esa fila a la vez.</li>
+  <li><b>Cuantización de lanzamiento</b>: cuándo arrancan realmente los clips/escenas (1/4, 1 compás, etc.). En el menú contextual → <i>Cuantización de lanzamiento</i>.</li>
+  <li><b>Follow actions</b> (acciones de seguimiento): qué pasa cuando un clip termina (Parar, Otra vez, Siguiente, Anterior, Cualquiera…), con probabilidad A/B.</li>
+</ul>
+<h4>Atajos de la sesión</h4>
+<ul>
+  <li><kbd>1</kbd>–<kbd>8</kbd>: lanzar las escenas 1 a 8.</li>
+  <li><kbd>Enter</kbd>: lanzar el clip seleccionado.</li>
+  <li>Doble clic en un clip: abrirlo en el editor.</li>
+</ul>
+<div class="ex"><b class="t">Ejemplo: una estructura que se encadena sola</b>
+En un clip de estrofa pon follow action <b>Siguiente</b> tras 8 compases, y en el estribillo <b>Otra vez</b> con 50% y <b>Siguiente</b> 50%: la canción irá avanzando y variando sola mientras improvisas encima.</div>
+
+<!-- ============ 7 ============ -->
+<h2 class="sec" id="grabar">7. Grabación</h2>
+<h4>Audio</h4>
+<ol>
+  <li>Arma la pista de audio (botón de armado) y elige la entrada.</li>
+  <li>Activa el metrónomo si quieres referencia.</li>
+  <li>Pulsa grabar y toca.</li>
+</ol>
+<div class="tip"><b>Auto-Warp:</b> si está activo (menú contextual → <i>Auto-Warp al importar</i>), lo que grabes queda cuadrado al tempo y seguirá el proyecto si cambias el BPM.</div>
+<h4>MIDI</h4>
+<p>Arma la pista de instrumento y toca: las notas se graban en un clip. Con el <b>bucle</b> activo, cada vuelta <b>añade</b> notas sin borrar las anteriores (overdub por capas): perfecto para montar una batería golpe a golpe.</p>
+<div class="ex"><b class="t">Ejemplo: batería por capas</b>
+Activa bucle de 2 compases y grabando: primera vuelta el bombo, segunda la caja, tercera los hats. Cada instrumento se suma al mismo clip.</div>
+
+<!-- ============ 8 ============ -->
+<h2 class="sec" id="editor">8. Editor de clip de audio</h2>
+<p>Doble clic en un clip de audio abre el editor inferior con la forma de onda y todos los controles tipo Live.</p>
+<h4>Controles (perillas del clip)</h4>
+<table>
+<tr><th>Control</th><th>Función</th></tr>
+<tr><td>Gain</td><td>Ganancia del clip (independiente del volumen de pista).</td></tr>
+<tr><td>Fade In / Fade Out</td><td>Fundidos de entrada y salida.</td></tr>
+<tr><td>Curva de fundido</td><td>Forma del fundido: lineal, convexa o cóncava.</td></tr>
+<tr><td>Warp</td><td>Activa el estiramiento temporal (ver sección 9).</td></tr>
+<tr><td>BPM original</td><td>Tempo con el que se grabó la muestra.</td></tr>
+<tr><td>Transpose</td><td>Tono en semitonos (−48…+48).</td></tr>
+<tr><td>Detune</td><td>Afinación fina en cents (−50…+50).</td></tr>
+<tr><td>Reverse</td><td>Reproduce el clip al revés.</td></tr>
+<tr><td>Loop</td><td>Activa el bucle del clip (ver sección 10).</td></tr>
+<tr><td>HiQ</td><td>Warp de alta calidad (más CPU).</td></tr>
+<tr><td>Fade (anticlic)</td><td>Micro-fundido en los extremos y el punto de bucle para que no chasquee.</td></tr>
+</table>
+<h4>Botones de acción</h4>
+<ul>
+  <li><b>Consolidar</b>: "hornea" el clip (warp, tono, fundidos) a un audio nuevo plano, fijado a la rejilla.</li>
+  <li><b>Borde: Recortar / Estirar / Repetir</b>: comportamiento del borde al arrastrar.</li>
+</ul>
+<div class="ex"><b class="t">Ejemplo: afinar una voz una tercera arriba</b>
+Pon <b>Transpose</b> a +4 y activa <b>Warp</b> (modo Complex): la voz sube de tono conservando la duración. Si quieres el efecto "ardilla" clásico, usa el modo <b>Re-Pitch</b>.</div>
+
+<!-- ============ 9 ============ -->
+<h2 class="sec" id="warp">9. Warp (estiramiento temporal)</h2>
+<p>El warp adapta el audio al tempo del proyecto. Hay <b>6 modos</b>, cada uno óptimo para un material:</p>
+<table>
+<tr><th>Modo</th><th>Ideal para</th></tr>
+<tr><td>Complex</td><td>Mezclas completas, material variado.</td></tr>
+<tr><td>Complex Pro</td><td>Como Complex pero con grano más largo y fino.</td></tr>
+<tr><td>Beats</td><td>Batería y percusión (preserva los golpes/transitorios).</td></tr>
+<tr><td>Tones</td><td>Voz e instrumentos melódicos sostenidos.</td></tr>
+<tr><td>Texture</td><td>Ambientes, pads, texturas.</td></tr>
+<tr><td>Re-Pitch</td><td>Remuestrea: el tono cambia con el tempo (como una cinta).</td></tr>
+</table>
+<p>Clic derecho sobre el clip → <b>Modo de warp</b> para elegirlo y para las acciones: <b>Warp como bucle de 1/2/4 compases</b>, <b>Warp recto desde el principio</b>, <b>Quitar el warp</b>.</p>
+<h4>En el editor</h4>
+<ul>
+  <li><b>Warp todo</b>: cuadra el clip entero a la rejilla de principio a fin.</li>
+  <li><b>:2 / ×2</b>: mitad o doble de beats (si el tempo se detectó al doble/mitad).</li>
+  <li><b>Marcadores</b>: doble clic sobre la onda añade/quita un marcador; arrástralo para warpear ese punto.</li>
+  <li><b>HiQ</b>: mejor calidad.</li>
+</ul>
+<div class="ex"><b class="t">Ejemplo: cuadrar un loop ajeno a tu tempo</b>
+Importa el loop, pulsa <b>Warp como bucle de 4 compases</b>: NovaDAW lo interpreta como 4 compases y lo estira a tu BPM. Si suena a doble velocidad, pulsa <b>:2</b>.</div>
+
+<!-- ============ 10 ============ -->
+<h2 class="sec" id="loop">10. Bucle del clip y marcadores</h2>
+<p>Activa <b>Loop</b> en el editor para que el clip repita una región internamente, sin duplicar.</p>
+<ul>
+  <li>Sobre la onda aparecen tres asas: <b>inicio</b> y <b>fin</b> del bucle (verdes) y el <b>arranque/Start</b> (naranja).</li>
+  <li>Con Loop activo, arrastrar el borde del clip define cuántos beats ocupa repitiendo.</li>
+  <li>El <b>Start</b> fija dónde empieza la reproducción antes de caer en el bucle (doble clic lo reinicia).</li>
+</ul>
+<div class="ex"><b class="t">Ejemplo: un pad infinito de 2 compases</b>
+Activa Loop, coloca las asas verdes en una zona estable de 2 compases y estira el borde del clip 32 compases: suena continuo sin cortes (activa <b>Fade</b> anticlic si notas un clic en el empalme).</div>
+
+<!-- ============ 11 ============ -->
+<h2 class="sec" id="midi">11. Editor MIDI (piano roll)</h2>
+<p>Doble clic en un clip MIDI abre el piano roll.</p>
+<ul>
+  <li><b>Dibujar notas</b>: clic en la rejilla; arrastra el borde para la duración.</li>
+  <li><b>Mover</b>: arrastra; con imán se cuadra a la rejilla.</li>
+  <li><b>Velocidad</b>: la franja inferior; arrastra para la intensidad de cada nota.</li>
+  <li><b>Borrar</b>: clic derecho sobre la nota.</li>
+  <li><b>Cuantizar</b>: alinea las notas a la rejilla.</li>
+</ul>
+<div class="ex"><b class="t">Ejemplo: un arpegio de guitarra</b>
+Con NovaGuitarra en la pista, dibuja un acorde (p. ej. Am: A-C-E) y desplaza ligeramente cada nota en el tiempo para que suene arpegiado; sube la velocidad de la nota más aguda para destacarla.</div>
+
+<!-- ============ 12 ============ -->
+<h2 class="sec" id="envolventes">12. Envolventes de clip (automatización)</h2>
+<p>Dibuja cómo cambia un parámetro a lo largo del clip. Puedes tener <b>varias a la vez</b>.</p>
+<ul>
+  <li>Clic derecho en el clip → <b>Envolventes del clip</b> → elige destino: Volumen, Panorama, un parámetro de un dispositivo de la pista, o (en audio) <b>Transpose</b>/<b>Detune</b>.</li>
+  <li>En la franja del editor: clic añade punto, arrastra mueve, clic derecho borra. Con varias, el botón <b>◀▶</b> cambia cuál editas.</li>
+</ul>
+<div class="ex"><b class="t">Ejemplo: un filtro que se abre + paneo que se mueve</b>
+En una pista con NovaAmp o un filtro, añade una envolvente al parámetro de corte que suba a lo largo de 8 compases, y otra de <b>Panorama</b> que vaya de izquierda a derecha: las dos actúan a la vez.</div>
+
+<!-- ============ 13 ============ -->
+<h2 class="sec" id="mezclador">13. Mezclador</h2>
+<p>Cada pista tiene su tira de mezcla:</p>
+<ul>
+  <li><b>Fader</b> de volumen y <b>medidor</b> de nivel.</li>
+  <li><b>Pan</b> (panorama izquierda/derecha).</li>
+  <li><b>Solo</b> / <b>Mute</b>.</li>
+  <li><b>Envíos</b> a las pistas de retorno.</li>
+  <li><b>Crossfader</b> (A/B) para transiciones.</li>
+  <li><b>Cadena de dispositivos</b>: efectos en serie.</li>
+</ul>
+<div class="tip"><b>Anchura/mono/fase:</b> usa el dispositivo <b>Utility</b> para ajustar la imagen estéreo, pasar a mono o invertir la fase.</div>
+
+<!-- ============ 14 ============ -->
+<h2 class="sec" id="dispositivos">14. Efectos e instrumentos internos</h2>
+<p>Arrastra cualquiera desde el navegador a una pista. Categorías: Dinámica, Distorsión, EQ y filtros, Modulación, Espacio, Utilidad, Realce, Restauración, Sinte, Piano, Guitarra, efectos MIDI (arpegiador, acordes, escala, groove). Los <b>plugins NovaFX</b> (CLAP/VST3) se cubren en la segunda parte del curso.</p>
+<div class="ex"><b class="t">Ejemplo: cadena típica de voz</b>
+NovaQuitaEco (quitar sala) → EQ (limpiar graves) → NovaValvula (compresión) → de-esser → NovaSala en un envío. Orden: primero arreglar, luego dar forma, al final espacio.</div>
+
+<!-- ============ 15 ============ -->
+<h2 class="sec" id="exportar">15. Exportación</h2>
+<p>Menú <b>Exportar audio</b>:</p>
+<ul>
+  <li><b>WAV 16/24/32</b>, <b>AIFF</b>, <b>FLAC</b>: la mezcla completa.</li>
+  <li><b>Solo el contenido (sin cola)</b>: recorta al tramo con audio.</li>
+  <li><b>Para bucle (solo el loop)</b>: exactamente la región de loop, sin cola, para que enlace sin cortes.</li>
+  <li><b>Stems</b>: cada pista a un archivo (también con las variantes "solo el contenido" y "para bucle").</li>
+  <li><b>MIDI</b>: exporta el proyecto como archivo MIDI.</li>
+</ul>
+<div class="ex"><b class="t">Ejemplo: un loop para vender/compartir</b>
+Marca el bucle de 4 compases y usa <b>Para bucle</b>: el WAV resultante empalma perfecto al repetirlo.</div>
+
+<!-- ============ 16 ============ -->
+<h2 class="sec" id="ia">16. Inteligencia artificial (ComfyUI)</h2>
+<p>NovaDAW integra IA de audio vía ComfyUI en segundo plano. Funciones típicas:</p>
+<ul>
+  <li><b>Separar</b> una canción en pistas (voz, batería, bajo, otros).</li>
+  <li><b>Audio → MIDI</b>: extraer la melodía/acordes de un audio.</li>
+  <li><b>Generar</b> audio o música a partir de una descripción.</li>
+  <li><b>Voz</b>: transformación de voz.</li>
+</ul>
+<ol>
+  <li>Instala la IA con <code>instalar-ia.cmd</code> (descarga ComfyUI portable y los modelos).</li>
+  <li>Arranca ComfyUI; NovaDAW se conecta solo.</li>
+  <li>Elige la función y aplica sobre el clip o la pista.</li>
+</ol>
+<div class="tip"><b>VRAM:</b> los flujos están preparados para caber en 8 GB de VRAM. Si falta un modelo, usa <code>descargar-modelos.cmd</code>.</div>
+
+<!-- ============ 17 ============ -->
+<h2 class="sec" id="atajos">17. Atajos de teclado</h2>
+<table class="kbdtable">
+<tr><th>Atajo</th><th>Acción</th></tr>
+<tr><td><kbd>Espacio</kbd></td><td>Reproducir / parar</td></tr>
+<tr><td><kbd>Ctrl</kbd>+<kbd>T</kbd></td><td>Nueva pista</td></tr>
+<tr><td><kbd>Ctrl</kbd>+<kbd>N</kbd></td><td>Nuevo proyecto</td></tr>
+<tr><td><kbd>Ctrl</kbd>+<kbd>S</kbd></td><td>Guardar</td></tr>
+<tr><td><kbd>Ctrl</kbd>+<kbd>Z</kbd> / <kbd>Ctrl</kbd>+<kbd>Y</kbd></td><td>Deshacer / rehacer</td></tr>
+<tr><td><kbd>Ctrl</kbd>+<kbd>D</kbd></td><td>Duplicar clip</td></tr>
+<tr><td><kbd>Ctrl</kbd>+<kbd>4</kbd></td><td>Imán a la rejilla on/off</td></tr>
+<tr><td><kbd>Alt</kbd> (arrastrando)</td><td>Mover sin imán</td></tr>
+<tr><td><kbd>Tab</kbd></td><td>Cambiar entre Arreglo y Sesión</td></tr>
+<tr><td><kbd>1</kbd>–<kbd>8</kbd></td><td>Lanzar escenas (en sesión)</td></tr>
+<tr><td><kbd>Enter</kbd></td><td>Lanzar clip seleccionado / ir al inicio</td></tr>
+</table>
+
+<!-- ======================= PLUGINS ======================= -->
+<h2 class="sec" id="plugins-top">Segunda parte · Los plugins NovaFX</h2>
+<p>Todos tienen la misma estética (panel oscuro, perillas doradas, navegador de presets arriba, botón <b>ACTIVO</b> y medidores). Doble clic o arrastra un valor para ajustarlo; usa las flechas ◀▶ para pasar presets.</p>
+
+<div class="card plug" id="p-granreal">
+<h3>🎹 NovaGranReal <span class="chip">Instrumento · Piano</span></h3>
+<p>Piano de cola real muestreado. Trae muestras reales de fábrica (se instalan solas) y admite más.</p>
+<p><span class="pill">Vol</span><span class="pill">Brillo</span><span class="pill">Dyn (dinámica)</span><span class="pill">Ancho (estéreo)</span><span class="pill">Afin</span><span class="pill">Atq / Rel</span><span class="pill">Capas (2/4/8/16)</span></p>
+<div class="ex"><b class="t">Ejemplo</b>Para un piano íntimo: Brillo bajo, Dyn alto (responde a la velocidad) y Ancho ~50%. Para pop: Brillo alto y Capas 4.</div>
+</div>
+
+<div class="card plug" id="p-guitarra">
+<h3>🎸 NovaGuitarra <span class="chip">Instrumento · Guitarra</span></h3>
+<p>Guitarra MIDI con tres cuerpos y texturas. Suena al instante (cuerda modelada) y usa muestras reales incluidas.</p>
+<p><span class="pill">Cuerpo (Española/Acústica/Eléctrica)</span><span class="pill">Vol</span><span class="pill">Brillo</span><span class="pill">Caja</span><span class="pill">Sostenido</span><span class="pill">Texturas</span><span class="pill">Dyn</span><span class="pill">Estéreo</span><span class="pill">Afinación</span></p>
+<div class="ex"><b class="t">Ejemplo</b>Balada con nylon: Cuerpo <i>Española</i>, Brillo 45%, Caja 70%, Sostenido 65%, Texturas 0. Fondo de cine: Cuerpo <i>Eléctrica</i>, Texturas 60%, Estéreo 100%.</div>
+</div>
+
+<div class="card plug" id="p-mono">
+<h3>🎛️ NovaMono <span class="chip">Instrumento · Sinte</span></h3>
+<p>Sinte monofónico analógico para bajos y solos.</p>
+<p><span class="pill">Osciladores</span><span class="pill">Filtro (corte/resonancia)</span><span class="pill">Envolventes</span><span class="pill">Glide</span><span class="pill">Drive</span></p>
+<div class="ex"><b class="t">Ejemplo</b>Bajo de sierra: un oscilador diente de sierra, filtro con corte medio y algo de resonancia, envolvente de filtro con decay corto; añade Glide para bajos ligados.</div>
+</div>
+
+<div class="card plug" id="p-poly">
+<h3>🎛️ NovaPoly <span class="chip">Instrumento · Sinte</span></h3>
+<p>Sinte polifónico analógico para acordes y pads.</p>
+<p><span class="pill">Osciladores + detune</span><span class="pill">Filtro</span><span class="pill">ADSR</span><span class="pill">Unísono</span><span class="pill">Modulación</span></p>
+<div class="ex"><b class="t">Ejemplo</b>Pad cálido: ataque y release largos, detune suave entre osciladores, filtro medio; toca acordes abiertos.</div>
+</div>
+
+<div class="card plug" id="p-amp">
+<h3>🔊 NovaAmp <span class="chip">Efecto · Guitarra</span></h3>
+<p>Amplificadores, pantallas y pedales para guitarra.</p>
+<p><span class="pill">Ganancia</span><span class="pill">EQ (graves/medios/agudos)</span><span class="pill">Pantalla/cab</span><span class="pill">Presencia</span><span class="pill">Puerta de ruido</span></p>
+<div class="ex"><b class="t">Ejemplo</b>Rock rítmico: ganancia media-alta, medios presentes, pantalla 4x12, puerta de ruido para silencios limpios.</div>
+</div>
+
+<div class="card plug" id="p-realce">
+<h3>✨ NovaRealce <span class="chip">Efecto · Realce de guitarra</span></h3>
+<p>Embellecedor: da cuerpo, presencia y aire a la guitarra (o bajo/voz) en un solo efecto.</p>
+<p><span class="pill">Cuerpo</span><span class="pill">Presencia</span><span class="pill">Aire</span><span class="pill">Armónicos (exciter)</span><span class="pill">Compacta</span><span class="pill">Amplitud</span><span class="pill">Mezcla</span><span class="pill">Salida</span></p>
+<div class="ex"><b class="t">Ejemplo</b>Que la guitarra "salga" en la mezcla: Presencia +3 dB, Aire +2 dB, Armónicos 30%, Amplitud 120%. Compara con <b>Bypass</b>.</div>
+</div>
+
+<div class="card plug" id="p-valvula">
+<h3>🎚️ NovaValvula <span class="chip">Efecto · Compresor</span></h3>
+<p>Compresor de válvulas con saturación.</p>
+<p><span class="pill">Umbral</span><span class="pill">Ratio</span><span class="pill">Ataque/Release</span><span class="pill">Saturación</span><span class="pill">Makeup</span></p>
+<div class="ex"><b class="t">Ejemplo</b>Voz constante: ratio 3:1, ataque medio, release automático, baja el umbral hasta 3-6 dB de reducción; algo de saturación para calidez.</div>
+</div>
+
+<div class="card plug" id="p-fuego">
+<h3>🔥 NovaFuego <span class="chip">Efecto · Distorsión</span></h3>
+<p>Distorsión con filtro y modelador de transitorios.</p>
+<p><span class="pill">Drive</span><span class="pill">Tono/Filtro</span><span class="pill">Transitorios</span><span class="pill">Mezcla</span></p>
+<div class="ex"><b class="t">Ejemplo</b>Batería con pegada: drive moderado en paralelo (Mezcla ~40%) y realza transitorios para que el ataque corte.</div>
+</div>
+
+<div class="card plug" id="p-orbita">
+<h3>🌀 NovaOrbita <span class="chip">Efecto · Modulación</span></h3>
+<p>Chorus, flanger y phaser con carácter.</p>
+<p><span class="pill">Modo</span><span class="pill">Velocidad (rate)</span><span class="pill">Profundidad</span><span class="pill">Feedback</span><span class="pill">Mezcla</span></p>
+<div class="ex"><b class="t">Ejemplo</b>Guitarra limpia más ancha: modo Chorus, velocidad lenta, profundidad media, Mezcla 30%.</div>
+</div>
+
+<div class="card plug" id="p-caos">
+<h3>⚡ NovaCaos <span class="chip">Efecto · Multiefecto</span></h3>
+<p>Glitch, stutter y efectos secuenciados.</p>
+<p><span class="pill">Patrón/secuencia</span><span class="pill">Repeticiones</span><span class="pill">Filtro</span><span class="pill">Mezcla</span></p>
+<div class="ex"><b class="t">Ejemplo</b>Remate de transición: activa el stutter sincronizado a 1/16 en el último compás antes del estribillo.</div>
+</div>
+
+<div class="card plug" id="p-sala">
+<h3>🏛️ NovaSala <span class="chip">Efecto · Reverb</span></h3>
+<p>Salas, cámaras, catedrales y espacios infinitos.</p>
+<p><span class="pill">Tamaño</span><span class="pill">Decaimiento</span><span class="pill">Predelay</span><span class="pill">Amortiguación</span><span class="pill">Mezcla</span></p>
+<div class="ex"><b class="t">Ejemplo</b>Voz con profundidad sin ensuciar: ponla en un retorno, predelay 20-30 ms, decaimiento medio, amortiguación alta, Mezcla 100% (el envío controla la cantidad).</div>
+</div>
+
+<div class="card plug" id="p-eco">
+<h3>🔁 NovaEco <span class="chip">Efecto · Delay</span></h3>
+<p>Cinta, analógico, digital y difuso, con ping-pong.</p>
+<p><span class="pill">Tiempo (sincronizado)</span><span class="pill">Feedback</span><span class="pill">Modo (cinta/analógico…)</span><span class="pill">Ping-pong</span><span class="pill">Mezcla</span></p>
+<div class="ex"><b class="t">Ejemplo</b>Eco rítmico: tiempo 1/8 punteado, feedback medio, modo cinta para que los ecos se oscurezcan, ping-pong para que reboten entre canales.</div>
+</div>
+
+<div class="card plug" id="p-afina">
+<h3>🎤 NovaAfina <span class="chip">Efecto · Voz</span></h3>
+<p>Afinador automático: escalas, velocidad y formantes.</p>
+<p><span class="pill">Escala/Tonalidad</span><span class="pill">Velocidad de corrección</span><span class="pill">Formantes</span><span class="pill">Mezcla</span></p>
+<div class="ex"><b class="t">Ejemplo</b>Corrección natural: elige la tonalidad de la canción y una velocidad media. Efecto "auto-tune duro": velocidad al máximo.</div>
+</div>
+
+<div class="card plug" id="p-quitaeco">
+<h3>🧹 NovaQuitaEco <span class="chip">Efecto · Restauración</span></h3>
+<p>Quita-eco: reduce la reverb/eco conservando los transitorios (voces, diálogos, grabaciones).</p>
+<p><span class="pill">Cantidad</span><span class="pill">Reducción máx.</span><span class="pill">Velocidad</span><span class="pill">Sensibilidad</span><span class="pill">Mezcla</span></p>
+<div class="ex"><b class="t">Ejemplo</b>Voz grabada en salón: ponlo el primero de la cadena, Cantidad ~55%, Reducción máx. 12 dB; mira las barras por banda y baja la Mezcla a 80% para un resultado natural.</div>
+</div>
+
+<div class="card plug" id="p-master">
+<h3>🏁 NovaMaster <span class="chip">Efecto · Masterización</span></h3>
+<p>Cadena de máster: tono, pegamento, aire, amplitud, loudness y limitador.</p>
+<p><span class="pill">Graves / Agudos</span><span class="pill">Pegamento (glue)</span><span class="pill">Aire</span><span class="pill">Amplitud</span><span class="pill">Volumen (loudness)</span><span class="pill">Techo</span></p>
+<div class="ex"><b class="t">Ejemplo</b>Máster para streaming: carga el preset <i>Streaming</i>, Techo −1 dB, sube Volumen hasta que suene competitivo sin que el limitador bombee.</div>
+</div>
+
+<div class="warn"><b>Importante:</b> ponlo solo en el bus máster (la pista principal), nunca en pistas individuales, y como último efecto de la cadena.</div>
+
+<!-- ============ 18 ============ -->
+<h2 class="sec" id="practicas">18. Proyectos guiados (practica todo junto)</h2>
+
+<h3>Proyecto A · Una maqueta de guitarra y voz</h3>
+<ol>
+  <li>Pista MIDI con <b>NovaGuitarra</b> (Española): graba o dibuja los acordes.</li>
+  <li>Añade <b>NovaRealce</b> a la guitarra para que brille.</li>
+  <li>Pista de audio: graba la voz (con Auto-Warp activo).</li>
+  <li>En la voz: <b>NovaQuitaEco</b> → EQ → <b>NovaValvula</b>; y un envío a <b>NovaSala</b>.</li>
+  <li>Si la voz desafina, <b>NovaAfina</b> en la tonalidad del tema.</li>
+  <li>Exporta con <b>Solo el contenido</b>.</li>
+</ol>
+
+<h3>Proyecto B · Un beat en la vista de sesión</h3>
+<ol>
+  <li>Pon cuantización de lanzamiento a <b>1 compás</b>.</li>
+  <li>Clips de batería, bajo (NovaMono) y acordes (NovaPoly) en varias escenas.</li>
+  <li>Warpea los loops de batería con el modo <b>Beats</b>.</li>
+  <li>Lanza escenas con <kbd>1</kbd>–<kbd>4</kbd> e improvisa; añade follow actions para que varíe solo.</li>
+  <li>Graba la sesión al arreglo y termina la estructura.</li>
+</ol>
+
+<h3>Proyecto C · Masterizar</h3>
+<ol>
+  <li>En el bus máster: EQ suave → <b>NovaMaster</b>.</li>
+  <li>Ajusta Graves/Agudos, sube Pegamento ~30%, Aire al gusto.</li>
+  <li>Techo −1 dB y Volumen hasta el loudness objetivo.</li>
+  <li>Exporta <b>WAV 24 bits</b> (mezcla) y, si hace falta, <b>stems</b>.</li>
+</ol>
+
+<hr>
+<p class="q">Curso de NovaDAW y NovaFX · todas las funciones, botones y plugins con ejemplos. Imprímelo con Ctrl+P si lo quieres en PDF.</p>
+</main>
+</div>
+</body>
+</html>
