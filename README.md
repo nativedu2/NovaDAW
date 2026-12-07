@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <a href="../../releases"><b>⬇️ Descargar (Releases)</b></a> &nbsp;·&nbsp;
+  <a href="descargas/NovaDAW-Instalador-v6.4.zip?raw=1"><b>⬇️ Descargar NovaDAW (instalador)</b></a> &nbsp;·&nbsp;
   <a href="docs/NovaDAW-Manual.pdf"><b>📘 Manual (PDF)</b></a> &nbsp;·&nbsp;
   <a href="#donativos"><b>💛 Donar</b></a>
 </p>
@@ -37,9 +37,13 @@ Gracias de corazón. 💛
 
 ## Descargar e instalar
 
-En la pestaña **[Releases](../../releases)** tienes los binarios listos para Windows. **No hace falta instalar nada más ni compilar.**
+Binario listo para Windows. **No hace falta compilar nada.**
 
-- **`NovaDAW-Instalador.exe`** — instalador único con el programa **NovaDAW** y los **36 plugins NovaFX** (VST3 y CLAP) en un solo paquete.
+1. Descarga **[`descargas/NovaDAW-Instalador-v6.4.zip`](descargas/NovaDAW-Instalador-v6.4.zip?raw=1)** (≈85 MB).
+2. Descomprime el ZIP (botón derecho → Extraer todo).
+3. Ejecuta **`NovaDAW-Instalador-v6.4.exe`**.
+
+El instalador único trae el programa **NovaDAW** y los **36 plugins NovaFX** (VST3 y CLAP) en un solo paquete.
 
 Durante la instalación puedes elegir:
 - ✅ Instalar los **plugins NovaFX** en las carpetas estándar (`Archivos comunes\VST3` y `\CLAP`).
