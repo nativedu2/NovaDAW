@@ -5,15 +5,18 @@
 <h1 align="center">NovaDAW&nbsp;+&nbsp;NovaFX</h1>
 
 <p align="center">
-  <b>Una estación de audio digital (DAW) completa y 36 plugins — libres y gratuitos.</b><br>
+  <b>Una estación de audio digital (DAW) completa y 38 plugins — libres y gratuitos.</b><br>
   Windows&nbsp;x64&nbsp;·&nbsp;VST3&nbsp;·&nbsp;CLAP&nbsp;·&nbsp;ASIO&nbsp;/&nbsp;WASAPI&nbsp;·&nbsp;Interfaz en&nbsp;Español&nbsp;/&nbsp;English
 </p>
 
 <p align="center">
-  <a href="descargas/NovaDAW-Instalador-v6.4.zip?raw=1"><b>⬇️ Descargar NovaDAW (instalador)</b></a> &nbsp;·&nbsp;
+  <a href="descargas/NovaDAW-Instalador-v6.5.zip?raw=1"><b>⬇️ Descargar NovaDAW (instalador)</b></a> &nbsp;·&nbsp;
   <a href="docs/NovaDAW-Manual.pdf"><b>📘 Manual (PDF)</b></a> &nbsp;·&nbsp;
+  <a href="NOTAS-DE-VERSION.md"><b>📝 Novedades</b></a> &nbsp;·&nbsp;
   <a href="#donativos"><b>💛 Donar</b></a>
 </p>
+
+<p align="center"><sub>Versión 6.5 · instalador firmado por 43aye3 (SHA-256)</sub></p>
 
 ---
 
@@ -39,11 +42,13 @@ Gracias de corazón. 💛
 
 Binario listo para Windows. **No hace falta compilar nada.**
 
-1. Descarga **[`descargas/NovaDAW-Instalador-v6.4.zip`](descargas/NovaDAW-Instalador-v6.4.zip?raw=1)** (≈85 MB).
+1. Descarga **[`descargas/NovaDAW-Instalador-v6.5.zip`](descargas/NovaDAW-Instalador-v6.5.zip?raw=1)** (≈86 MB).
 2. Descomprime el ZIP (botón derecho → Extraer todo).
-3. Ejecuta **`NovaDAW-Instalador-v6.4.exe`**.
+3. Ejecuta **`NovaDAW-Instalador-v6.5.exe`**.
 
-El instalador único trae el programa **NovaDAW** y los **36 plugins NovaFX** (VST3 y CLAP) en un solo paquete.
+El instalador único trae el programa **NovaDAW** y los **38 plugins NovaFX** (VST3 y CLAP) en un solo paquete.
+
+> El instalador está **firmado por 43aye3** (SHA-256). Al ser un certificado propio, Windows puede mostrar el aviso de SmartScreen; para que reconozca la firma, instala el certificado público siguiendo [`descargas/Firma-43aye3-LEEME.txt`](descargas/Firma-43aye3-LEEME.txt).
 
 Durante la instalación puedes elegir:
 - ✅ Instalar los **plugins NovaFX** en las carpetas estándar (`Archivos comunes\VST3` y `\CLAP`).
@@ -71,7 +76,7 @@ La interfaz está en **español e inglés**. Al abrir NovaDAW por primera vez se
 - **Automatización**, grooves, instrumentos internos, racks y macros.
 - Complementos de **IA opcionales**: separación en pistas, audio→MIDI (tablatura + cifrado) y generación.
 
-### 🎚️ NovaFX — 36 plugins (VST3 + CLAP)
+### 🎚️ NovaFX — 38 plugins (VST3 + CLAP)
 
 Instrumentos y efectos listos para usar en NovaDAW o en cualquier DAW compatible:
 
@@ -102,7 +107,7 @@ Instrumentos y efectos listos para usar en NovaDAW o en cualquier DAW compatible
 </tr>
 </table>
 
-<sub>…y más (EQ, compresores, modelador de transitorios NovaTrans, groovebox NovaPads de 16 pads, etc.). La lista completa está en el manual.</sub>
+<sub>…y más: masterizadores <b>NovaGtrMaster</b> (guitarra, todos los estilos) y <b>NovaVozMaster</b> (voz), EQ, compresores, modelador de transitorios NovaTrans, groovebox NovaPads de 16 pads, etc. La lista completa está en el manual.</sub>
 
 ---
 

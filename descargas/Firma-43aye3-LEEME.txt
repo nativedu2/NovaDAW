@@ -1,0 +1,26 @@
+FIRMA DIGITAL DE 43AYE3
+=======================
+El instalador NovaDAW-Instalador-v6.5.exe está firmado digitalmente con el
+certificado de 43aye3 (firma SHA-256). Al ver las Propiedades del .exe ->
+pestaña "Firmas digitales" aparecerá "43aye3" como firmante, y la firma
+garantiza que el archivo no ha sido manipulado desde que se firmó.
+
+IMPORTANTE (certificado autofirmado):
+El certificado es autofirmado, no emitido por una Autoridad de Certificación
+comercial. Por eso Windows, por defecto, seguirá mostrando el aviso de
+"editor desconocido / SmartScreen" al ejecutarlo, porque no reconoce la firma
+como de confianza. Esto es normal y no significa que el archivo sea inseguro.
+
+PARA QUE WINDOWS CONFÍE EN LA FIRMA (opcional):
+Instala el certificado público "Firma-43aye3.cer" en los editores de confianza:
+  1. Doble clic en Firma-43aye3.cer -> "Instalar certificado".
+  2. Elige "Equipo local" (requiere administrador) y pulsa Siguiente.
+  3. "Colocar todos los certificados en el siguiente almacén" -> Examinar ->
+     "Editores de confianza" (Trusted Publishers) -> Aceptar -> Finalizar.
+  4. (Opcional, para quitar del todo el aviso) repite colocándolo también en
+     "Entidades de certificación raíz de confianza".
+Tras esto, la firma de 43aye3 aparecerá como verificada y sin aviso.
+
+Para una firma reconocida por Windows en cualquier PC sin instalar nada, haría
+falta un certificado de firma de código emitido por una CA comercial a nombre
+de 43aye3 (de pago).
