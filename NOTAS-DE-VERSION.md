@@ -5,6 +5,10 @@ Historial de cambios del proyecto. La descarga está siempre en
 
 ---
 
+## v6.6 — Comping arreglado (una pista por toma)
+- El modo de grabación por defecto vuelve a ser **Tomas (comping)**: al grabar sobre algo que ya existe, **cada toma va a su propio carril** (una pista por toma) y la pista principal muestra la *comp* (lo que se oye). Ya no se pierde ninguna toma ni se graba todo en una sola pista.
+- El **overdub** (fundir MIDI / sound-on-sound de audio) y el **looper** siguen disponibles: cambia de modo con **Mayús+O** o en *Editar → Modo de grabación*.
+
 ## v6.5 — Fiabilidad, looper de audio y dos masterizadores
 
 **Fiabilidad**
