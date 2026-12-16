@@ -5,6 +5,30 @@ Historial de cambios del proyecto. La descarga está siempre en
 
 ---
 
+## v9.23 — Efectos pro, cuantización de audio, comping a color y presets de voz
+
+> **Nota sobre la numeración:** a partir de esta versión la numeración pública **coincide con la del propio programa** (la que ves en el título de la ventana y en *Ayuda → Acerca de*). Por eso saltamos de la 6.6 a la **9.23**. Es una actualización normal; en winget aparece como versión superior.
+
+**Efectos nuevos (internos del DAW)**
+- **Modelador de transitorios** — más pegada o más cuerpo en baterías, guitarras y percusión, sin umbral.
+- **De-esser** — quita sibilancias ("eses") de la voz con compresión de banda dividida y modo *Escuchar*.
+- **Imager estéreo** — anchura M/S con graves en mono para una base sólida.
+- **Exciter (realce de aire)** — brillo y presencia generando armónicos de agudos.
+
+**Grabación y edición**
+- **Cuantización de audio a la rejilla.** Detecta los golpes (transitorios) de voz/guitarra y los **alinea a los pulsos** de la canción estirando el audio con warp. Manual con **Ctrl+Mayús+Q** o automática al grabar; rejilla elegible **1/4, 1/8, 1/16 o 1/32** (menú *Editar*).
+- **Comping a color.** Cada trozo que subes a la pista principal **conserva el color de la toma de la que viene**, así ves de un vistazo de qué carril procede cada parte. Además, los trozos se **cuadran a la rejilla de compases** al subirlos.
+- Recordatorio: **claqueta de entrada** de 1, 2 o 4 compases en *Opciones → Claqueta antes de grabar*.
+
+**Presets de voz (de fábrica)**
+- Nuevos presets **"Voz nasal"** que aparecen solos en el menú de presets de cada plugin de voz (EQ, compresor, de-esser, exciter, saturador, transitorios, imager, reverb, chorus, puerta, limitador, multibanda y afinador). Están calculados a partir del **análisis de una voz grave real** (recorte de graves y "caja", apertura de la nasalidad, realce de presencia y aire).
+- Nueva cadena completa **"Voz · Grave nasal"** en *Macro de mezcla* de la pista.
+
+**Plugins**
+- **NovaFX: 42 plugins** (VST3 y CLAP).
+
+---
+
 ## v6.6 — Comping arreglado (una pista por toma)
 - El modo de grabación por defecto vuelve a ser **Tomas (comping)**: al grabar sobre algo que ya existe, **cada toma va a su propio carril** (una pista por toma) y la pista principal muestra la *comp* (lo que se oye). Ya no se pierde ninguna toma ni se graba todo en una sola pista.
 - El **overdub** (fundir MIDI / sound-on-sound de audio) y el **looper** siguen disponibles: cambia de modo con **Mayús+O** o en *Editar → Modo de grabación*.

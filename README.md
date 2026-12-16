@@ -5,50 +5,112 @@
 <h1 align="center">NovaDAW&nbsp;+&nbsp;NovaFX</h1>
 
 <p align="center">
-  <b>Una estación de audio digital (DAW) completa y 38 plugins — libres y gratuitos.</b><br>
+  <b>Una estación de audio digital (DAW) completa y 42 plugins — libres y gratuitos.</b><br>
   Windows&nbsp;x64&nbsp;·&nbsp;VST3&nbsp;·&nbsp;CLAP&nbsp;·&nbsp;ASIO&nbsp;/&nbsp;WASAPI&nbsp;·&nbsp;Interfaz en&nbsp;Español&nbsp;/&nbsp;English
 </p>
 
 <p align="center">
-  <a href="descargas/NovaDAW-Instalador-v6.6.zip?raw=1"><b>⬇️ Descargar NovaDAW (instalador)</b></a> &nbsp;·&nbsp;
+  <a href="https://github.com/nativedu2/NovaDAW/releases/latest"><b>⬇️ Descargar NovaDAW 9.23 (instalador)</b></a> &nbsp;·&nbsp;
   <a href="docs/NovaDAW-Manual.pdf"><b>📘 Manual (PDF)</b></a> &nbsp;·&nbsp;
   <a href="NOTAS-DE-VERSION.md"><b>📝 Novedades</b></a> &nbsp;·&nbsp;
-  <a href="#donativos"><b>💛 Donar</b></a>
+  <a href="#-donativos"><b>💛 Donar</b></a>
 </p>
 
-<p align="center"><sub>Versión 6.6 · instalador firmado por 43aye3 (SHA-256)</sub></p>
+<p align="center">
+  <img alt="Versión" src="https://img.shields.io/badge/versi%C3%B3n-9.23-f5c400">
+  <img alt="Plataforma" src="https://img.shields.io/badge/Windows-x64-2d2d2d">
+  <img alt="Formatos" src="https://img.shields.io/badge/VST3%20%C2%B7%20CLAP-gold">
+  <img alt="Licencia" src="https://img.shields.io/badge/licencia-GPL--2.0-blue">
+  <img alt="Precio" src="https://img.shields.io/badge/precio-gratis-brightgreen">
+</p>
+
+<p align="center"><sub>Versión 9.23 · instalador firmado por 43aye3 (SHA-256)</sub></p>
 
 ---
 
-## Quiénes somos
+<p align="center">
+  <img src="img/capturas/daw-arreglo.png" alt="NovaDAW — arreglo multipista con plugins NovaFX" width="100%">
+  <br><sub>Arreglo multipista con los plugins NovaFX (NovaSala, NovaMono, NovaAmp) abiertos.</sub>
+</p>
 
-Somos un proyecto independiente de **software libre**. No somos una empresa ni buscamos beneficio: desarrollamos herramientas de producción musical de nivel profesional —una DAW completa (**NovaDAW**) y un set de plugins (**NovaFX**)— y las publicamos gratis para que cualquiera pueda crear música sin pagar licencias caras.
+## Qué es NovaDAW
 
-## Por qué hacemos software libre
+**NovaDAW** es una estación de trabajo de audio digital **escrita en C, nativa para Windows**, con un flujo inspirado en los grandes secuenciadores pero **100 % libre y gratuita**. Graba, edita, mezcla y masteriza música completa sin pagar licencias. Se acompaña de **NovaFX**, una suite de **42 plugins** (VST3 y CLAP) que también funcionan en otras DAW.
 
-Creemos que la creatividad no debería depender del dinero. Una DAW profesional y sus plugins cuestan cientos de euros, y eso deja fuera a mucha gente con talento pero sin recursos: estudiantes, familias, países donde ese precio es inalcanzable. Nuestro objetivo es que esa barrera desaparezca.
+### Lo que puede hacer
 
-## Donativos
-
-El proyecto es y será gratuito. Si te ha servido y quieres ayudar a que siga creciendo, puedes dejar un donativo voluntario. Cada aportación va a mantener el proyecto y a seguir desarrollándolo para quienes no pueden pagar estas herramientas.
-
-> 👉 **[Donar con PayPal](https://www.paypal.com/donate/?business=info%4043aye3.es&item_name=NovaDAW%20-%20software%20libre&currency_code=EUR)** &nbsp;·&nbsp; PayPal: **info@43aye3.es**
-
-Gracias de corazón. 💛
+- 🎙️ **Grabación multipista** (mono y estéreo), con **comping por tomas** en carriles y **claqueta de entrada** (1/2/4 compases).
+- 🧲 **Cuantización de audio a la rejilla**: alinea los golpes de voz/guitarra a los pulsos de la canción con warp.
+- 🎛️ **Mezclador** completo: volumen, panorama, envíos, grupos, retornos, crossfader A/B, M/S, automatización.
+- 🎹 **Editor** de MIDI (piano roll) y de audio (ganancia, fundidos, warp, transitorios, automatización).
+- 🧩 **60+ efectos e instrumentos internos** + **42 plugins NovaFX** (VST3/CLAP) + carga de tus propios VST3/CLAP.
+- 🎚️ **Masterización** con medición **LUFS** y **true-peak**, limitador, dither y normalización al exportar.
+- 💾 **Exportación** a WAV / AIFF / FLAC / MP3, y **proyectos portables** (.ndz) para compartir con audios incluidos.
+- 🛟 **Autoguardado y recuperación** ante cierres inesperados.
+- 🌍 **Interfaz bilingüe** español / inglés.
+- 🔌 Audio por **ASIO** (mínima latencia) o **WASAPI**.
 
 ---
 
-## Descargar e instalar
+## ✨ Novedades de la 9.23
+
+- **4 efectos pro nuevos:** Modelador de transitorios, De-esser, Imager estéreo y Exciter.
+- **Cuantización de audio a la rejilla** (manual con `Ctrl+Mayús+Q` o automática al grabar).
+- **Comping a color:** cada trozo subido conserva el color de su toma y se cuadra a los compases.
+- **Presets "Voz nasal" de fábrica** en todos los plugins de voz, calculados a partir del análisis de una voz grave real.
+- **La numeración pública pasa a coincidir con la del programa** (9.23).
+
+> Historial completo en **[NOTAS-DE-VERSION.md](NOTAS-DE-VERSION.md)**.
+
+---
+
+## 📸 Capturas
+
+<p align="center">
+  <img src="img/capturas/daw-mezclador.png" alt="Explorador, arreglo y mezclador" width="100%">
+  <br><sub>Explorador de sonidos, arreglo y mezclador a la vez.</sub>
+</p>
+
+<p align="center">
+  <img src="img/capturas/novamaster.png" alt="NovaMaster — masterización con LUFS y true-peak" width="100%">
+  <br><sub><b>NovaMaster</b>: cadena de masterización con analizador, medición LUFS, true-peak y limitador.</sub>
+</p>
+
+<p align="center">
+  <img src="img/capturas/novamaster-generos.png" alt="NovaMaster con presets por género" width="100%">
+  <br><sub>Presets de masterización por género, listos para empezar.</sub>
+</p>
+
+### Algunos plugins NovaFX
+
+<p align="center">
+  <img src="img/NovaSala.png" width="32%">
+  <img src="img/NovaAmp.png" width="32%">
+  <img src="img/NovaMono.png" width="32%">
+  <img src="img/NovaMaster.png" width="32%">
+  <img src="img/NovaFuego.png" width="32%">
+  <img src="img/NovaGranReal.png" width="32%">
+</p>
+
+---
+
+## 📥 Descargar e instalar
 
 Binario listo para Windows. **No hace falta compilar nada.**
 
-1. Descarga **[`descargas/NovaDAW-Instalador-v6.6.zip`](descargas/NovaDAW-Instalador-v6.6.zip?raw=1)** (≈86 MB).
-2. Descomprime el ZIP (botón derecho → Extraer todo).
-3. Ejecuta **`NovaDAW-Instalador-v6.6.exe`**.
+1. Descarga el instalador desde **[Releases](https://github.com/nativedu2/NovaDAW/releases/latest)** → `NovaDAW-Instalador-v9.23.zip`.
+2. Descomprime el ZIP (botón derecho → *Extraer todo*).
+3. Ejecuta **`NovaDAW-9.23-Instalador.exe`**.
 
-El instalador único trae el programa **NovaDAW** y los **38 plugins NovaFX** (VST3 y CLAP) en un solo paquete.
+El instalador único trae el programa **NovaDAW** y los **42 plugins NovaFX** (VST3 y CLAP) en un solo paquete.
 
-> El instalador está **firmado por 43aye3** (SHA-256). Al ser un certificado propio, Windows puede mostrar el aviso de SmartScreen; para que reconozca la firma, instala el certificado público siguiendo [`descargas/Firma-43aye3-LEEME.txt`](descargas/Firma-43aye3-LEEME.txt).
+### Con winget
+
+```powershell
+winget install 43aye3.NovaDAW
+```
+
+> El instalador está **firmado por 43aye3** (SHA-256). Al ser un certificado propio, Windows puede mostrar el aviso de SmartScreen ("Editor desconocido"): pulsa *Más información → Ejecutar de todos modos*. Para que Windows reconozca la firma, instala el certificado público siguiendo [`descargas/Firma-43aye3-LEEME.txt`](descargas/Firma-43aye3-LEEME.txt).
 
 Durante la instalación puedes elegir:
 - ✅ Instalar los **plugins NovaFX** en las carpetas estándar (`Archivos comunes\VST3` y `\CLAP`).
@@ -56,76 +118,36 @@ Durante la instalación puedes elegir:
 
 **Requisitos:** Windows 10/11 de 64 bits. Para la latencia más baja se recomienda un driver **ASIO** (p. ej. [ASIO4ALL](https://www.asio4all.org/)); también funciona con **WASAPI**.
 
-## Idioma · Language
+---
 
-La interfaz está en **español e inglés**. Al abrir NovaDAW por primera vez se pregunta el idioma, y se puede cambiar cuando quieras en **Opciones → Idioma / Language**.
+## 📚 Documentación
 
-> *The interface is available in **Spanish and English**. NovaDAW asks for the language on first launch; change it anytime in **Options → Language**.*
+- 📘 **[Manual de NovaDAW (PDF)](docs/NovaDAW-Manual.pdf)** — guía completa del programa.
+- 📙 **[Manual de NovaDAW y NovaFX (PDF)](docs/Manual-NovaDAW-y-NovaFX.pdf)** — programa + plugins.
+- 🎓 **[Curso de NovaDAW (PDF)](docs/Curso-NovaDAW.pdf)** · **[versión web](docs/Curso-NovaDAW.html)** — de cero a producir.
+- 📝 **[Notas de versión](NOTAS-DE-VERSION.md)** — todo el control de cambios.
+- 🔒 **[Privacidad](PRIVACIDAD.md)** · ⚖️ **[Terceros / licencias](THIRD-PARTY.md)**
 
 ---
 
-## Qué incluye
+## 🌍 Idioma · Language
 
-### 🎛️ NovaDAW — la estación de audio
-- Multipista con **arreglo** y **lanzador de clips/escenas** (vista de sesión, estilo clip-launcher).
-- Motor de audio **ASIO** y **WASAPI**, mezclador con envíos, pistas de retorno y máster con limitador de seguridad.
-- Aloja plugins **VST3** y **CLAP** de terceros, con host endurecido: un plugin que falle **no tumba el programa**.
-- **Warp** profesional (el audio sigue el tempo del proyecto) con caché de alta calidad, marcadores de warp y **rejilla de pulsos a elección**.
-- Editor de notas (**piano roll**), editor de **tablatura** y **partitura**, acordes por escala y humanización.
-- Grabación de audio y MIDI con modos **Overdub / Tomas / Reemplazar**, en **mono o estéreo**, claqueta y compensación de latencia.
-- **Automatización**, grooves, instrumentos internos, racks y macros.
-- Complementos de **IA opcionales**: separación en pistas, audio→MIDI (tablatura + cifrado) y generación.
-
-### 🎚️ NovaFX — 38 plugins (VST3 + CLAP)
-
-Instrumentos y efectos listos para usar en NovaDAW o en cualquier DAW compatible:
-
-<table>
-<tr>
-<td align="center"><img src="img/NovaGranReal.png" width="80"><br><b>NovaGranReal</b><br><sub>Piano de cola</sub></td>
-<td align="center"><img src="img/NovaPoly.png" width="80"><br><b>NovaPoly</b><br><sub>Sinte polifónico</sub></td>
-<td align="center"><img src="img/NovaMono.png" width="80"><br><b>NovaMono</b><br><sub>Sinte / bajo mono</sub></td>
-<td align="center"><img src="img/NovaGuitarra.png" width="80"><br><b>NovaGuitarra</b><br><sub>Guitarra</sub></td>
-</tr>
-<tr>
-<td align="center"><img src="img/NovaAmp.png" width="80"><br><b>NovaAmp</b><br><sub>Ampli de guitarra</sub></td>
-<td align="center"><img src="img/NovaValvula.png" width="80"><br><b>NovaValvula</b><br><sub>Saturación de válvulas</sub></td>
-<td align="center"><img src="img/NovaFuego.png" width="80"><br><b>NovaFuego</b><br><sub>Distorsión</sub></td>
-<td align="center"><img src="img/NovaCaos.png" width="80"><br><b>NovaCaos</b><br><sub>Modulación / caos</sub></td>
-</tr>
-<tr>
-<td align="center"><img src="img/NovaSala.png" width="80"><br><b>NovaSala</b><br><sub>Reverb</sub></td>
-<td align="center"><img src="img/NovaEco.png" width="80"><br><b>NovaEco</b><br><sub>Delay / eco</sub></td>
-<td align="center"><img src="img/NovaOrbita.png" width="80"><br><b>NovaOrbita</b><br><sub>Modulación espacial</sub></td>
-<td align="center"><img src="img/NovaQuitaEco.png" width="80"><br><b>NovaQuitaEco</b><br><sub>Control de eco</sub></td>
-</tr>
-<tr>
-<td align="center"><img src="img/NovaAfina.png" width="80"><br><b>NovaAfina</b><br><sub>Afinación</sub></td>
-<td align="center"><img src="img/NovaTune.png" width="80"><br><b>NovaTune</b><br><sub>Corrección de tono</sub></td>
-<td align="center"><img src="img/NovaRealce.png" width="80"><br><b>NovaRealce</b><br><sub>Realce / exciter</sub></td>
-<td align="center"><img src="img/NovaMaster.png" width="80"><br><b>NovaMaster</b><br><sub>Masterización</sub></td>
-</tr>
-</table>
-
-<sub>…y más: masterizadores <b>NovaGtrMaster</b> (guitarra, todos los estilos) y <b>NovaVozMaster</b> (voz), EQ, compresores, modelador de transitorios NovaTrans, groovebox NovaPads de 16 pads, etc. La lista completa está en el manual.</sub>
+La interfaz está en **español e inglés**. Al primer arranque se pregunta el idioma; se puede cambiar luego en *Opciones → Idioma / Language*.
 
 ---
 
-## Documentación
+## 💛 Donativos
 
-Toda la documentación está en la carpeta **[`docs/`](docs/)**:
+El proyecto es y será **gratuito**. Si te ha servido y quieres ayudar a que siga creciendo, puedes dejar un donativo voluntario. Cada aportación va a mantener el proyecto y a seguir desarrollándolo para quienes no pueden pagar estas herramientas.
 
-| Documento | Descripción |
-|---|---|
-| **[Manual de NovaDAW (PDF)](docs/NovaDAW-Manual.pdf)** | Manual de usuario completo, con capturas y explicación de cada función. |
-| **[Manual de NovaDAW y NovaFX (PDF)](docs/Manual-NovaDAW-y-NovaFX.pdf)** | Manual que incluye además cada plugin de NovaFX. |
-| **[Curso de NovaDAW (PDF)](docs/Curso-NovaDAW.pdf)** · [HTML](docs/Curso-NovaDAW.html) | Curso paso a paso para empezar desde cero. |
+> 👉 **[Donar con PayPal](https://www.paypal.com/donate/?business=info%4043aye3.es&item_name=NovaDAW%20-%20software%20libre&currency_code=EUR)** &nbsp;·&nbsp; PayPal: **info@43aye3.es**
+
+Gracias de corazón. 💛
 
 ---
 
-## Licencia
+## Quiénes somos
 
-Programa **gratuito** para todo el mundo. Distribuido bajo **GPL v2 o posterior** — ver [LICENSE](LICENSE).
-El programa usa componentes de terceros (por ejemplo la biblioteca **Rubber Band**, GPL, para el estirado de audio); ver [THIRD-PARTY.md](THIRD-PARTY.md).
+Somos un proyecto independiente de **software libre**. No somos una empresa ni buscamos beneficio: desarrollamos herramientas de producción musical de nivel profesional —una DAW completa (**NovaDAW**) y un set de plugins (**NovaFX**)— y las publicamos gratis para que cualquiera pueda crear música sin pagar licencias caras.
 
-<p align="center"><sub>Hecho con cariño para que cualquiera pueda hacer música. 🎵</sub></p>
+<p align="center"><sub>© 43aye3 · Licencia GPL-2.0 · Hecho con cariño para la gente que hace música.</sub></p>

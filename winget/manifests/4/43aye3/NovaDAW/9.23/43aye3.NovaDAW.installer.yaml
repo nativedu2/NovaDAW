@@ -1,0 +1,27 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.installer.1.6.0.schema.json
+PackageIdentifier: 43aye3.NovaDAW
+PackageVersion: "9.23"
+Platform:
+  - Windows.Desktop
+MinimumOSVersion: 10.0.0.0
+InstallerType: zip
+NestedInstallerType: exe
+NestedInstallerFiles:
+  - RelativeFilePath: NovaDAW-9.23-Instalador.exe
+Scope: machine
+InstallModes:
+  - interactive
+  - silent
+  - silentWithProgress
+InstallerSwitches:
+  Silent: /S
+  SilentWithProgress: /S
+UpgradeBehavior: install
+ElevationRequirement: elevatesSelf
+ReleaseDate: 2026-12-16
+Installers:
+  - Architecture: x64
+    InstallerUrl: https://github.com/nativedu2/NovaDAW/releases/download/v9.23/NovaDAW-Instalador-v9.23.zip
+    InstallerSha256: B45A3B2EF101C82D364FE9B792D788FA4F9FF00BBF4D554F593206B61248D63E
+ManifestType: installer
+ManifestVersion: 1.6.0

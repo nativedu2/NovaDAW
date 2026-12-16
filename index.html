@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NovaDAW + NovaFX — DAW libre y gratuita para Windows</title>
+<meta name="description" content="NovaDAW: estación de audio digital completa y 42 plugins NovaFX (VST3/CLAP), libres y gratuitos para Windows. Grabación multipista, comping, warp, masterización con LUFS.">
+<style>
+  :root{
+    --bg:#0e0e10; --bg2:#141417; --card:#17171b; --line:#2a2a30;
+    --txt:#e9e9ec; --dim:#a0a0a8; --gold:#f5c400; --gold2:#ffd84d;
+    --violet:#7b4df0;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;font-family:-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+       background:var(--bg);color:var(--txt);line-height:1.6;-webkit-font-smoothing:antialiased}
+  a{color:var(--gold2);text-decoration:none}
+  a:hover{text-decoration:underline}
+  .wrap{max-width:1100px;margin:0 auto;padding:0 20px}
+  /* hero */
+  .hero{position:relative;overflow:hidden;border-bottom:1px solid var(--line);
+    background:radial-gradient(1200px 500px at 50% -10%, rgba(123,77,240,.18), transparent 60%),
+               radial-gradient(900px 400px at 80% 0%, rgba(245,196,0,.10), transparent 60%),var(--bg)}
+  .hero .wrap{padding:64px 20px 40px;text-align:center}
+  .logo{display:inline-flex;align-items:center;gap:12px;font-weight:800;font-size:15px;letter-spacing:.14em;color:var(--dim)}
+  .logo .dot{width:10px;height:10px;border-radius:50%;background:var(--gold);box-shadow:0 0 14px var(--gold)}
+  h1{font-size:clamp(34px,6vw,64px);margin:18px 0 6px;letter-spacing:-.02em;font-weight:800}
+  h1 .fx{background:linear-gradient(90deg,var(--gold),var(--gold2));-webkit-background-clip:text;background-clip:text;color:transparent}
+  .sub{font-size:clamp(16px,2.3vw,21px);color:var(--dim);max-width:720px;margin:0 auto 10px}
+  .badges{margin:14px 0 26px;display:flex;gap:8px;justify-content:center;flex-wrap:wrap}
+  .badge{font-size:12px;color:var(--dim);border:1px solid var(--line);border-radius:999px;padding:5px 12px;background:var(--bg2)}
+  .cta{display:flex;gap:14px;justify-content:center;flex-wrap:wrap;margin-top:8px}
+  .btn{display:inline-block;padding:14px 26px;border-radius:12px;font-weight:700;font-size:16px}
+  .btn.primary{background:linear-gradient(180deg,var(--gold2),var(--gold));color:#161300;box-shadow:0 10px 30px rgba(245,196,0,.25)}
+  .btn.primary:hover{text-decoration:none;filter:brightness(1.05)}
+  .btn.ghost{border:1px solid var(--line);color:var(--txt);background:var(--bg2)}
+  .btn.ghost:hover{text-decoration:none;border-color:var(--gold)}
+  .shot{margin:40px auto 0;border:1px solid var(--line);border-radius:14px;overflow:hidden;
+        box-shadow:0 30px 80px rgba(0,0,0,.5);max-width:1000px}
+  .shot img{display:block;width:100%}
+  /* sections */
+  section{padding:64px 0;border-bottom:1px solid var(--line)}
+  h2{font-size:clamp(24px,3.6vw,34px);margin:0 0 6px;letter-spacing:-.01em}
+  .lead{color:var(--dim);margin:0 0 30px;max-width:720px}
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:18px}
+  .feat{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:20px}
+  .feat .ic{font-size:24px}
+  .feat h3{margin:10px 0 6px;font-size:17px}
+  .feat p{margin:0;color:var(--dim);font-size:14.5px}
+  /* gallery */
+  .gal{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:16px}
+  .gal figure{margin:0;background:var(--card);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+  .gal img{display:block;width:100%}
+  .gal figcaption{padding:10px 14px;color:var(--dim);font-size:13.5px}
+  .plugins{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;margin-top:22px}
+  .plugins img{width:100%;border:1px solid var(--line);border-radius:10px;background:#000}
+  /* changelog */
+  .new{background:var(--card);border:1px solid var(--line);border-left:3px solid var(--gold);border-radius:12px;padding:20px 22px}
+  .new ul{margin:10px 0 0;padding-left:20px}
+  .new li{margin:7px 0;color:var(--dim)}
+  .new li b{color:var(--txt)}
+  /* docs */
+  .docs{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px}
+  .doc{display:block;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:18px}
+  .doc:hover{border-color:var(--gold);text-decoration:none}
+  .doc b{display:block;color:var(--txt)}
+  .doc span{color:var(--dim);font-size:14px}
+  .donate{text-align:center;background:
+     radial-gradient(700px 300px at 50% 0%, rgba(245,196,0,.10), transparent 60%),var(--bg)}
+  code{background:#000;border:1px solid var(--line);border-radius:6px;padding:2px 8px;color:var(--gold2);font-size:14px}
+  footer{padding:36px 0;color:var(--dim);text-align:center;font-size:14px}
+  .mut{color:var(--dim);font-size:13px}
+</style>
+</head>
+<body>
+
+<header class="hero">
+  <div class="wrap">
+    <div class="logo"><span class="dot"></span> NOVADAW&nbsp;·&nbsp;NOVAFX</div>
+    <h1>Haz música sin límites.<br><span class="fx">Gratis.</span></h1>
+    <p class="sub">Una estación de audio digital completa y <b>42 plugins NovaFX</b> para Windows. Libre, gratuita y en español. Graba, edita, mezcla y masteriza.</p>
+    <div class="badges">
+      <span class="badge">Versión 9.23</span>
+      <span class="badge">Windows x64</span>
+      <span class="badge">VST3 · CLAP</span>
+      <span class="badge">ASIO / WASAPI</span>
+      <span class="badge">Español / English</span>
+      <span class="badge">GPL-2.0</span>
+    </div>
+    <div class="cta">
+      <a class="btn primary" href="https://github.com/nativedu2/NovaDAW/releases/latest">⬇️ Descargar NovaDAW 9.23</a>
+      <a class="btn ghost" href="docs/NovaDAW-Manual.pdf">📘 Manual (PDF)</a>
+      <a class="btn ghost" href="#donativos">💛 Donar</a>
+    </div>
+    <div class="shot"><img src="img/capturas/daw-arreglo.png" alt="NovaDAW — arreglo multipista con plugins"></div>
+    <p class="mut" style="margin-top:12px">Arreglo multipista con los plugins NovaFX abiertos.</p>
+  </div>
+</header>
+
+<section>
+  <div class="wrap">
+    <h2>Todo lo que necesitas para producir</h2>
+    <p class="lead">Un flujo moderno y rápido, con grabación profesional, edición potente y masterización con medición real.</p>
+    <div class="grid">
+      <div class="feat"><div class="ic">🎙️</div><h3>Grabación multipista</h3><p>Mono y estéreo, comping por tomas en carriles y claqueta de entrada de 1, 2 o 4 compases.</p></div>
+      <div class="feat"><div class="ic">🧲</div><h3>Cuantización de audio</h3><p>Alinea los golpes de voz y guitarra a los pulsos de la canción estirando el audio con warp.</p></div>
+      <div class="feat"><div class="ic">🎛️</div><h3>Mezclador completo</h3><p>Volumen, panorama, envíos, grupos, retornos, crossfader A/B, M/S y automatización.</p></div>
+      <div class="feat"><div class="ic">🎹</div><h3>Editores pro</h3><p>Piano roll de MIDI y editor de audio con ganancia, fundidos, warp y transitorios.</p></div>
+      <div class="feat"><div class="ic">🧩</div><h3>60+ efectos e instrumentos</h3><p>Internos del DAW, más 42 plugins NovaFX y carga de tus propios VST3 / CLAP.</p></div>
+      <div class="feat"><div class="ic">🎚️</div><h3>Masterización con LUFS</h3><p>Medición LUFS y true-peak, limitador, dither y normalización al exportar.</p></div>
+      <div class="feat"><div class="ic">💾</div><h3>Exporta y comparte</h3><p>WAV / AIFF / FLAC / MP3 y proyectos portables (.ndz) con los audios incluidos.</p></div>
+      <div class="feat"><div class="ic">🔌</div><h3>ASIO / WASAPI</h3><p>Mínima latencia con ASIO (p. ej. ASIO4ALL); también funciona con WASAPI.</p></div>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="wrap">
+    <h2>Capturas</h2>
+    <p class="lead">La interfaz, en tema oscuro con acentos dorados.</p>
+    <div class="gal">
+      <figure><img src="img/capturas/daw-mezclador.png" alt="Explorador, arreglo y mezclador"><figcaption>Explorador de sonidos, arreglo y mezclador a la vez.</figcaption></figure>
+      <figure><img src="img/capturas/novamaster.png" alt="NovaMaster"><figcaption>NovaMaster: masterización con analizador, LUFS y true-peak.</figcaption></figure>
+      <figure><img src="img/capturas/novamaster-generos.png" alt="NovaMaster por géneros"><figcaption>Presets de masterización por género.</figcaption></figure>
+      <figure><img src="img/capturas/daw-arreglo.png" alt="Arreglo con plugins"><figcaption>Plugins NovaFX sobre el arreglo multipista.</figcaption></figure>
+    </div>
+    <h3 style="margin:34px 0 0">Algunos plugins NovaFX</h3>
+    <div class="plugins">
+      <img src="img/NovaSala.png" alt="NovaSala"><img src="img/NovaAmp.png" alt="NovaAmp">
+      <img src="img/NovaMono.png" alt="NovaMono"><img src="img/NovaMaster.png" alt="NovaMaster">
+      <img src="img/NovaFuego.png" alt="NovaFuego"><img src="img/NovaGranReal.png" alt="NovaGranReal">
+      <img src="img/NovaEco.png" alt="NovaEco"><img src="img/NovaOrbita.png" alt="NovaOrbita">
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="wrap">
+    <h2>Novedades de la 9.23</h2>
+    <p class="lead">Control de cambios de esta versión. El historial completo está en las notas de versión.</p>
+    <div class="new">
+      <ul>
+        <li><b>4 efectos pro nuevos:</b> Modelador de transitorios, De-esser, Imager estéreo y Exciter.</li>
+        <li><b>Cuantización de audio a la rejilla:</b> manual con <code>Ctrl+Mayús+Q</code> o automática al grabar (rejilla 1/4–1/32).</li>
+        <li><b>Comping a color:</b> cada trozo subido conserva el color de su toma y se cuadra a los compases.</li>
+        <li><b>Presets "Voz nasal" de fábrica</b> en todos los plugins de voz, calculados a partir del análisis de una voz grave real.</li>
+        <li><b>Numeración unificada:</b> la versión pública pasa a coincidir con la del programa (9.23).</li>
+      </ul>
+      <p style="margin:14px 0 0"><a href="NOTAS-DE-VERSION.md">Ver todo el historial de cambios →</a></p>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="wrap">
+    <h2>Documentación</h2>
+    <p class="lead">Manuales y curso para empezar de cero.</p>
+    <div class="docs">
+      <a class="doc" href="docs/NovaDAW-Manual.pdf"><b>📘 Manual de NovaDAW</b><span>Guía completa del programa (PDF).</span></a>
+      <a class="doc" href="docs/Manual-NovaDAW-y-NovaFX.pdf"><b>📙 Manual NovaDAW + NovaFX</b><span>Programa y plugins (PDF).</span></a>
+      <a class="doc" href="docs/Curso-NovaDAW.pdf"><b>🎓 Curso de NovaDAW</b><span>De cero a producir (PDF).</span></a>
+      <a class="doc" href="docs/Curso-NovaDAW.html"><b>🌐 Curso (web)</b><span>El curso en formato web.</span></a>
+      <a class="doc" href="NOTAS-DE-VERSION.md"><b>📝 Notas de versión</b><span>Todo el control de cambios.</span></a>
+      <a class="doc" href="PRIVACIDAD.md"><b>🔒 Privacidad</b><span>Qué datos trata (y cuáles no).</span></a>
+    </div>
+  </div>
+</section>
+
+<section class="donate" id="donativos">
+  <div class="wrap">
+    <h2>Instala en un minuto</h2>
+    <p class="lead" style="margin-left:auto;margin-right:auto">Descomprime el ZIP y ejecuta el instalador. O con winget:</p>
+    <p><code>winget install 43aye3.NovaDAW</code></p>
+    <div class="cta" style="margin:22px 0 8px">
+      <a class="btn primary" href="https://github.com/nativedu2/NovaDAW/releases/latest">⬇️ Descargar NovaDAW 9.23</a>
+    </div>
+    <p class="mut">Firmado por 43aye3 (SHA-256). Windows 10/11 de 64 bits.</p>
+    <h2 style="margin-top:48px">Es gratis — y seguirá siéndolo 💛</h2>
+    <p class="lead" style="margin-left:auto;margin-right:auto">Si NovaDAW te sirve y quieres que siga creciendo, un donativo voluntario ayuda a mantener el proyecto para quienes no pueden pagar estas herramientas.</p>
+    <div class="cta">
+      <a class="btn ghost" href="https://www.paypal.com/donate/?business=info%4043aye3.es&item_name=NovaDAW%20-%20software%20libre&currency_code=EUR">💛 Donar con PayPal</a>
+    </div>
+  </div>
+</section>
+
+<footer>
+  © 43aye3 · NovaDAW + NovaFX · Licencia GPL-2.0 · Software libre hecho con cariño para la gente que hace música.
+</footer>
+
+</body>
+</html>
