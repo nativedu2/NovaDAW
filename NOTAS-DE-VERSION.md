@@ -5,9 +5,38 @@ Historial de cambios del proyecto. La descarga está siempre en
 
 ---
 
-## v9.23 — Efectos pro, cuantización de audio, comping a color y presets de voz
+## v9.34 — Enrutado al estilo Ableton Live, multisalida, grupos visuales y arranque con progreso
 
-> **Nota sobre la numeración:** a partir de esta versión la numeración pública **coincide con la del propio programa** (la que ves en el título de la ventana y en *Ayuda → Acerca de*). Por eso saltamos de la 6.6 a la **9.23**. Es una actualización normal; en winget aparece como versión superior.
+**Enrutado de audio como en Ableton (Audio From / Audio To)**
+- Cada pista de audio tiene dos campos visuales, clicables con el ratón (clic izquierdo o derecho): **Audio From** (de dónde entra) y **Audio To** (a dónde sale). Se ven en la cabecera de la pista y muestran en todo momento el origen, el canal y el destino.
+- **Audio From:** entrada física (micro/línea, con su canal mono o par estéreo), la **mezcla de otra pista**, o una **salida concreta de un instrumento** (ver multisalida).
+- **Audio To:** **Master**, un **grupo**, o **la entrada de otra pista** (al mandarla a otra pista, la fuente sale del Master, como en Ableton). También *Nuevo grupo con esta pista*.
+- **Monitor In / Auto / Off** de tres estados en cada pista, igual que Ableton (In = siempre; Auto = al armar y con el transporte parado; Off = nunca).
+
+**Multisalida de instrumentos (Maschine, Kontakt…)**
+- El host abre **todas** las salidas del plugin (hasta 16 estéreo + la principal). Así puedes enviar **cada sonido/pad a una pista distinta**: en la pista receptora eliges *Audio From → (instrumento) · salida 3/4, 5/6…*. Tú controlas el enrutado, sin que se creen pistas automáticamente.
+
+**Grupos y comping perfectamente distinguibles (visual como Ableton)**
+- Las pistas dentro de un **grupo** muestran la **franja de color del grupo** a la izquierda, el fondo tintado de ese color y un **corchete de cierre** en el último miembro.
+- Los **carriles de comping (tomas)** tienen aspecto propio (franja a rayas y fondo distinto), se distinguen a simple vista de los grupos y se **pliegan/despliegan** desde el triángulo de la pista madre.
+
+**Mapeo MIDI por proyecto (archivo propio)**
+- El mapeo MIDI se guarda en un fichero **`<proyecto>.midimap`** junto al proyecto y se **carga al abrir ese proyecto**. Cada proyecto tiene el suyo; al abrir otro, se carga su propio mapeo.
+
+**Arranque y apertura con barra de progreso**
+- **Pantalla de inicio con barra de progreso** al abrir el programa (hasta que termina de cargar) y al **abrir un proyecto** (avanza mientras cargan las pistas).
+
+**Máster de guitarra eléctrica**
+- Nuevo plugin **NovaMasterGuitarraElectrica**: cadena de masterización (domado del medio nasal ~1,5 kHz, cuerpo, presencia, aire, pegada, calor, amplitud y limitador) con analizador y curva de EQ en vivo y 8 presets de limpio a carácter.
+
+**Plugins**
+- **NovaFX: 45 plugins** (VST3 y CLAP), incluidos el sintetizador wavetable **NovaColoso** y los másteres de guitarra.
+
+---
+
+## v9.34 — Efectos pro, cuantización de audio, comping a color y presets de voz
+
+> **Nota sobre la numeración:** a partir de esta versión la numeración pública **coincide con la del propio programa** (la que ves en el título de la ventana y en *Ayuda → Acerca de*). Por eso saltamos de la 6.6 a la **9.34**. Es una actualización normal; en winget aparece como versión superior.
 
 **Efectos nuevos (internos del DAW)**
 - **Modelador de transitorios** — más pegada o más cuerpo en baterías, guitarras y percusión, sin umbral.
@@ -25,7 +54,7 @@ Historial de cambios del proyecto. La descarga está siempre en
 - Nueva cadena completa **"Voz · Grave nasal"** en *Macro de mezcla* de la pista.
 
 **Plugins**
-- **NovaFX: 42 plugins** (VST3 y CLAP).
+- **NovaFX: 45 plugins** (VST3 y CLAP).
 
 ---
 

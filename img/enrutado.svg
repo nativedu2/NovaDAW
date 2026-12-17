@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="420" viewBox="0 0 900 420" font-family="Segoe UI,Arial,sans-serif">
+  <rect width="900" height="420" rx="14" fill="#141116"/>
+  <rect x="1" y="1" width="898" height="418" rx="14" fill="none" stroke="#f5c400" stroke-width="2" opacity="0.5"/>
+  <text x="30" y="46" fill="#f5c400" font-size="24" font-weight="700">Enrutado de audio (Audio From / Audio To)</text>
+  <text x="30" y="74" fill="#c8c8cd" font-size="15">Como en Ableton Live: cada pista elige de dónde entra y a dónde sale, con el ratón.</text>
+
+  <!-- Instrumento multisalida -->
+  <rect x="30" y="110" width="230" height="260" rx="10" fill="#24202a" stroke="#3a3440"/>
+  <text x="45" y="138" fill="#f5c400" font-size="15" font-weight="700">Instrumento (Maschine)</text>
+  <g font-size="13" fill="#e6e6ea">
+    <rect x="45" y="152" width="200" height="30" rx="6" fill="#2e2a34"/><text x="56" y="172">Salida 1/2 (principal)</text>
+    <rect x="45" y="188" width="200" height="30" rx="6" fill="#2e2a34"/><text x="56" y="208">Salida 3/4 — bombo</text>
+    <rect x="45" y="224" width="200" height="30" rx="6" fill="#2e2a34"/><text x="56" y="244">Salida 5/6 — caja</text>
+    <rect x="45" y="260" width="200" height="30" rx="6" fill="#2e2a34"/><text x="56" y="280">Salida 7/8 — charles</text>
+    <rect x="45" y="296" width="200" height="30" rx="6" fill="#2e2a34"/><text x="56" y="316">Salida 9/10 — bajo</text>
+  </g>
+
+  <!-- Pistas receptoras -->
+  <g font-size="13">
+    <rect x="470" y="150" width="200" height="30" rx="6" fill="#1b2a1b" stroke="#50b46a"/><text x="482" y="170" fill="#bfe8c0">Pista «Bombo»  ← 3/4</text>
+    <rect x="470" y="196" width="200" height="30" rx="6" fill="#1b2a1b" stroke="#50b46a"/><text x="482" y="216" fill="#bfe8c0">Pista «Caja»  ← 5/6</text>
+    <rect x="470" y="242" width="200" height="30" rx="6" fill="#1b2a1b" stroke="#50b46a"/><text x="482" y="262" fill="#bfe8c0">Pista «Charles»  ← 7/8</text>
+    <rect x="470" y="288" width="200" height="30" rx="6" fill="#1b2a1b" stroke="#50b46a"/><text x="482" y="308" fill="#bfe8c0">Pista «Bajo»  ← 9/10</text>
+  </g>
+
+  <!-- Grupo destino -->
+  <rect x="710" y="150" width="160" height="168" rx="10" fill="#2a2420" stroke="#f5a040"/>
+  <text x="726" y="176" fill="#f5a040" font-size="14" font-weight="700">Grupo «Batería»</text>
+  <text x="726" y="200" fill="#cfc8c0" font-size="12">Audio To → grupo</text>
+  <text x="726" y="300" fill="#cfc8c0" font-size="12">→ Master</text>
+
+  <!-- flechas -->
+  <g stroke="#f5c400" stroke-width="2" fill="none" opacity="0.85">
+    <path d="M245 203 C 360 203, 360 165, 465 165"/>
+    <path d="M245 239 C 360 239, 360 211, 465 211"/>
+    <path d="M245 275 C 360 275, 360 257, 465 257"/>
+    <path d="M245 311 C 360 311, 360 303, 465 303"/>
+  </g>
+  <g stroke="#50b46a" stroke-width="2" fill="none" opacity="0.85">
+    <path d="M672 165 C 695 165, 695 210, 707 210"/>
+    <path d="M672 211 C 695 211, 695 220, 707 222"/>
+    <path d="M672 257 C 695 257, 695 236, 707 234"/>
+    <path d="M672 303 C 695 303, 695 250, 707 248"/>
+  </g>
+</svg>

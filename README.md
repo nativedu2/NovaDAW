@@ -5,26 +5,26 @@
 <h1 align="center">NovaDAW&nbsp;+&nbsp;NovaFX</h1>
 
 <p align="center">
-  <b>Una estación de audio digital (DAW) completa y 42 plugins — libres y gratuitos.</b><br>
+  <b>Una estación de audio digital (DAW) completa y 45 plugins — libres y gratuitos.</b><br>
   Windows&nbsp;x64&nbsp;·&nbsp;VST3&nbsp;·&nbsp;CLAP&nbsp;·&nbsp;ASIO&nbsp;/&nbsp;WASAPI&nbsp;·&nbsp;Interfaz en&nbsp;Español&nbsp;/&nbsp;English
 </p>
 
 <p align="center">
-  <a href="https://github.com/nativedu2/NovaDAW/releases/latest"><b>⬇️ Descargar NovaDAW 9.23 (instalador)</b></a> &nbsp;·&nbsp;
+  <a href="https://github.com/nativedu2/NovaDAW/releases/latest"><b>⬇️ Descargar NovaDAW 9.34 (instalador)</b></a> &nbsp;·&nbsp;
   <a href="docs/NovaDAW-Manual.pdf"><b>📘 Manual (PDF)</b></a> &nbsp;·&nbsp;
   <a href="NOTAS-DE-VERSION.md"><b>📝 Novedades</b></a> &nbsp;·&nbsp;
   <a href="#-donativos"><b>💛 Donar</b></a>
 </p>
 
 <p align="center">
-  <img alt="Versión" src="https://img.shields.io/badge/versi%C3%B3n-9.23-f5c400">
+  <img alt="Versión" src="https://img.shields.io/badge/versi%C3%B3n-9.34-f5c400">
   <img alt="Plataforma" src="https://img.shields.io/badge/Windows-x64-2d2d2d">
   <img alt="Formatos" src="https://img.shields.io/badge/VST3%20%C2%B7%20CLAP-gold">
   <img alt="Licencia" src="https://img.shields.io/badge/licencia-GPL--2.0-blue">
   <img alt="Precio" src="https://img.shields.io/badge/precio-gratis-brightgreen">
 </p>
 
-<p align="center"><sub>Versión 9.23 · instalador firmado por 43aye3 (SHA-256)</sub></p>
+<p align="center"><sub>Versión 9.34 · instalador firmado por 43aye3 (SHA-256)</sub></p>
 
 ---
 
@@ -35,7 +35,7 @@
 
 ## Qué es NovaDAW
 
-**NovaDAW** es una estación de trabajo de audio digital **escrita en C, nativa para Windows**, con un flujo inspirado en los grandes secuenciadores pero **100 % libre y gratuita**. Graba, edita, mezcla y masteriza música completa sin pagar licencias. Se acompaña de **NovaFX**, una suite de **42 plugins** (VST3 y CLAP) que también funcionan en otras DAW.
+**NovaDAW** es una estación de trabajo de audio digital **escrita en C, nativa para Windows**, con un flujo inspirado en los grandes secuenciadores pero **100 % libre y gratuita**. Graba, edita, mezcla y masteriza música completa sin pagar licencias. Se acompaña de **NovaFX**, una suite de **45 plugins** (VST3 y CLAP) que también funcionan en otras DAW.
 
 ### Lo que puede hacer
 
@@ -43,7 +43,7 @@
 - 🧲 **Cuantización de audio a la rejilla**: alinea los golpes de voz/guitarra a los pulsos de la canción con warp.
 - 🎛️ **Mezclador** completo: volumen, panorama, envíos, grupos, retornos, crossfader A/B, M/S, automatización.
 - 🎹 **Editor** de MIDI (piano roll) y de audio (ganancia, fundidos, warp, transitorios, automatización).
-- 🧩 **60+ efectos e instrumentos internos** + **42 plugins NovaFX** (VST3/CLAP) + carga de tus propios VST3/CLAP.
+- 🧩 **60+ efectos e instrumentos internos** + **45 plugins NovaFX** (VST3/CLAP) + carga de tus propios VST3/CLAP.
 - 🎚️ **Masterización** con medición **LUFS** y **true-peak**, limitador, dither y normalización al exportar.
 - 💾 **Exportación** a WAV / AIFF / FLAC / MP3, y **proyectos portables** (.ndz) para compartir con audios incluidos.
 - 🛟 **Autoguardado y recuperación** ante cierres inesperados.
@@ -52,13 +52,23 @@
 
 ---
 
-## ✨ Novedades de la 9.23
+## ✨ Novedades de la 9.34
 
-- **4 efectos pro nuevos:** Modelador de transitorios, De-esser, Imager estéreo y Exciter.
-- **Cuantización de audio a la rejilla** (manual con `Ctrl+Mayús+Q` o automática al grabar).
-- **Comping a color:** cada trozo subido conserva el color de su toma y se cuadra a los compases.
-- **Presets "Voz nasal" de fábrica** en todos los plugins de voz, calculados a partir del análisis de una voz grave real.
-- **La numeración pública pasa a coincidir con la del programa** (9.23).
+**Enrutado de audio al estilo Ableton Live** — cada pista con sus campos visuales **Audio From** (de dónde entra) y **Audio To** (a dónde sale), clicables con el ratón (clic izquierdo o derecho), mostrando origen, canal y destino.
+
+<p align="center"><img src="img/enrutado.svg" alt="Enrutado Audio From / Audio To" width="92%"></p>
+
+- **Multisalida de instrumentos** (Maschine, Kontakt…): el host abre todas las salidas del plugin (hasta 16 estéreo + principal) y envías **cada sonido/pad a una pista distinta**.
+- **Audio To** a **Master**, a un **grupo** o a **otra pista** (la fuente sale del Master, como en Ableton).
+- **Monitor In / Auto / Off** de tres estados en cada pista.
+- **Grupos y comping perfectamente distinguibles:** franja de color del grupo, fondo tintado y corchete; los carriles de toma, con aspecto propio y plegables.
+
+<p align="center"><img src="img/grupos.svg" alt="Grupos y comping" width="92%"></p>
+
+- **Mapeo MIDI por proyecto:** se guarda en `‹proyecto›.midimap` junto al proyecto y se carga al abrirlo; cada proyecto tiene el suyo.
+- **Barra de progreso** al arrancar el programa y al abrir un proyecto.
+- **Máster de guitarra eléctrica** (NovaMasterGuitarraElectrica) y sintetizador wavetable **NovaColoso**.
+- Antes (9.23–9.33): 4 efectos pro (transitorios, de-esser, imager, exciter), cuantización de audio a la rejilla, comping a color, presets "Voz nasal", claqueta por vuelta y scroll del mezclador.
 
 > Historial completo en **[NOTAS-DE-VERSION.md](NOTAS-DE-VERSION.md)**.
 
@@ -98,11 +108,11 @@
 
 Binario listo para Windows. **No hace falta compilar nada.**
 
-1. Descarga el instalador desde **[Releases](https://github.com/nativedu2/NovaDAW/releases/latest)** → `NovaDAW-Instalador-v9.23.zip`.
+1. Descarga el instalador desde **[Releases](https://github.com/nativedu2/NovaDAW/releases/latest)** → `NovaDAW-Instalador-v9.34.zip`.
 2. Descomprime el ZIP (botón derecho → *Extraer todo*).
-3. Ejecuta **`NovaDAW-9.23-Instalador.exe`**.
+3. Ejecuta **`NovaDAW-9.34-Instalador.exe`**.
 
-El instalador único trae el programa **NovaDAW** y los **42 plugins NovaFX** (VST3 y CLAP) en un solo paquete.
+El instalador único trae el programa **NovaDAW** y los **45 plugins NovaFX** (VST3 y CLAP) en un solo paquete.
 
 ### Con winget
 
