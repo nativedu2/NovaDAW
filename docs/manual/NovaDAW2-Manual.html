@@ -1,0 +1,396 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NovaDAW2 — Manual de usuario</title>
+<style>
+  :root{
+    --bg:#1b1b1d; --bg2:#242428; --panel:#2a2a2e; --line:#3a3a40;
+    --text:#e6e6e6; --dim:#9a9aa2; --gold:#f5c400; --goldsoft:#d8ad00;
+    --green:#8cd8a8; --blue:#78c8e6;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0;background:var(--bg);color:var(--text);
+    font-family:"Segoe UI",system-ui,-apple-system,Arial,sans-serif;line-height:1.6;font-size:15px}
+  .wrap{max-width:960px;margin:0 auto;padding:0 28px}
+  a{color:var(--gold);text-decoration:none}
+  a:hover{text-decoration:underline}
+  code,kbd{background:#141416;border:1px solid var(--line);border-radius:4px;
+    padding:1px 6px;font-family:"Cascadia Code",Consolas,monospace;font-size:.88em;color:var(--green)}
+  kbd{color:var(--gold);font-weight:600}
+  h1,h2,h3{font-weight:700;line-height:1.25}
+  h2{font-size:26px;margin:46px 0 6px;padding-top:14px;border-top:1px solid var(--line);color:#fff}
+  h2 .n{color:var(--gold);margin-right:10px}
+  h3{font-size:19px;margin:26px 0 4px;color:var(--gold)}
+  p{margin:10px 0}
+  ul,ol{margin:10px 0 10px 4px;padding-left:22px}
+  li{margin:4px 0}
+  figure{margin:20px 0;background:#000;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+  figure img{display:block;width:100%}
+  figcaption{color:var(--dim);font-size:13px;padding:8px 12px;background:var(--bg2);border-top:1px solid var(--line)}
+  .lead{color:var(--dim);font-size:16px}
+  .cover{min-height:100vh;display:flex;flex-direction:column;justify-content:center;
+    padding:60px 28px;background:linear-gradient(160deg,#242428 0%,#161618 70%)}
+  .cover .badge{display:inline-block;background:var(--gold);color:#1a1a1a;font-weight:700;
+    padding:4px 14px;border-radius:20px;font-size:13px;letter-spacing:.5px;align-self:flex-start}
+  .cover h1{font-size:62px;margin:20px 0 6px;letter-spacing:-1px}
+  .cover h1 b{color:var(--gold)}
+  .cover .sub{font-size:22px;color:var(--dim);margin-bottom:28px}
+  .cover .meta{color:var(--dim);font-size:14px;margin-top:10px}
+  .cover figure{margin-top:34px;box-shadow:0 20px 60px rgba(0,0,0,.6)}
+  .toc{background:var(--bg2);border:1px solid var(--line);border-radius:10px;padding:18px 26px;margin:30px 0}
+  .toc h2{border:0;margin:0 0 8px;padding:0;font-size:20px}
+  .toc ol{columns:2;column-gap:40px}
+  .toc a{color:var(--text)}
+  .toc a:hover{color:var(--gold)}
+  .note{background:#232a23;border-left:3px solid var(--green);border-radius:0 8px 8px 0;
+    padding:10px 16px;margin:16px 0;color:#d6ecd9}
+  .tip{background:#2a2820;border-left:3px solid var(--gold);border-radius:0 8px 8px 0;
+    padding:10px 16px;margin:16px 0}
+  table{width:100%;border-collapse:collapse;margin:16px 0;font-size:14px}
+  th,td{text-align:left;padding:7px 12px;border-bottom:1px solid var(--line)}
+  th{background:var(--bg2);color:var(--gold);font-weight:600}
+  td kbd{white-space:nowrap}
+  .pill{display:inline-block;background:var(--panel);border:1px solid var(--line);
+    border-radius:5px;padding:1px 8px;margin:0 2px;font-size:13px;color:var(--text)}
+  .foot{color:var(--dim);font-size:13px;text-align:center;margin:50px 0 30px;
+    padding-top:20px;border-top:1px solid var(--line)}
+  @media print{
+    .cover{min-height:auto;page-break-after:always}
+    h2{page-break-after:avoid} figure{page-break-inside:avoid}
+    body{font-size:12px}
+  }
+</style>
+</head>
+<body>
+
+<!-- PORTADA -->
+<section class="cover">
+  <span class="badge">MANUAL DE USUARIO · v0.52</span>
+  <h1>Nova<b>DAW2</b></h1>
+  <div class="sub">Estación de audio digital · entorno Qt sobre motor en C</div>
+  <p class="lead" style="max-width:640px">Grabación, edición, warping, instrumentos, efectos VST3/CLAP, mezcla y
+  herramientas de IA (separación de stems y transcripción a MIDI) en una aplicación nativa de Windows,
+  rápida y estable.</p>
+  <figure><img src="img/01-vista-principal.png" alt="NovaDAW2"></figure>
+  <div class="meta">NovaDAW2 (Qt) · núcleo en C · © 43AYE3 — nativedu2/NovaDAW</div>
+</section>
+
+<div class="wrap">
+
+<!-- ÍNDICE -->
+<nav class="toc">
+  <h2>Índice</h2>
+  <ol>
+    <li><a href="#intro">Introducción</a></li>
+    <li><a href="#instalacion">Instalación</a></li>
+    <li><a href="#interfaz">La interfaz de un vistazo</a></li>
+    <li><a href="#transporte">Barra de transporte</a></li>
+    <li><a href="#menu">Menú superior</a></li>
+    <li><a href="#navegador">El navegador</a></li>
+    <li><a href="#pistas">Pistas</a></li>
+    <li><a href="#seleccion">Selección múltiple de pistas</a></li>
+    <li><a href="#clips">Clips y barra de edición</a></li>
+    <li><a href="#editor">El Editor (panel inferior)</a></li>
+    <li><a href="#warp">Warp y tempo del audio</a></li>
+    <li><a href="#ia">IA: stems y transcripción</a></li>
+    <li><a href="#mezclador">El Mezclador</a></li>
+    <li><a href="#lanzador">El Lanzador (sesión)</a></li>
+    <li><a href="#dispositivos">Dispositivos y plugins</a></li>
+    <li><a href="#entradas">Entradas y ASIO</a></li>
+    <li><a href="#exportar">Exportar la mezcla</a></li>
+    <li><a href="#atajos">Atajos de teclado</a></li>
+    <li><a href="#proyectos">Formatos de proyecto</a></li>
+  </ol>
+</nav>
+
+<!-- 1 -->
+<h2 id="intro"><span class="n">1</span>Introducción</h2>
+<p>NovaDAW2 es una estación de audio digital (DAW) para Windows. Combina un <b>entorno gráfico en Qt</b>
+con el <b>motor de audio en C original de NovaDAW</b>, de modo que la reproducción, la grabación y el
+procesado son rápidos, fiables y estables, con una interfaz moderna inspirada en el flujo de trabajo
+de Ableton Live.</p>
+<ul>
+  <li><b>Arreglo</b> lineal con pistas, clips y ondas reales.</li>
+  <li><b>Lanzador</b> (vista de sesión) con escenas y slots de clip.</li>
+  <li><b>Editor</b> inferior para audio (warp, transcripción, detección de tempo) y MIDI (piano-roll, partitura y tablatura).</li>
+  <li><b>Mezclador</b> con envíos, retornos y bus máster.</li>
+  <li><b>Instrumentos y efectos</b> propios, más plugins <b>VST3</b> y <b>CLAP</b>.</li>
+  <li><b>Entradas Focusrite</b> (hasta 8 canales mono y estéreo) por <b>ASIO</b>.</li>
+  <li><b>IA</b> opcional: separación de stems y transcripción de audio a MIDI.</li>
+</ul>
+<p>NovaDAW2 se instala en su propia carpeta (<code>C:\Program Files\NovaDAW2</code>) y convive con el
+NovaDAW original en C sin interferir con él; comparte, eso sí, la caché de plugins.</p>
+
+<!-- 2 -->
+<h2 id="instalacion"><span class="n">2</span>Instalación</h2>
+<ol>
+  <li>Ejecuta <code>NovaDAW2-Instalador.exe</code>. Instala en <code>C:\Program Files\NovaDAW2</code>
+      y crea el acceso directo.</li>
+  <li>Abre NovaDAW2. El icono aparece en la ventana y en la barra de tareas.</li>
+  <li><b>IA (opcional):</b> ejecuta una sola vez <code>Instalar-IA-NovaDAW2.bat</code>. Instala un Python
+      portable y las dependencias en tu usuario, sin tocar el Python del sistema. Solo es necesario si vas
+      a usar «Separar stems» o «Transcribir → MIDI».</li>
+</ol>
+<div class="note">NovaDAW2 es independiente del NovaDAW original: distinta carpeta, distinto ejecutable.
+Instalar o actualizar uno no afecta al otro.</div>
+
+<!-- 3 -->
+<h2 id="interfaz"><span class="n">3</span>La interfaz de un vistazo</h2>
+<p>La ventana se divide en cinco zonas:</p>
+<ul>
+  <li><b>Menú superior</b> — Archivo, Editar, Crear, Opciones, Ayuda.</li>
+  <li><b>Barra de transporte</b> — reproducción, tempo, compás, posición, vista y driver de audio.</li>
+  <li><b>Navegador</b> (izquierda) — sonidos, instrumentos, efectos, envolventes, plugins, clips, acordes y muestras.</li>
+  <li><b>Área central</b> — el <b>Arreglo</b> o el <b>Lanzador</b>, con las pistas y sus clips.</li>
+  <li><b>Panel inferior</b> — Dispositivos, Editor y Mezclador.</li>
+</ul>
+<figure><img src="img/01-vista-principal.png" alt="Vista principal">
+  <figcaption>Vista principal (Arreglo): navegador, pistas con ondas reales, barra «Editar clip» y cadena de dispositivos.</figcaption></figure>
+<p>Los separadores entre paneles son arrastrables: puedes redimensionar el navegador y la altura del panel inferior a tu gusto.</p>
+
+<!-- 4 -->
+<h2 id="transporte"><span class="n">4</span>Barra de transporte</h2>
+<p>De izquierda a derecha:</p>
+<ul>
+  <li><span class="pill">▶ / ■ / ●</span> Reproducir, parar y grabar.</li>
+  <li><span class="pill">AUT</span> muestra/oculta la automatización; <span class="pill">◆</span> metrónomo; <span class="pill">↻</span> bucle.</li>
+  <li><b>BPM</b> (tempo), <b>compás</b> (p. ej. 4/4), <b>posición</b> (compás.pulso.tick) y <b>tiempo</b> transcurrido.</li>
+  <li><span class="pill">Lanzador</span> / <span class="pill">Panel</span> cambian entre la vista de sesión y el arreglo.</li>
+  <li><span class="pill">Grabador</span>, medidor <b>Master</b> y <span class="pill">LIM</span> (limitador del máster).</li>
+  <li><b>Selector de driver</b> (WASAPI / ASIO) y <b>DSP%</b> (carga de CPU de audio).</li>
+</ul>
+<p>Haz clic en el tempo o el compás para editarlos; clic en el selector de driver para elegir salida de audio.</p>
+
+<!-- 5 -->
+<h2 id="menu"><span class="n">5</span>Menú superior</h2>
+<h3>Archivo</h3>
+<ul>
+  <li><b>Abrir proyecto…</b> — abre <code>.ndaw</code> y <code>.ndz</code>, incluidos los del NovaDAW original en C.</li>
+  <li><b>Guardar</b> / <b>Guardar como…</b></li>
+  <li><b>Recuperar autoguardado…</b> — aparece si existe una copia de recuperación.</li>
+  <li><b>Exportar mezcla…</b> — a WAV (16 bits), MP3, FLAC o AIFF, con selección de bitrate.</li>
+</ul>
+<h3>Editar</h3>
+<ul>
+  <li><b>Deshacer</b> / <b>Rehacer</b>.</li>
+  <li><b>Duplicar clip</b> / <b>Borrar clip</b>.</li>
+  <li><b>Cuantizar notas</b> — a 1/4 (negra), 1/8 (corchea) o 1/16 (semicorchea).</li>
+</ul>
+<h3>Crear</h3>
+<ul>
+  <li><b>Pista de audio</b>, <b>Pista de instrumento</b>, <b>Pista de grupo</b>, <b>Pista de retorno</b>.</li>
+  <li><b>Clip MIDI</b> en la pista seleccionada.</li>
+</ul>
+<h3>Opciones</h3>
+<ul>
+  <li><b>Metrónomo</b>, <b>Bucle</b>.</li>
+  <li><b>Aprender MIDI (mapear controlador)</b> — asocia mandos de tu controlador a parámetros.</li>
+  <li><b>Claqueta antes de grabar</b> — 0, 1 o 2 compases de cuenta atrás.</li>
+  <li><b>Automatización de tempo</b> y <b>Añadir cambio de tempo en el cursor…</b> (y quitar los cambios).</li>
+  <li><b>Instalar IA (separación y transcripción)…</b></li>
+</ul>
+<h3>Ayuda</h3>
+<ul>
+  <li><b>Manual de NovaDAW2…</b> — abre este manual.</li>
+  <li><b>Atajos de teclado…</b> y <b>Acerca de</b>.</li>
+</ul>
+
+<!-- 6 -->
+<h2 id="navegador"><span class="n">6</span>El navegador</h2>
+<p>El panel izquierdo organiza todo el material por categorías. Doble clic en un elemento para añadirlo
+a una pista (o meterlo en la pista seleccionada):</p>
+<ul>
+  <li><b>Sonidos</b> — bajos, pads y más presets.</li>
+  <li><b>Baterías</b> y <b>Instrumentos</b> — NovaSynth, sinte FM, supersierra, bajo mono, piano eléctrico, órgano, caja de ritmos, sampler, Drum Rack, instrumento externo (hardware)…</li>
+  <li><b>Efectos de audio</b> y <b>Efectos MIDI</b>.</li>
+  <li><b>Envolventes</b>, <b>Clips</b>, <b>Acordes</b> y <b>Muestras</b>.</li>
+  <li><b>Plugins</b> — tus VST3 y CLAP instalados (clic derecho para reescanear).</li>
+</ul>
+<figure><img src="img/07-navegador.png" alt="Navegador de instrumentos">
+  <figcaption>Navegador con la categoría «Instrumentos»: doble clic para meter el instrumento en la pista seleccionada.</figcaption></figure>
+
+<!-- 7 -->
+<h2 id="pistas"><span class="n">7</span>Pistas</h2>
+<p>Cada pista muestra en su cabecera el nombre, los controles y el ruteo:</p>
+<ul>
+  <li><span class="pill">IN</span> armar grabación · <span class="pill">M</span> silenciar · <span class="pill">S</span> solo · <span class="pill">A</span> automatización.</li>
+  <li><b>RUTEO</b> — entrada de la pista (ver <a href="#entradas">Entradas y ASIO</a>): hasta 8 entradas mono o pares estéreo.</li>
+  <li><b>Envíos</b> — nivel hacia las pistas de retorno.</li>
+  <li><b>Fader</b> de volumen y panorama.</li>
+</ul>
+<p>Clic derecho en el nombre de la pista para el menú contextual: Armar, Silenciar, Solo, automatización de
+volumen/panorama/dispositivo, <b>Nuevo grupo</b>, <b>Mover al grupo</b>, <b>Añadir carril de toma (comping)</b>,
+<b>Color</b>, <b>Renombrar</b>, <b>Duplicar pista</b> y <b>Aplanar a audio (consolidar)</b>.</p>
+<h3>Grupos y comping</h3>
+<p>Agrupa pistas para plegarlas y controlarlas juntas. El <b>comping</b> añade carriles de toma bajo una
+pista: graba varias tomas y compón la definitiva arrastrando la selección (imantada al pulso) a la pista
+principal.</p>
+<h3>Automatización</h3>
+<p>El botón <span class="pill">A</span> de la pista (o el menú contextual) muestra el carril de automatización.
+Haz clic para crear puntos y arrástralos; los tramos admiten curva.</p>
+
+<!-- 8 -->
+<h2 id="seleccion"><span class="n">8</span>Selección múltiple de pistas</h2>
+<p>Mantén <kbd>Ctrl</kbd> y haz clic en la cabecera de varias pistas para seleccionarlas en grupo
+(se marcan con un borde azul). Después:</p>
+<ul>
+  <li><kbd>Supr</kbd> las borra todas a la vez.</li>
+  <li>Clic derecho → <b>Eliminar pista</b> actúa sobre todo el grupo.</li>
+</ul>
+<p>Un clic normal sobre cualquier pista deshace la selección múltiple.</p>
+
+<!-- 9 -->
+<h2 id="clips"><span class="n">9</span>Clips y barra de edición</h2>
+<p>Arriba a la derecha del arreglo está la barra <b>«Editar clip»</b>, que actúa sobre el clip seleccionado:</p>
+<p><span class="pill">Cortar</span><span class="pill">Copiar</span><span class="pill">Pegar</span>
+<span class="pill">Duplicar</span><span class="pill">Partir</span><span class="pill">Borrar</span>
+<span class="pill">Loop</span><span class="pill">Encajar</span></p>
+<p>Clic derecho sobre un clip para el menú completo: <b>Duplicar</b>, <b>Partir en el cursor</b>, <b>Borrar</b>,
+<b>Transponer…</b>, <b>Ganancia…</b>, <b>Color</b>. En clips MIDI, el submenú <b>Herramientas MIDI</b> añade:
+<i>Legato, Humanizar, Rampa de velocidad, Plegar a escala, Acorde, Arpegiar, Invertir notas, Octava ±12,
+Doble/Mitad de velocidad</i>.</p>
+<div class="tip">Arrastra un clip con las flechas <kbd>←</kbd>/<kbd>→</kbd> (con <kbd>Shift</kbd> en pasos de 1/16).</div>
+
+<!-- 10 -->
+<h2 id="editor"><span class="n">10</span>El Editor (panel inferior)</h2>
+<p>El panel inferior tiene tres pestañas: <b>Dispositivos</b>, <b>Editor</b> y <b>Mezclador</b>. El <b>Editor</b>
+cambia según el tipo de clip seleccionado.</p>
+<h3>Editor de audio</h3>
+<figure><img src="img/02-editor-audio.png" alt="Editor de audio">
+  <figcaption>Editor de audio: onda real, detección de ataques, modo de warp, calidad (HiQ), transcripción, stems, y en la fila inferior «Encajar tempo» y «Warp transcr.».</figcaption></figure>
+<ul>
+  <li><b>Zoom con la rueda del ratón</b> sobre la onda.</li>
+  <li><b>Detectar ataques (Warp)</b> con control de sensibilidad.</li>
+  <li><b>Modo de warp</b>: Complex, Beats, Tones, Texture, Re-Pitch o Complex Pro; <b>HiQ</b> para alta calidad.</li>
+  <li><b>Transcribir → MIDI</b> y <b>Separar stems (IA)</b>.</li>
+  <li><b>Encajar tempo</b> y <b>Warp transcr.</b> (fila inferior) — ver sección siguiente.</li>
+  <li><b>Rejilla</b> y <b>Cuantizar ataques a la rejilla</b>.</li>
+  <li>Carril de <b>envolventes</b> (Volumen/Panorama) bajo la onda.</li>
+</ul>
+<h3>Editor MIDI (piano-roll)</h3>
+<figure><img src="img/04-editor-midi.png" alt="Editor MIDI">
+  <figcaption>Editor MIDI con piano-roll, barra de figuras estilo Guitar Pro (redonda, blanca, negra, corchea, puntillo, silencio) y carril de velocity.</figcaption></figure>
+<ul>
+  <li>Vistas <b>Piano</b>, <b>Partitura</b> y <b>Tablatura</b>.</li>
+  <li><b>Barra de figuras</b>: teclas <kbd>1</kbd>–<kbd>5</kbd> (redonda…semicorchea), <kbd>.</kbd> puntillo, <kbd>0</kbd> silencio.</li>
+  <li>Carril inferior editable: <b>Velocity</b>, <b>Volumen</b>, <b>Panorama</b>, <b>Transporte</b> y <b>Afinación</b>.</li>
+</ul>
+
+<!-- 11 -->
+<h2 id="warp"><span class="n">11</span>Warp y tempo del audio</h2>
+<figure><img src="img/03-warp.png" alt="Warp">
+  <figcaption>Warp: marcadores (triángulos dorados) sobre la onda. Arrástralos para estirar, clic para añadir, clic derecho para borrar.</figcaption></figure>
+<ul>
+  <li><b>Detectar ataques (Warp)</b> coloca marcadores en los transitorios según la sensibilidad.</li>
+  <li><b>Encajar tempo</b> — detecta el BPM del audio de la pista y lo estira a sus compases automáticamente.</li>
+  <li><b>Warp transcr.</b> — crea marcadores de warp a partir de la transcripción (las notas detectadas),
+      para encajar el audio con la interpretación. Primero pulsa <b>Transcribir → MIDI</b>; mientras no haya
+      transcripción, el botón aparece atenuado.</li>
+  <li>Bajo la onda se muestra una franja con la <b>transcripción</b> (notas detectadas) como referencia.</li>
+</ul>
+
+<!-- 12 -->
+<h2 id="ia"><span class="n">12</span>IA: stems y transcripción</h2>
+<p>En el Editor de audio, con un clip de audio seleccionado:</p>
+<ul>
+  <li><b>Separar stems (IA)</b> — divide el audio en pistas separadas (voz, batería, bajo, otros).</li>
+  <li><b>Transcribir → MIDI</b> — convierte el audio en notas MIDI.</li>
+</ul>
+<p>Ambas requieren el componente de IA instalado (menú <b>Opciones → Instalar IA</b>, o el script
+<code>Instalar-IA-NovaDAW2.bat</code>). La instalación descarga Python portable y las dependencias en tu
+usuario; solo hace falta una vez.</p>
+
+<!-- 13 -->
+<h2 id="mezclador"><span class="n">13</span>El Mezclador</h2>
+<figure><img src="img/05-mezclador.png" alt="Mezclador">
+  <figcaption>Mezclador: canales de pista, retornos (Reverb, Delay) y bus Master, cada uno con envíos, panorama, fader y M/S.</figcaption></figure>
+<p>Cada canal muestra sus <b>envíos</b> a los retornos, el <b>panorama</b>, el <b>fader</b> de volumen y los
+botones de <b>silencio/solo</b>. Los retornos (p. ej. Reverb y Delay) y el <b>Master</b> aparecen a la derecha.</p>
+
+<!-- 14 -->
+<h2 id="lanzador"><span class="n">14</span>El Lanzador (vista de sesión)</h2>
+<figure><img src="img/06-lanzador.png" alt="Lanzador">
+  <figcaption>Lanzador: rejilla de escenas × pistas. Clic en un slot para lanzar su clip; clic en una escena para lanzar la fila entera.</figcaption></figure>
+<ul>
+  <li>Cada columna es una pista; cada fila, una <b>escena</b>.</li>
+  <li><b>Clic</b> en un slot lanza su clip; clic en la cabecera de escena lanza toda la fila.</li>
+  <li>Clic derecho en un slot para la <b>follow action</b> (qué ocurre tras N compases).</li>
+  <li>La fila inferior de cada pista detiene su reproducción.</li>
+</ul>
+
+<!-- 15 -->
+<h2 id="dispositivos"><span class="n">15</span>Dispositivos y plugins</h2>
+<p>La pestaña <b>Dispositivos</b> muestra la cadena de la pista seleccionada: instrumentos y efectos en serie,
+cada uno con sus mandos. El botón <span class="pill">+</span> añade dispositivos.</p>
+<ul>
+  <li>Clic derecho en un dispositivo: <b>Bypass</b>, <b>Editar rack</b> (si es rack), mover ◂/▸,
+      <b>Guardar/Cargar preset</b>, <b>Quitar de la cadena</b>.</li>
+  <li>Los plugins con editor propio muestran un botón <b>Ventana ⧉</b> para abrir su interfaz nativa.</li>
+</ul>
+<h3>Plugins VST3 y CLAP</h3>
+<figure><img src="img/08-plugins.png" alt="Plugins">
+  <figcaption>Categoría «Plugins»: NovaDAW2 escanea tus VST3 y CLAP del sistema (incluidos los del NovaDAW original). Clic derecho para reescanear.</figcaption></figure>
+<p>NovaDAW2 escanea las carpetas estándar de VST3 y CLAP y comparte la caché con el NovaDAW original, de modo
+que tus instrumentos y efectos aparecen sin esperas. Doble clic en un plugin para añadirlo a la pista.</p>
+
+<!-- 16 -->
+<h2 id="entradas"><span class="n">16</span>Entradas y ASIO (Focusrite)</h2>
+<p>NovaDAW2 admite <b>hasta 8 canales de entrada</b>, en <b>mono</b> (Entrada 1–8) o en <b>pares estéreo</b>
+(1+2, 3+4, 5+6, 7+8), además de <b>Monitor</b>. El ruteo de cada pista se elige en su desplegable <b>RUTEO</b>.</p>
+<p>En el selector de driver de la barra de transporte puedes elegir <b>WASAPI (Windows)</b> o cualquier
+driver <b>ASIO</b> instalado, como el <b>Focusrite USB ASIO</b>. Con un driver ASIO activo se muestran el
+nombre, la frecuencia de muestreo, el tamaño de búfer y el número de entradas, y se habilita el
+<b>Panel de control ASIO…</b>.</p>
+
+<!-- 17 -->
+<h2 id="exportar"><span class="n">17</span>Exportar la mezcla</h2>
+<p><b>Archivo → Exportar mezcla…</b> abre el diálogo de exportación:</p>
+<ul>
+  <li><b>Formato</b>: WAV (16 bits), MP3, FLAC o AIFF.</li>
+  <li><b>Bitrate</b> (para MP3): 128, 192, 256 o 320 kbps.</li>
+</ul>
+<p>El atajo <kbd>Ctrl</kbd>+<kbd>E</kbd> exporta rápidamente la mezcla a WAV junto al proyecto.</p>
+
+<!-- 18 -->
+<h2 id="atajos"><span class="n">18</span>Atajos de teclado</h2>
+<table>
+  <tr><th>Atajo</th><th>Acción</th></tr>
+  <tr><td><kbd>Espacio</kbd></td><td>Reproducir / parar</td></tr>
+  <tr><td><kbd>Inicio</kbd></td><td>Ir al principio</td></tr>
+  <tr><td><kbd>C</kbd></td><td>Partir el clip en el cursor</td></tr>
+  <tr><td><kbd>Q</kbd></td><td>Cuantizar notas a 1/16 · <kbd>Shift</kbd>+<kbd>Q</kbd> con swing</td></tr>
+  <tr><td><kbd>F</kbd></td><td>Encajar el proyecto en la vista</td></tr>
+  <tr><td><kbd>M</kbd> / <kbd>L</kbd></td><td>Metrónomo / Bucle</td></tr>
+  <tr><td><kbd>←</kbd> / <kbd>→</kbd></td><td>Desplazar el clip (con <kbd>Shift</kbd>, en 1/16)</td></tr>
+  <tr><td><kbd>Supr</kbd></td><td>Borrar clip o pistas seleccionadas</td></tr>
+  <tr><td><kbd>Ctrl</kbd>+clic</td><td>Selección múltiple de pistas</td></tr>
+  <tr><td><kbd>Ctrl</kbd>+<kbd>C</kbd> / <kbd>X</kbd> / <kbd>V</kbd></td><td>Copiar / Cortar / Pegar clip</td></tr>
+  <tr><td><kbd>Ctrl</kbd>+<kbd>D</kbd></td><td>Duplicar clip</td></tr>
+  <tr><td><kbd>Ctrl</kbd>+<kbd>Z</kbd> / <kbd>Y</kbd></td><td>Deshacer / Rehacer (<kbd>Shift</kbd>+<kbd>Ctrl</kbd>+<kbd>Z</kbd> rehacer)</td></tr>
+  <tr><td><kbd>Ctrl</kbd>+<kbd>S</kbd></td><td>Guardar</td></tr>
+  <tr><td><kbd>Ctrl</kbd>+<kbd>E</kbd></td><td>Exportar mezcla a WAV</td></tr>
+  <tr><td><kbd>Ctrl</kbd>+<kbd>G</kbd></td><td>Crear grupo con la pista</td></tr>
+  <tr><td><kbd>Ctrl</kbd>+<kbd>M</kbd></td><td>Aprender MIDI</td></tr>
+  <tr><td><kbd>1</kbd>–<kbd>5</kbd></td><td>Figura MIDI: redonda, blanca, negra, corchea, semicorchea</td></tr>
+  <tr><td><kbd>.</kbd> / <kbd>0</kbd></td><td>Puntillo / silencio (edición MIDI)</td></tr>
+</table>
+
+<!-- 19 -->
+<h2 id="proyectos"><span class="n">19</span>Formatos de proyecto</h2>
+<ul>
+  <li><b>.ndaw</b> — proyecto de NovaDAW.</li>
+  <li><b>.ndz</b> — proyecto comprimido (incluye las muestras).</li>
+</ul>
+<p>NovaDAW2 abre ambos, incluidos los proyectos creados con el NovaDAW original en C. El autoguardado
+permite recuperar el trabajo desde <b>Archivo → Recuperar autoguardado…</b>.</p>
+
+<div class="foot">
+  NovaDAW2 (Qt) · versión 0.52 · motor en C · documentación generada para el proyecto
+  <b>nativedu2/NovaDAW</b>.
+</div>
+
+</div>
+</body>
+</html>

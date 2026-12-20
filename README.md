@@ -12,6 +12,7 @@
 <p align="center">
   <a href="https://github.com/nativedu2/NovaDAW/releases/latest"><b>⬇️ Descargar NovaDAW 9.34 (instalador)</b></a> &nbsp;·&nbsp;
   <a href="docs/NovaDAW-Manual.pdf"><b>📘 Manual (PDF)</b></a> &nbsp;·&nbsp;
+  <a href="docs/manual/NovaDAW2-Manual.pdf"><b>📘 Manual NovaDAW2 (PDF)</b></a> &nbsp;·&nbsp;
   <a href="NOTAS-DE-VERSION.md"><b>📝 Novedades</b></a> &nbsp;·&nbsp;
   <a href="#-donativos"><b>💛 Donar</b></a>
 </p>
