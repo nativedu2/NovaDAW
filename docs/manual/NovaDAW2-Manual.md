@@ -77,6 +77,9 @@ De izquierda a derecha: **▶ / ■ / ●** (reproducir, parar, grabar); **AUT**
 
 Haz clic en el tempo o el compás para editarlos; clic en el selector de driver para elegir la salida de audio.
 
+> Haz clic en cualquier punto de la **línea de tiempo** (la regla, sobre las pistas) para llevar el cabezal de
+> reproducción a ese punto; arrastra para desplazarlo. `Shift`+arrastrar fija la región de bucle.
+
 ## 5. Menú superior
 
 **Archivo** — Abrir proyecto… (`.ndaw` y `.ndz`, incluidos los del NovaDAW original) · Guardar · Guardar como… ·
