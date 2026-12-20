@@ -30,6 +30,20 @@
 ---
 
 <p align="center">
+  <a href="docs/novadaw2/"><img src="docs/novadaw2/img/01-vista-principal.png" alt="NovaDAW2 — nueva interfaz Qt" width="100%"></a>
+</p>
+<h2 align="center">🆕 Conoce <b>NovaDAW2</b> &nbsp;·&nbsp; <img alt="En desarrollo" src="https://img.shields.io/badge/EN%20DESARROLLO-ff8c00"> <img alt="RTX 5060" src="https://img.shields.io/badge/IA%20probada%20en-RTX%205060-76b900"></h2>
+<p align="center">
+  La <b>nueva interfaz en Qt</b> sobre el motor de NovaDAW: warp, editor MIDI, mezclador, lanzador,
+  plugins VST3/CLAP e <b>IA</b> (separación de stems y transcripción a MIDI con GPU).<br>
+  <a href="docs/novadaw2/"><b>👉 Ver NovaDAW2 (capturas y detalles)</b></a> &nbsp;·&nbsp;
+  <a href="docs/manual/NovaDAW2-Manual.pdf"><b>📘 Manual</b></a>
+</p>
+<p align="center"><sub>⚠️ Proyecto en desarrollo · la parte de IA por ahora solo está probada en tarjetas NVIDIA RTX 5060.</sub></p>
+
+---
+
+<p align="center">
   <img src="img/capturas/daw-arreglo.png" alt="NovaDAW — arreglo multipista con plugins NovaFX" width="100%">
   <br><sub>Arreglo multipista con los plugins NovaFX (NovaSala, NovaMono, NovaAmp) abiertos.</sub>
 </p>
