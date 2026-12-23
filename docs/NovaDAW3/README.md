@@ -10,6 +10,8 @@
 <p align="center"><b>La versión más estable de NovaDAW hasta ahora.</b><br>
 DAW completa en Qt sobre motor de audio en C, con 10 plugins VST3 propios e IA opcional.</p>
 
+<p align="center"><a href="MANUAL.md"><b>📖 Manual ilustrado — cómo se usa todo</b></a></p>
+
 ---
 
 ## Qué es

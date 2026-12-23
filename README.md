@@ -1,7 +1,7 @@
 <h1 align="center">NovaDAW3</h1>
 
 <p align="center">
-  <img src="img/capturas/daw-arreglo.png" alt="NovaDAW3 — arreglo multipista" width="100%">
+  <img src="img/novadaw3/01-arreglo.png" alt="NovaDAW3 — arreglo multipista" width="100%">
 </p>
 
 <p align="center">
@@ -13,7 +13,7 @@
 <p align="center">
   <a href="descargas/NovaDAW3/NovaDAW3-Instalador.exe"><b>⬇️ Descargar NovaDAW3 (instalador)</b></a> &nbsp;·&nbsp;
   <a href="descargas/NovaDAW3/NovaDAW3-v4.82.zip"><b>📦 Portátil (.zip)</b></a> &nbsp;·&nbsp;
-  <a href="docs/NovaDAW3/"><b>📖 Documentación</b></a> &nbsp;·&nbsp;
+  <a href="docs/NovaDAW3/MANUAL.md"><b>📖 Manual ilustrado</b></a> &nbsp;·&nbsp;
   <a href="fuente/"><b>💻 Código fuente</b></a>
 </p>
 
