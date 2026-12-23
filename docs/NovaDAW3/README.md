@@ -54,13 +54,17 @@ cualquier otro DAW (Bitwig, Reaper, etc.).
 
 ## Instalación
 
-**Opción A — Instalador (recomendado).** Descarga `NovaDAW3-Instalador.exe` desde la
-[última Release](https://github.com/nativedu2/NovaDAW/releases) y ejecútalo. Instala el
-programa, los 10 plugins (en el sistema, para todos los DAW), accesos directos y
+**Opción A — Instalador (recomendado).** Descarga
+[`NovaDAW3-Instalador.exe`](../../descargas/NovaDAW3/NovaDAW3-Instalador.exe) y ejecútalo.
+Instala el programa, los 10 plugins (en el sistema, para todos los DAW), accesos directos y
 desinstalador.
 
-**Opción B — Portátil.** Descarga `NovaDAW3-v4.82.zip`, descomprime y ejecuta
+**Opción B — Portátil.** Descarga
+[`NovaDAW3-v4.82.zip`](../../descargas/NovaDAW3/NovaDAW3-v4.82.zip), descomprime y ejecuta
 `NovaDAW3.exe` (deja los `.dll`, `platforms\` y `VST3\` al lado).
+
+> También: [solo los plugins VST3](../../descargas/NovaDAW3/NovaDAW3-Plugins-VST3.zip) ·
+> [instalador de IA](../../descargas/NovaDAW3/NovaDAW3-IA.zip).
 
 > El instalador no está firmado con un certificado de pago, así que Windows SmartScreen
 > puede avisar la primera vez: *Más información → Ejecutar de todas formas*.

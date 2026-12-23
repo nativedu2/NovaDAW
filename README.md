@@ -44,8 +44,9 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/nativedu2/NovaDAW/releases/latest"><b>⬇️ Descargar NovaDAW3 (instalador + portátil)</b></a> &nbsp;·&nbsp;
-  <a href="docs/NovaDAW3/"><b>📖 Documentación de NovaDAW3</b></a> &nbsp;·&nbsp;
+  <a href="descargas/NovaDAW3/NovaDAW3-Instalador.exe"><b>⬇️ Instalador NovaDAW3</b></a> &nbsp;·&nbsp;
+  <a href="descargas/NovaDAW3/NovaDAW3-v4.82.zip"><b>📦 Portátil (.zip)</b></a> &nbsp;·&nbsp;
+  <a href="docs/NovaDAW3/"><b>📖 Documentación</b></a> &nbsp;·&nbsp;
   <a href="fuente/"><b>💻 Código fuente</b></a> &nbsp;·&nbsp;
   <a href="IA/"><b>🤖 Instalador de IA</b></a>
 </p>
