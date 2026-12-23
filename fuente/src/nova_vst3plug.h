@@ -1,0 +1,42 @@
+/* NovaDAW3 - framework de plugins VST3 originales.
+   Cada plugin define UN NovaPlugDef (metadatos + DSP) y enlaza con
+   nova_vst3plug.cpp, que implementa todo el andamiaje COM de VST3. */
+#ifndef NOVA_VST3PLUG_H
+#define NOVA_VST3PLUG_H
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+typedef struct {
+    const char* name;   /* nombre corto del parametro */
+    const char* unit;   /* unidad mostrada ("dB", "Hz", "%", "ms", "") */
+    double min, max, def;
+    int    logScale;    /* 1 = mapeo normalizado->plano logaritmico (frecuencias) */
+} NovaParamDef;
+
+/* DSP por instancia: puntero opaco propio de cada plugin. */
+typedef struct {
+    const char*  name;      /* nombre del plugin (y del .vst3) */
+    const char*  vendor;
+    const char*  category;  /* "Fx", "Fx|EQ", "Fx|Dynamics", "Fx|Reverb", "Fx|Delay", "Fx|Distortion" */
+    unsigned char cid[16];  /* ClassID unico (16 bytes) */
+    int          nparams;
+    const NovaParamDef* params;
+
+    void* (*create)(void);
+    void  (*destroy)(void*);
+    void  (*prepare)(void*, double sampleRate, int maxBlock);
+    void  (*reset)(void*);
+    /* p[] = valores PLANOS (ya convertidos de normalizado) de longitud nparams */
+    void  (*process)(void*, const float* inL, const float* inR,
+                     float* outL, float* outR, int n, const double* p);
+} NovaPlugDef;
+
+/* Cada plugin implementa esta funcion. */
+const NovaPlugDef* nova_plug_def(void);
+
+#ifdef __cplusplus
+}
+#endif
+#endif

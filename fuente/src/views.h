@@ -1,0 +1,1465 @@
+// NovaDAW3 (Qt) — vistas del panel inferior
+#include <cmath>
+// Hito 3: Dispositivos (rack de plugins con mandos)
+// Hito 4: Editor (onda, warp, envolventes)
+// Hito 5: Mezclador (canales, faders, PAN, envios)
+#pragma once
+#include <QtWidgets>
+#include <QRandomGenerator>
+#include "model.h"
+#include "nova_core.h"
+#include "midi_out.h"
+#include <functional>
+extern NovaEngine* g_engine;          // motor (definido en main.cpp)
+extern QVector<float> g_editorPeaks;  // onda real de la pista del editor
+
+// ---------------------------------------------------------------------------
+// Mando giratorio (knob) con etiqueta y valor
+// ---------------------------------------------------------------------------
+class Knob : public QWidget {
+    QString cap, val; double norm; int lastY=0;
+public:
+    std::function<void(float)> onChange;   // llamado al arrastrar (0..1)
+    Knob(const QString &c, const QString &v, double n=0.5, QWidget *p=nullptr)
+        : QWidget(p), cap(c), val(v), norm(n) { setFixedSize(66,58); setCursor(Qt::SizeVerCursor); }
+    void mousePressEvent(QMouseEvent*e) override { lastY=e->y(); }
+    void mouseMoveEvent(QMouseEvent*e) override {
+        if(e->buttons()&Qt::LeftButton){ norm=qBound(0.0, norm-(e->y()-lastY)/150.0, 1.0); lastY=e->y();
+            update(); if(onChange) onChange((float)norm); }
+    }
+    void paintEvent(QPaintEvent*) override {
+        QPainter g(this); g.setRenderHint(QPainter::Antialiasing);
+        int cx=width()/2, cy=24, r=14;
+        // etiqueta arriba
+        g.setPen(T_TEXTDIM()); QFont f=g.font(); f.setPointSize(6); g.setFont(f);
+        g.drawText(QRect(0,0,width(),9), Qt::AlignCenter, cap);
+        // circulo
+        g.setPen(QPen(QColor(0x3a,0x3a,0x3a),2)); g.setBrush(QColor(0x20,0x20,0x20));
+        g.drawEllipse(QPoint(cx,cy+2), r, r);
+        // arco de valor
+        double a0=-220, a1=a0 - 260*norm;
+        g.setPen(QPen(QColor(0xe8,0xb2,0x00),2));
+        g.drawArc(cx-r,cy+2-r,2*r,2*r, int(a0*16), int((a1-a0)*16));
+        // aguja
+        double ang=qDegreesToRadians(a1);
+        g.setPen(QPen(QColor(0xe8,0xe8,0xe8),2));
+        g.drawLine(cx,cy+2, cx+int(r*0.8*qCos(ang)), cy+2-int(r*0.8*qSin(ang)));
+        // valor abajo
+        g.setPen(T_TEXT()); f.setPointSize(6); g.setFont(f);
+        g.drawText(QRect(0,height()-11,width(),10), Qt::AlignCenter, val);
+    }
+};
+
+// ---------------------------------------------------------------------------
+// Caja de un plugin/dispositivo
+// ---------------------------------------------------------------------------
+class PluginBox : public QFrame {
+    QPoint dragStart; bool mayDrag=false;
+public:
+    int myIndex=-1;                               // posición en la cadena (para arrastrar)
+    bool isRack=false;                            // es un rack de instrumentos (tiene zonas)
+    std::function<void(int,int)> onReorder;       // arrastrar: mover de -> a
+    std::function<void()> onRemove, onBypass, onMoveLeft, onMoveRight, onSavePreset, onLoadPreset, onZones;
+    std::function<void(int)> onSidechain;         // seleccionar fuente de sidechain (índice de pista, -1=ninguna)
+    void mousePressEvent(QMouseEvent*e) override { if(e->button()==Qt::LeftButton){ dragStart=e->pos(); mayDrag=true; } QFrame::mousePressEvent(e); }
+    void mouseMoveEvent(QMouseEvent*e) override {
+        if(mayDrag && (e->buttons()&Qt::LeftButton) && (e->pos()-dragStart).manhattanLength()>QApplication::startDragDistance()){
+            mayDrag=false;
+            QDrag *dr=new QDrag(this); QMimeData *md=new QMimeData();
+            md->setData("application/x-novadaw-dev", QByteArray::number(myIndex));
+            dr->setMimeData(md); dr->exec(Qt::MoveAction);
+        }
+        QFrame::mouseMoveEvent(e);
+    }
+    void contextMenuEvent(QContextMenuEvent*e) override {
+        QMenu m; QAction*byp=m.addAction("Desactivar (bypass)");
+        QAction*zn = isRack? m.addAction("Editar zonas de instrumento...") : nullptr;
+        m.addSeparator();
+        QAction*ml=m.addAction("Mover a la izquierda"); QAction*mr=m.addAction("Mover a la derecha");
+        m.addSeparator();
+        QAction*sp=m.addAction("Guardar preset..."); QAction*lp=m.addAction("Cargar preset...");
+        m.addSeparator();
+        QAction*rem=m.addAction("Quitar dispositivo");
+        QAction*a=m.exec(e->globalPos());
+        if(a==rem && onRemove) onRemove();
+        else if(a==byp && onBypass) onBypass();
+        else if(zn && a==zn && onZones) onZones();
+        else if(a==ml && onMoveLeft) onMoveLeft();
+        else if(a==mr && onMoveRight) onMoveRight();
+        else if(a==sp && onSavePreset) onSavePreset();
+        else if(a==lp && onLoadPreset) onLoadPreset();
+    }
+    PluginBox(const Device &d, int fxIndex=-1, int engTrack=0, QWidget *p=nullptr) : QFrame(p) {
+        setFixedWidth(190);
+        setObjectName("devBox");
+        { QString ln=d.name.toLower(); isRack = ln.contains("rack") && (ln.contains("instrument")||ln.contains("instr")); }
+        QVBoxLayout *v=new QVBoxLayout(this); v->setContentsMargins(0,0,0,0); v->setSpacing(0);
+        // barra de titulo
+        QFrame *tb=new QFrame; tb->setObjectName("edTool");
+        QHBoxLayout *th=new QHBoxLayout(tb); th->setContentsMargins(6,3,6,3); th->setSpacing(4);
+        // punto de estado = boton de bypass (clic para activar/desactivar)
+        QPushButton *dot=new QPushButton(QChar(0x25CF)); dot->setFlat(true); dot->setFixedSize(16,16);
+        dot->setCursor(Qt::PointingHandCursor); dot->setToolTip("Activar/desactivar (bypass)");
+        dot->setStyleSheet(QString("QPushButton{border:0;font-size:10px;color:%1;}").arg(d.bypass?"#666":"#e8b200"));
+        QObject::connect(dot,&QPushButton::clicked,[this]{ if(onBypass) onBypass(); });
+        QLabel *nm=new QLabel(d.name); nm->setStyleSheet(d.bypass?"color:#888;font-weight:bold;font-size:11px;":"color:#e8e8e8;font-weight:bold;font-size:11px;");
+        // X = cerrar/quitar el dispositivo (boton real conectado a onRemove)
+        QPushButton *x=new QPushButton(QChar(0x00D7)); x->setFlat(true); x->setFixedSize(18,18);
+        x->setCursor(Qt::PointingHandCursor); x->setToolTip("Quitar dispositivo");
+        x->setStyleSheet("QPushButton{border:0;color:#9a9a9a;font-size:15px;font-weight:bold;}QPushButton:hover{color:#fff;}");
+        QObject::connect(x,&QPushButton::clicked,[this]{ if(onRemove) onRemove(); });
+        th->addWidget(dot); th->addWidget(nm); th->addStretch(); th->addWidget(x);
+        v->addWidget(tb);
+        // modo
+        QLabel *mode=new QLabel(d.mode); mode->setStyleSheet("color:#8a8a8a;font-size:9px;padding:3px 6px;");
+        v->addWidget(mode);
+        // selector de SIDECHAIN para procesadores de dinámica (compresor/puerta/duck/sidechain)
+        QString ln=d.name.toLower();
+        if(ln.contains("compres")||ln.contains("puerta")||ln.contains("duck")||ln.contains("gate")||ln.contains("sidechain")){
+            QWidget*scw=new QWidget; QHBoxLayout*sh=new QHBoxLayout(scw); sh->setContentsMargins(6,0,6,2); sh->setSpacing(3);
+            QLabel*sl=new QLabel("SC:"); sl->setStyleSheet("color:#8a8a8a;font-size:9px;"); sh->addWidget(sl);
+            QComboBox*sc=new QComboBox; sc->addItem("Ninguno"); sc->addItems(novaTrackNamesCache());
+            sc->setCurrentIndex(d.sidechainSrc>=0? d.sidechainSrc+1 : 0);
+            sc->setStyleSheet("QComboBox{background:#141414;color:#c8c8c8;border:1px solid #333;border-radius:2px;font-size:9px;padding:1px 3px;}");
+            sc->setToolTip("Fuente de sidechain: la señal de esta pista dispara el procesador");
+            QObject::connect(sc,QOverload<int>::of(&QComboBox::currentIndexChanged),[this](int idx){ if(onSidechain) onSidechain(idx-1); });
+            sh->addWidget(sc,1); v->addWidget(scw);
+        }
+        // rejilla de mandos (4 por fila)
+        QWidget *grid=new QWidget; QGridLayout *gl=new QGridLayout(grid);
+        gl->setContentsMargins(4,0,4,6); gl->setSpacing(2);
+        Knob *first=nullptr;
+        for (int i=0;i<d.params.size();++i) {
+            const Param &pm=d.params[i];
+            Knob *k=new Knob(pm.name, pm.value, pm.norm);
+            if(i==0) first=k;
+            gl->addWidget(k, i/4, i%4);
+        }
+        // el primer mando controla la intensidad del efecto real (pista del motor)
+        if(first && fxIndex>=0 && engTrack>=0)
+            first->onChange=[fxIndex,engTrack](float v){ if(g_engine) nova_track_fx_amount(g_engine,engTrack,fxIndex,v); };
+        v->addWidget(grid); v->addStretch();
+    }
+};
+
+// ---------------------------------------------------------------------------
+// Vista Dispositivos: cadena horizontal de plugins de la pista
+// ---------------------------------------------------------------------------
+class ClickAddLabel : public QLabel { public: std::function<void()> onClick;
+    void mousePressEvent(QMouseEvent*) override { if(onClick) onClick(); } };
+
+// --- Presets de dispositivo: guardar/cargar los parametros de un Device a un fichero .nfx ---
+inline bool novaSaveDevicePreset(const Device& d, QWidget* parent){
+    QString path=QFileDialog::getSaveFileName(parent,"Guardar preset de dispositivo", d.name+".nfx","Preset NovaFX (*.nfx)");
+    if(path.isEmpty()) return false;
+    if(!path.endsWith(".nfx",Qt::CaseInsensitive)) path+=".nfx";
+    QFile f(path); if(!f.open(QIODevice::WriteOnly|QIODevice::Text)) return false;
+    QTextStream o(&f); o.setCodec("UTF-8");
+    o<<"NOVAFXPRESET\t1\n"; o<<"NAME\t"<<d.name<<"\n"; o<<"MODE\t"<<d.mode<<"\n";
+    for(const Param&p:d.params) o<<"PARAM\t"<<p.name<<"\t"<<p.value<<"\t"<<p.norm<<"\n";
+    return true;
+}
+// --- Editor de zonas de un rack de instrumentos (split de teclado/velocity, como Ableton) ---
+inline void novaEditZones(Device& d, QWidget* parent){
+    QDialog dl(parent); dl.setWindowTitle("Zonas del rack de instrumentos"); dl.setMinimumWidth(520);
+    QVBoxLayout*v=new QVBoxLayout(&dl);
+    QLabel*info=new QLabel("Cada zona toca un instrumento en un rango de notas (0–127) y de velocidad (1–127). "
+        "Las notas que caen en varias zonas suenan en todas (capas).");
+    info->setWordWrap(true); info->setStyleSheet("color:#9a9a9a;"); v->addWidget(info);
+    QTableWidget*tb=new QTableWidget(0,5,&dl);
+    tb->setHorizontalHeaderLabels({"Instrumento","Nota min","Nota max","Vel min","Vel max"});
+    tb->horizontalHeader()->setStretchLastSection(true);
+    QStringList insts={"NovaSynth","FM 4 op","Supersierra","Bajo mono","Piano eléctrico","Órgano",
+        "Caja de ritmos","Sampler","Drum Rack","Wavetable","Cuerdas","Coro"};
+    auto addRow=[&](const RackZone&z){ int r=tb->rowCount(); tb->insertRow(r);
+        QComboBox*cb=new QComboBox; cb->addItems(insts); cb->setEditable(true); cb->setCurrentText(z.instrument); tb->setCellWidget(r,0,cb);
+        tb->setItem(r,1,new QTableWidgetItem(QString::number(z.loKey)));
+        tb->setItem(r,2,new QTableWidgetItem(QString::number(z.hiKey)));
+        tb->setItem(r,3,new QTableWidgetItem(QString::number(z.loVel)));
+        tb->setItem(r,4,new QTableWidgetItem(QString::number(z.hiVel))); };
+    if(d.zones.isEmpty()) addRow(RackZone{}); else for(const RackZone&z:d.zones) addRow(z);
+    v->addWidget(tb);
+    QHBoxLayout*hb=new QHBoxLayout();
+    QPushButton*add=new QPushButton("Añadir zona"), *del=new QPushButton("Quitar");
+    QObject::connect(add,&QPushButton::clicked,[&]{ addRow(RackZone{}); });
+    QObject::connect(del,&QPushButton::clicked,[&]{ int r=tb->currentRow(); if(r>=0) tb->removeRow(r); });
+    hb->addWidget(add); hb->addWidget(del); hb->addStretch(); v->addLayout(hb);
+    QDialogButtonBox*bb=new QDialogButtonBox(QDialogButtonBox::Ok|QDialogButtonBox::Cancel);
+    QObject::connect(bb,&QDialogButtonBox::accepted,&dl,&QDialog::accept); QObject::connect(bb,&QDialogButtonBox::rejected,&dl,&QDialog::reject);
+    v->addWidget(bb);
+    if(dl.exec()!=QDialog::Accepted) return;
+    QVector<RackZone> zs;
+    for(int r=0;r<tb->rowCount();++r){ RackZone z;
+        if(QComboBox*cb=qobject_cast<QComboBox*>(tb->cellWidget(r,0))) z.instrument=cb->currentText();
+        z.loKey=qBound(0, tb->item(r,1)?tb->item(r,1)->text().toInt():0, 127);
+        z.hiKey=qBound(0, tb->item(r,2)?tb->item(r,2)->text().toInt():127, 127);
+        z.loVel=qBound(1, tb->item(r,3)?tb->item(r,3)->text().toInt():1, 127);
+        z.hiVel=qBound(1, tb->item(r,4)?tb->item(r,4)->text().toInt():127, 127);
+        if(z.hiKey<z.loKey) std::swap(z.hiKey,z.loKey); if(z.hiVel<z.loVel) std::swap(z.hiVel,z.loVel);
+        zs.push_back(z); }
+    d.zones=zs; novaStatus(QString("Zonas del rack: %1").arg(zs.size()));
+}
+inline bool novaLoadDevicePreset(Device& d, QWidget* parent){
+    QString path=QFileDialog::getOpenFileName(parent,"Cargar preset de dispositivo","","Preset NovaFX (*.nfx)");
+    if(path.isEmpty()) return false;
+    QFile f(path); if(!f.open(QIODevice::ReadOnly|QIODevice::Text)) return false;
+    QTextStream in(&f); in.setCodec("UTF-8");
+    Device nd; nd.name=d.name; nd.mode=d.mode; nd.bypass=d.bypass;
+    nd.pluginPath=d.pluginPath; nd.pluginClap=d.pluginClap; bool any=false;
+    while(!in.atEnd()){ QString line=in.readLine(); QStringList c=line.split('\t');
+        if(c.isEmpty()) continue;
+        if(c[0]=="NAME" && c.size()>=2) nd.name=c[1];
+        else if(c[0]=="MODE" && c.size()>=2) nd.mode=c[1];
+        else if(c[0]=="PARAM" && c.size()>=4){ Param p; p.name=c[1]; p.value=c[2]; p.norm=c[3].toDouble(); nd.params.push_back(p); any=true; } }
+    if(!any && nd.params.isEmpty()) return false;
+    d=nd; return true;
+}
+// --- Mando de macro: un Knob con menú contextual para asignarlo a un parámetro ---
+class MacroKnob : public Knob {
+public:
+    std::function<void()> onAssign;
+    MacroKnob(const QString&c,double n,QWidget*p=nullptr):Knob(c,QString::number(int(n*100))+"%",n,p){}
+    void contextMenuEvent(QContextMenuEvent*) override { if(onAssign) onAssign(); }
+};
+// --- Rack de 8 macros de la pista (como Ableton) ---
+class MacroRack : public QFrame {
+    Project* P; int trackIdx; int engTrack;
+public:
+    std::function<void()> onChanged;
+    MacroRack(Project*p,int ti,int eng,QWidget*parent=nullptr):QFrame(parent),P(p),trackIdx(ti),engTrack(eng){
+        setObjectName("devBox"); setFixedWidth(200);
+        if(trackIdx<0||trackIdx>=P->tracks.size()) return;
+        Track& t=P->tracks[trackIdx];
+        while(t.macros.size()<8){ Macro m; m.name=QString("Macro %1").arg(t.macros.size()+1); t.macros.push_back(m); }
+        QVBoxLayout*v=new QVBoxLayout(this); v->setContentsMargins(0,0,0,0); v->setSpacing(0);
+        QFrame*tb=new QFrame; tb->setObjectName("edTool"); QHBoxLayout*th=new QHBoxLayout(tb); th->setContentsMargins(6,3,6,3);
+        QLabel*nm=new QLabel("Macros"); nm->setStyleSheet("color:#e8e8e8;font-weight:bold;font-size:11px;"); th->addWidget(nm); th->addStretch();
+        v->addWidget(tb);
+        QWidget*grid=new QWidget; QGridLayout*gl=new QGridLayout(grid); gl->setContentsMargins(4,4,4,6); gl->setSpacing(2);
+        for(int i=0;i<8;++i){ Macro&m=t.macros[i];
+            MacroKnob*k=new MacroKnob(m.name,m.value); k->setToolTip("Macro "+QString::number(i+1)+" \u00B7 clic derecho para asignar a un parámetro");
+            int idx=i; k->onChange=[this,idx](float val){ applyMacro(idx,val); };
+            k->onAssign=[this,idx]{ assignMenu(idx); };
+            gl->addWidget(k, i/4, i%4); }
+        v->addWidget(grid); v->addStretch();
+    }
+    void applyMacro(int i,float val){ if(trackIdx<0||trackIdx>=P->tracks.size()) return; Track&t=P->tracks[trackIdx];
+        if(i<0||i>=t.macros.size()) return; Macro&m=t.macros[i]; m.value=val;
+        if(m.devIdx>=0 && m.devIdx<t.devices.size()){ Device&d=t.devices[m.devIdx];
+            if(m.paramIdx>=0 && m.paramIdx<d.params.size()){ d.params[m.paramIdx].norm=val;
+                if(m.paramIdx==0 && g_engine && engTrack>=0) nova_track_fx_amount(g_engine,engTrack,m.devIdx,val);
+                novaStatus(QString("%1 \u2192 %2 / %3 = %4%").arg(m.name,d.name,d.params[m.paramIdx].name).arg(int(val*100))); } } }
+    void assignMenu(int i){ if(trackIdx<0||trackIdx>=P->tracks.size()) return; Track&t=P->tracks[trackIdx];
+        if(i<0||i>=t.macros.size()) return;
+        QMenu menu; QAction*none=menu.addAction("Sin asignar"); menu.addSeparator();
+        QVector<QPair<QAction*,QPair<int,int>>> acts;
+        for(int di=0;di<t.devices.size();++di){ Device&d=t.devices[di]; QMenu*sm=menu.addMenu(d.name);
+            for(int pi=0;pi<d.params.size();++pi){ QAction*a=sm->addAction(d.params[pi].name);
+                acts.append(qMakePair(a,qMakePair(di,pi))); } }
+        QAction*ch=menu.exec(QCursor::pos()); if(!ch) return;
+        if(ch==none){ t.macros[i].devIdx=-1; t.macros[i].paramIdx=-1; novaStatus(t.macros[i].name+": sin asignar"); return; }
+        for(auto&pr:acts) if(ch==pr.first){ t.macros[i].devIdx=pr.second.first; t.macros[i].paramIdx=pr.second.second;
+            novaStatus(QString("%1 asignada a %2 / %3").arg(t.macros[i].name, t.devices[pr.second.first].name, t.devices[pr.second.first].params[pr.second.second].name)); return; } }
+};
+
+class DevicesView : public QWidget {
+    QHBoxLayout *h; Project *P; int curTrack=-1;
+public:
+    inline static DevicesView* instance=nullptr;
+    DevicesView(Project *p, QWidget *parent=nullptr) : QWidget(parent), P(p) {
+        h=new QHBoxLayout(this); h->setContentsMargins(8,8,8,8); h->setSpacing(8);
+        instance=this; setAcceptDrops(true); showTrack(0);
+    }
+    void dragEnterEvent(QDragEnterEvent*e) override { if(e->mimeData()->hasFormat("application/x-novadaw-dev")) e->acceptProposedAction(); }
+    void dragMoveEvent(QDragMoveEvent*e) override { if(e->mimeData()->hasFormat("application/x-novadaw-dev")) e->acceptProposedAction(); }
+    void dropEvent(QDropEvent*e) override {
+        if(!e->mimeData()->hasFormat("application/x-novadaw-dev")) return;
+        if(!P||curTrack<0||curTrack>=P->tracks.size()) return;
+        int from=e->mimeData()->data("application/x-novadaw-dev").toInt();
+        // destino: la caja de plugin cuyo centro X esté más cerca del punto de soltado
+        int dropX=e->pos().x();
+        int to=P->tracks[curTrack].devices.size()-1; int bi=0;
+        for(int k=0;k<h->count();++k){ QWidget*w=h->itemAt(k)->widget(); if(!dynamic_cast<PluginBox*>(w)) continue;
+            int cx=w->x()+w->width()/2; if(dropX<cx){ to=bi; break; } bi++; }
+        auto&dev=P->tracks[curTrack].devices;
+        if(from>=0&&from<dev.size()&&to>=0&&to<dev.size()&&from!=to){
+            dev.move(from,to); novaClipEdited(); showTrack(curTrack); novaStatus("Dispositivo reordenado"); }
+        e->acceptProposedAction();
+    }
+    void clearBoxes(){ QLayoutItem*it; while((it=h->takeAt(0))){ if(it->widget()) it->widget()->deleteLater(); delete it; } }
+    void populate(const QString& title, const QVector<Device>& devs, int engTrack, int trackIdx){
+        clearBoxes();
+        QLabel *tl=new QLabel("Cadena:\n"+title); tl->setStyleSheet("color:#d0d0d0;font-weight:bold;font-size:11px;");
+        tl->setFixedWidth(78); tl->setAlignment(Qt::AlignTop|Qt::AlignLeft); h->addWidget(tl);
+        if(trackIdx>=0){ MacroRack*mr=new MacroRack(P,trackIdx,engTrack); h->addWidget(mr); }   // rack de macros al principio
+        if(devs.isEmpty()){ QLabel*e=new QLabel("...sin dispositivos en esta pista."); e->setStyleSheet("color:#777;"); h->addWidget(e); }
+        else { int j=0; for(const Device&d:devs){ PluginBox*pb=new PluginBox(d,j,engTrack); pb->myIndex=j;
+                if(trackIdx>=0){ int ti=trackIdx, di=j;
+                    pb->onRemove=[this,ti,di]{ if(ti<P->tracks.size()&&di<P->tracks[ti].devices.size()){ P->tracks[ti].devices.remove(di); showTrack(ti);} };
+                    pb->onBypass=[this,ti,di]{ if(ti<P->tracks.size()&&di<P->tracks[ti].devices.size()){ P->tracks[ti].devices[di].bypass=!P->tracks[ti].devices[di].bypass; showTrack(ti);} };
+                    pb->onMoveLeft=[this,ti,di]{ if(ti<P->tracks.size()&&di>0&&di<P->tracks[ti].devices.size()){
+                        P->tracks[ti].devices.move(di,di-1); novaClipEdited(); showTrack(ti); novaStatus("Dispositivo movido a la izquierda"); } };
+                    pb->onMoveRight=[this,ti,di]{ if(ti<P->tracks.size()&&di>=0&&di+1<P->tracks[ti].devices.size()){
+                        P->tracks[ti].devices.move(di,di+1); novaClipEdited(); showTrack(ti); novaStatus("Dispositivo movido a la derecha"); } };
+                    pb->onSavePreset=[this,ti,di]{ if(ti<P->tracks.size()&&di<P->tracks[ti].devices.size()){
+                        if(novaSaveDevicePreset(P->tracks[ti].devices[di],this)) novaStatus("Preset guardado"); } };
+                    pb->onLoadPreset=[this,ti,di]{ if(ti<P->tracks.size()&&di<P->tracks[ti].devices.size()){
+                        if(novaLoadDevicePreset(P->tracks[ti].devices[di],this)){ novaClipEdited(); showTrack(ti); novaStatus("Preset cargado"); } } };
+                    pb->onSidechain=[this,ti,di](int src){ if(ti<P->tracks.size()&&di<P->tracks[ti].devices.size()){
+                        P->tracks[ti].devices[di].sidechainSrc=src;
+                        novaStatus(src<0?"Sidechain: ninguno":QString("Sidechain desde: %1").arg(src<P->tracks.size()?P->tracks[src].name:QString::number(src))); } };
+                    pb->onZones=[this,ti,di]{ if(ti<P->tracks.size()&&di<P->tracks[ti].devices.size()){
+                        novaEditZones(P->tracks[ti].devices[di], this); } }; }
+                h->addWidget(pb); ++j; } }
+        ClickAddLabel *plus=new ClickAddLabel; plus->setText("+"); plus->setAlignment(Qt::AlignCenter);
+        plus->setFixedSize(40,120); plus->setCursor(Qt::PointingHandCursor);
+        plus->setStyleSheet("color:#777;border:1px dashed #444;border-radius:3px;font-size:20px;");
+        if(trackIdx>=0){ int ti=trackIdx; plus->onClick=[this,ti,plus]{ if(ti>=P->tracks.size()) return;
+            QMenu m;
+            QAction*afx=m.addAction("Efecto NovaFX");
+            QAction*arc=m.addAction("Rack de instrumentos (con zonas)");
+            QAction*a=m.exec(plus->mapToGlobal(QPoint(0,plus->height())));
+            if(a==arc){ Device nd; nd.name="Rack de instrumentos"; nd.mode="Rack";
+                Param p1{"Volumen","100%",1.0}; nd.params={p1}; nd.zones.push_back(RackZone{});
+                P->tracks[ti].devices.push_back(nd); showTrack(ti); novaStatus("Rack de instrumentos añadido · clic derecho → Editar zonas"); }
+            else if(a==afx){ Device nd; nd.name="NovaFX"; nd.mode="Espectro"; Param p1{"Cantidad","50%",0.5}, p2{"Tono","0",0.5}; nd.params={p1,p2};
+                P->tracks[ti].devices.push_back(nd); showTrack(ti); } }; }
+        h->addWidget(plus); h->addStretch();
+    }
+    void showTrack(int idx){ if(!P||idx<0||idx>=P->tracks.size()) return; curTrack=idx; const Track&t=P->tracks[idx];
+        QStringList names; for(const Track&tt:P->tracks) names<<tt.name; novaTrackNamesCache()=names;   // caché para selectores de sidechain
+        populate(t.name, t.devices, idx==0?0:-1, idx); }
+    void showByName(const QString&n){ if(!P) return; for(int i=0;i<P->tracks.size();++i) if(P->tracks[i].name==n){ showTrack(i); return; } }
+    void showDevices(const QString&title,const QVector<Device>&d){ curTrack=-1; populate(title,d,-1,-1); }
+};
+
+// ---------------------------------------------------------------------------
+// Onda del editor
+// ---------------------------------------------------------------------------
+class Waveform : public QWidget {
+    QVector<float> pk;            // onda REAL del clip seleccionado
+    QString clipName;
+    QVector<double> onsets;       // marcadores de onset/warp (posición 0..1)
+    int   dragM=-1;               // marcador en arrastre
+    bool  snap=true;              // imantar onsets a la rejilla de beats
+    int   gridBeats=16;           // nº de beats mostrados (para la rejilla/imán)
+    double sens=0.5;              // sensibilidad de detección de onsets (0..1)
+public:
+    void setSensitivity(double s){ sens=qBound(0.0,s,1.0); if(!pk.isEmpty()) detectOnsets(); }
+    Waveform(QWidget *p=nullptr) : QWidget(p) {
+        setMinimumHeight(220); setMouseTracking(true); setCursor(Qt::PointingHandCursor);
+        // recibe la onda del clip seleccionado en el arreglo
+        novaEditorWaveFn()=[this](QVector<float> p, QString nm){ setClip(p,nm); };
+    }
+    void setClip(const QVector<float>& p, const QString& nm){ pk=p; clipName=nm; onsets.clear(); update(); }
+    void setSnap(bool s){ snap=s; }
+    void setGrid(int cols){ gridBeats=qMax(1,cols); update(); }
+    double snapPos(double u) const {
+        if(!snap||gridBeats<1) return qBound(0.0,u,1.0);
+        double step=1.0/gridBeats; return qBound(0.0, qRound(u/step)*step, 1.0);
+    }
+    // detección automática de ataques a partir de la envolvente de picos
+    void detectOnsets(){
+        onsets.clear(); int n=pk.size();
+        if(n<4){ novaStatus("No hay onda que analizar (selecciona un clip de audio)"); update(); return; }
+        float mx=0; for(float v:pk) mx=qMax(mx,v); if(mx<=0){ update(); return; }
+        // sensibilidad: a más sensibilidad, umbral más bajo -> más onsets
+        float thr=float((0.42-0.38*sens)*mx), rise=float((0.22-0.18*sens)*mx);
+        for(int i=2;i<n-1;i++){
+            float d=pk[i]-pk[i-2];
+            if(pk[i]>thr && d>rise && pk[i]>=pk[i-1] && pk[i]>=pk[i+1]){
+                double pos=(double)i/n;
+                if(onsets.isEmpty()||pos-onsets.last()>0.012) onsets.push_back(pos);
+            }
+        }
+        novaStatus(QString("Detectados %1 ataques (arrástralos; clic para añadir, der. para quitar)").arg(onsets.size()));
+        update();
+    }
+    int nearestOnset(int x, int tol=6) const {
+        for(int i=0;i<onsets.size();++i){ int ox=int(onsets[i]*width()); if(qAbs(ox-x)<=tol) return i; }
+        return -1;
+    }
+    void mousePressEvent(QMouseEvent*e) override {
+        if(pk.isEmpty()) return;
+        if(e->button()==Qt::RightButton){ int i=nearestOnset(e->x(),7); if(i>=0){ onsets.remove(i); update(); } return; }
+        int i=nearestOnset(e->x(),7);
+        if(i>=0){ dragM=i; return; }                      // agarrar marcador existente
+        double u=snapPos((double)e->x()/width());          // añadir nuevo onset (imantado al beat)
+        onsets.push_back(u); std::sort(onsets.begin(),onsets.end()); dragM=onsets.indexOf(u);
+        novaStatus("Onset a\u00F1adido"); update();
+    }
+    void mouseMoveEvent(QMouseEvent*e) override {
+        if(dragM>=0 && dragM<onsets.size()){ onsets[dragM]=snapPos((double)e->x()/width()); update(); }
+    }
+    void mouseReleaseEvent(QMouseEvent*) override { dragM=-1; }
+    void paintEvent(QPaintEvent*) override {
+        QPainter g(this); g.fillRect(rect(), T_BG());
+        int W=width(), H=height(), mid=H/2;
+        // rejilla de beats (imán de onsets)
+        for(int b=0;b<=gridBeats;b++){ int x=b*W/gridBeats;
+            g.setPen(QColor(0x30,0x30,0x34)); g.drawLine(x,12,x,H);
+            g.setPen(QColor(0x60,0x60,0x66)); g.drawText(x+2,10,QString::number(b+1)); }
+        // onda REAL del clip
+        if(pk.isEmpty()){
+            g.setPen(QColor(0x66,0x66,0x66)); g.drawText(rect(),Qt::AlignCenter,
+                "Selecciona un clip de audio para ver y editar su onda");
+            return;
+        }
+        g.setPen(QColor(0x4a,0xa8,0x9a));
+        for(int x=0;x<W;++x){ float e=pk[qMin((int)(x*(qint64)pk.size()/W),pk.size()-1)];
+            int a=int((H/2-16)*e); g.drawLine(x,mid-a,x,mid+a); }
+        // marcadores de onset / warp (arrastrables)
+        for(int i=0;i<onsets.size();++i){ int x=int(onsets[i]*W);
+            bool hot=(i==dragM);
+            g.setPen(QPen(QColor(0xe8,0xb2,0x00), hot?2:1)); g.drawLine(x,12,x,H);
+            g.fillRect(x-3,0,7,11, QColor(0xe8,0xb2,0x00)); }
+        // nombre del clip
+        g.setPen(QColor(0xcf,0xcf,0xcf)); g.setFont(QFont("",9,QFont::Bold));
+        g.drawText(6,H-8, clipName);
+    }
+};
+
+static QPushButton* ebtn(const QString &t, bool hot=false) {
+    QPushButton *b=new QPushButton(t); b->setCursor(Qt::PointingHandCursor);
+    b->setStyleSheet(hot
+        ? "QPushButton{background:#e8b200;color:#1a1a1a;border:0;border-radius:3px;padding:4px 10px;font-weight:bold;}"
+        : "QPushButton{background:#2a2a2a;color:#c8c8c8;border:1px solid #3a3a3a;border-radius:3px;padding:4px 10px;}QPushButton:hover{background:#333;}");
+    // feedback por defecto (ningun boton queda mudo); los que tienen accion propia
+    // ademas la ejecutan con su connect especifico.
+    QObject::connect(b,&QPushButton::clicked,[t]{
+        QString m;
+        if(t.contains("IA")||t.contains("stems")||t.contains("Transcribir"))
+            m="Funci\u00F3n de IA: se procesa en tu PC con la RTX (requiere el servicio de IA de NovaDAW activo).";
+        else if(t.contains("Warp")||t.contains("ataques")||t.contains("transcr"))
+            m="An\u00E1lisis de warp/transitorios (render en Windows).";
+        else if(t=="Normalizar") m="Normalizar: ajusta el nivel del clip del editor al m\u00E1ximo sin recorte.";
+        else if(t=="HiQ") m="Modo alta calidad de reproducci\u00F3n/stretch.";
+        else if(t=="Loop") m="Bucle del clip del editor activado.";
+        else if(t=="Encajar tempo") m="Encajar el clip al tempo del proyecto.";
+        else if(t=="Dibujar") m="Herramienta Dibujar: pinta notas en el piano roll.";
+        else if(t=="Borrar") m="Herramienta Borrar: elimina notas al pasar.";
+        else m="\u00AB"+t+"\u00BB";
+        novaStatus(m);
+    });
+    return b;
+}
+
+static QWidget* makePianoRoll();   // definido mas abajo (PianoRoll)
+
+// --- Partitura (pentagrama) ---
+class Score : public QWidget {
+    QVector<QPoint> notes;   // (x, y) de cada nota
+    int y0=70;
+public:
+    Score(QWidget*p=nullptr):QWidget(p){ setMinimumHeight(200);
+        int ny[]={y0+48,y0+42,y0+30,y0+18,y0+24,y0+36,y0+42,y0+30};
+        for(int i=0;i<8;i++) notes.push_back(QPoint(140+i*100,ny[i])); }
+    void paintEvent(QPaintEvent*) override {
+        QPainter g(this); g.setRenderHint(QPainter::Antialiasing);
+        g.fillRect(rect(), QColor(0xf3,0xf0,0xe6));
+        g.setPen(QColor(0x30,0x30,0x30));
+        for(int l=0;l<5;l++){ int y=y0+l*12; g.drawLine(60,y,width()-30,y); }
+        g.setPen(QColor(0x20,0x20,0x20)); QFont f=g.font(); f.setPointSize(11); f.setBold(true); g.setFont(f);
+        g.drawText(66,y0-8,"DEFINITIVA \u2014 partitura   4/4   (clic: a\u00F1adir nota, der.: borrar)");
+        for(const QPoint&n:notes){ g.setBrush(QColor(0x20,0x20,0x20)); g.drawEllipse(n,6,5); g.drawLine(n.x()+6,n.y(),n.x()+6,n.y()-34); }
+    }
+    void mousePressEvent(QMouseEvent*e) override {
+        if(e->button()==Qt::RightButton){ for(int i=0;i<notes.size();++i) if((notes[i]-e->pos()).manhattanLength()<14){ notes.remove(i); update(); return; } return; }
+        if(e->x()<70) return;
+        int sy=y0 + qRound((e->y()-y0)/6.0)*6; sy=qBound(y0-18,sy,y0+66);
+        notes.push_back(QPoint(e->x(),sy)); update();
+    }
+};
+// --- Tablatura (6 cuerdas) ---
+class TabView : public QWidget {
+    int fr[6][16]; int y0=36;
+public:
+    TabView(QWidget*p=nullptr):QWidget(p){ setMinimumHeight(180);
+        for(int s=0;s<6;s++)for(int i=0;i<16;i++) fr[s][i]=-1;
+        int d[6][8]={{-1,-1,-1,-1,-1,-1,-1,-1},{1,-1,3,-1,1,-1,-1,-1},{-1,0,-1,2,-1,0,-1,-1},
+                     {2,-1,0,-1,3,-1,2,-1},{-1,3,-1,-1,-1,-1,-1,0},{-1,-1,-1,-1,-1,-1,-1,-1}};
+        for(int s=0;s<6;s++)for(int i=0;i<8;i++) fr[s][i]=d[s][i]; }
+    void paintEvent(QPaintEvent*) override {
+        QPainter g(this); g.fillRect(rect(), T_BG());
+        const char* S[]={"e","B","G","D","A","E"};
+        for(int s=0;s<6;s++){ int y=y0+s*24;
+            g.setPen(QColor(0x55,0x55,0x55)); g.drawLine(44,y,width()-20,y);
+            g.setPen(T_TEXTDIM()); g.drawText(24,y+4,S[s]); }
+        g.setPen(T_TEXTDIM()); g.drawText(60,y0-14,"Tablatura (clic: traste 0..12, der.: borrar)");
+        QFont f=g.font(); f.setBold(true); g.setFont(f);
+        for(int s=0;s<6;s++)for(int i=0;i<16;i++) if(fr[s][i]>=0){ int x=100+i*80,y=y0+s*24;
+            g.fillRect(x-8,y-8,16,16,novaLight()?QColor(0xe8,0xe8,0xea):QColor(0x15,0x15,0x15));
+            g.setPen(QColor(0xe8,0xb2,0x00)); g.drawText(x-6,y+4,QString::number(fr[s][i])); }
+    }
+    void mousePressEvent(QMouseEvent*e) override {
+        int s=qRound((e->y()-y0)/24.0); if(s<0||s>5) return;
+        int i=qRound((e->x()-100)/80.0); if(i<0||i>15) return;
+        if(e->button()==Qt::RightButton){ fr[s][i]=-1; update(); return; }
+        fr[s][i] = fr[s][i]<0?0 : (fr[s][i]>=12? -1 : fr[s][i]+1);
+        update();
+    }
+};
+
+// ---------------------------------------------------------------------------
+// Vista Editor
+// ---------------------------------------------------------------------------
+// --- Caja de clip (vista de clip de Ableton): transponer, ganancia, loop, warp ---
+// Panel de propiedades del clip (estilo Ableton), ligado al clip seleccionado.
+class ClipBox : public QFrame {
+    QLineEdit *nm; QPushButton *warp,*loop; QSpinBox *tr,*dt; QSlider *g,*pn; QComboBox *wm;
+    bool loading=false;   // evita re-aplicar al cargar valores
+public:
+    ClipBox(QWidget*p=nullptr):QFrame(p){
+        setObjectName("edTool"); setFixedWidth(168);
+        QVBoxLayout *v=new QVBoxLayout(this); v->setContentsMargins(8,8,8,8); v->setSpacing(5);
+        auto hdr=[&](const QString&t){ QLabel*l=new QLabel(t); l->setStyleSheet("color:#e8b200;font-size:9px;font-weight:bold;margin-top:4px;"); return l; };
+        auto cap=[&](const QString&t){ QLabel*l=new QLabel(t); l->setStyleSheet("color:#8a8a8a;font-size:8px;"); return l; };
+        v->addWidget(hdr("CLIP"));
+        nm=new QLineEdit(); v->addWidget(nm);
+        QObject::connect(nm,&QLineEdit::editingFinished,[this]{ if(Clip*c=novaEditClip()){ c->name=nm->text(); apply(); } });
+        QHBoxLayout *w=new QHBoxLayout; w->setSpacing(4);
+        warp=new QPushButton("Warp"); warp->setCheckable(true);
+        loop=new QPushButton("Loop"); loop->setCheckable(true);
+        for(QPushButton*b:{warp,loop}){ b->setFixedHeight(18);
+            b->setStyleSheet("QPushButton{background:#1a1a1a;border:1px solid #333;border-radius:2px;color:#aaa;font-size:9px;}"
+                             "QPushButton:checked{background:#e8b200;color:#1a1a1a;font-weight:bold;}"); }
+        QObject::connect(warp,&QPushButton::toggled,[this](bool on){ if(Clip*c=novaEditClip()){ c->warp=on; apply(); } });
+        QObject::connect(loop,&QPushButton::toggled,[this](bool on){ if(Clip*c=novaEditClip()){ c->loopOn=on; apply(); } });
+        w->addWidget(warp); w->addWidget(loop); v->addLayout(w);
+        v->addWidget(hdr("TRANSPONER"));
+        tr=new QSpinBox; tr->setRange(-48,48); tr->setSuffix(" st"); v->addWidget(tr);
+        QObject::connect(tr,QOverload<int>::of(&QSpinBox::valueChanged),[this](int val){ if(Clip*c=novaEditClip()){ c->transpose=val; apply(); } });
+        v->addWidget(cap("Afinado (cents)"));
+        dt=new QSpinBox; dt->setRange(-50,50); v->addWidget(dt);
+        QObject::connect(dt,QOverload<int>::of(&QSpinBox::valueChanged),[this](int val){ if(Clip*c=novaEditClip()){ c->detune=val; apply(); } });
+        v->addWidget(hdr("GANANCIA (dB)"));
+        g=new QSlider(Qt::Horizontal); g->setRange(-24,24); v->addWidget(g);
+        QObject::connect(g,&QSlider::valueChanged,[this](int val){ if(Clip*c=novaEditClip()){ c->gainDb=val; apply(); } });
+        v->addWidget(hdr("PANORAMA"));
+        pn=new QSlider(Qt::Horizontal); pn->setRange(0,100); pn->setValue(50); v->addWidget(pn);
+        QObject::connect(pn,&QSlider::valueChanged,[this](int val){ if(Clip*c=novaEditClip()){ c->pan=val/100.0; apply(); } });
+        v->addWidget(hdr("MODO DE WARP"));
+        wm=new QComboBox; wm->addItems({"Beats","Tones","Texture","Re-Pitch","Complex","Complex Pro"});
+        v->addWidget(wm);
+        QObject::connect(wm,&QComboBox::currentTextChanged,[this](const QString&s){ if(Clip*c=novaEditClip()){ c->warpMode=s; apply(); } });
+        v->addStretch();
+        // recibe el clip seleccionado desde el arreglo
+        novaEditorBindFn()=[this]{ load(); };
+        load();
+    }
+    void load(){   // carga los valores del clip en edición en los controles
+        loading=true;
+        Clip*c=novaEditClip();
+        bool on=(c!=nullptr); nm->setEnabled(on); warp->setEnabled(on); loop->setEnabled(on);
+        tr->setEnabled(on); dt->setEnabled(on); g->setEnabled(on); pn->setEnabled(on); wm->setEnabled(on);
+        if(c){ nm->setText(c->name); warp->setChecked(c->warp); loop->setChecked(c->loopOn);
+            tr->setValue(c->transpose); dt->setValue(c->detune); g->setValue((int)c->gainDb);
+            pn->setValue((int)(c->pan*100));
+            int idx=wm->findText(c->warpMode); if(idx>=0) wm->setCurrentIndex(idx); }
+        else { nm->clear(); }
+        loading=false;
+    }
+    void apply(){ if(loading) return; novaClipEdited(); }  // avisa a MainWindow (reconstruye el motor)
+};
+
+// herramientas del piano (definidas tras PianoRoll)
+void prQuantize(); void prLegato(); void prDoble(); void prSetErase(bool); void prTranspose(int);
+void prSetPencil(bool); void prSetProb(bool); void prSetGrid(double); void prSetDefVel(int); double prGridFromText(const QString&);
+void prEuclid(QWidget*); void prStrum(QWidget*); void prOrnament(); void prRecombine(); void prStretch(QWidget*); void prVelRandom(QWidget*);
+
+// Carril de velocidad bajo el piano roll (definido tras PianoRoll)
+class VelocityLane : public QWidget {
+public:
+    VelocityLane(QWidget*p=nullptr);
+    void paintEvent(QPaintEvent*) override;
+    void edit(QMouseEvent*e);
+    void mousePressEvent(QMouseEvent*e) override { edit(e); }
+    void mouseMoveEvent(QMouseEvent*e) override { edit(e); }
+};
+
+class EditorView : public QWidget {
+public:
+    EditorView(QWidget *p=nullptr) : QWidget(p) {
+        QVBoxLayout *v=new QVBoxLayout(this); v->setContentsMargins(0,0,0,0); v->setSpacing(0);
+        Waveform *wave=new Waveform();   // editor de onda (se crea antes para cablear los botones)
+        // barra superior
+        QFrame *top=new QFrame; top->setObjectName("edTool");
+        QHBoxLayout *th=new QHBoxLayout(top); th->setContentsMargins(8,5,8,5); th->setSpacing(6);
+        QLabel *name=new QLabel("DEFINITIVA"); name->setStyleSheet("color:#e8e8e8;font-weight:bold;");
+        th->addWidget(name);
+        QPushButton *audioB=ebtn("audio",true); QPushButton *pianoB=ebtn("Piano");
+        QPushButton *scoreB=ebtn("Partitura"); QPushButton *tabB=ebtn("Tablatura");
+        th->addWidget(audioB); th->addWidget(pianoB); th->addWidget(scoreB); th->addWidget(tabB);
+        {QPushButton*w=ebtn("Detectar ataques (Warp)", true); w->setToolTip("Detecta los ataques (onsets) sobre la onda del clip"); th->addWidget(w);
+         QObject::connect(w,&QPushButton::clicked,[wave]{ wave->detectOnsets(); });}
+        {QLabel*sl=new QLabel("Sensib.:"); sl->setStyleSheet("color:#8a8a8a;"); th->addWidget(sl);
+         QSlider*ss=new QSlider(Qt::Horizontal); ss->setRange(0,100); ss->setValue(50); ss->setFixedWidth(90);
+         ss->setToolTip("Sensibilidad: más = más onsets por golpe");
+         QObject::connect(ss,&QSlider::valueChanged,[wave](int v){ wave->setSensitivity(v/100.0); });
+         th->addWidget(ss);}
+        {QLabel*gl2=new QLabel("Rejilla:"); gl2->setStyleSheet("color:#8a8a8a;"); th->addWidget(gl2);
+         QComboBox*grd=new QComboBox; grd->addItems({"1/4","1/8","1/16","1/32"}); grd->setCurrentText("1/16");
+         grd->setToolTip("Rejilla visible e imán de onsets del editor");
+         auto applyGrid=[wave](const QString&s){ int d= s=="1/4"?4 : s=="1/8"?8 : s=="1/32"?32 : 16; wave->setGrid(d); };
+         QObject::connect(grd,&QComboBox::currentTextChanged,[applyGrid](const QString&s){ applyGrid(s); });
+         applyGrid("1/16"); th->addWidget(grd);}
+        QLabel *modoL=new QLabel("Modo:"); modoL->setStyleSheet("color:#8a8a8a;"); th->addWidget(modoL);
+        QComboBox *modo=new QComboBox; modo->addItems({"Beats","Tones","Texture","Re-Pitch","Complex","Complex Pro"});
+        modo->setCurrentText("Complex"); modo->setToolTip("Modo de warp (estiramiento temporal)");
+        QObject::connect(modo,&QComboBox::currentTextChanged,[](const QString&s){ novaStatus("Modo de warp: "+s); });
+        th->addWidget(modo);
+        {QPushButton*hq=ebtn("HiQ"); hq->setCheckable(true); hq->setToolTip("Procesado de warp en alta calidad");
+         QObject::connect(hq,&QPushButton::toggled,[](bool on){ novaStatus(on?"HiQ activado (warp en alta calidad)":"HiQ desactivado"); }); th->addWidget(hq);}
+        // Seg. BPM + :2 / x2 (tempo original del segmento, estilo Ableton)
+        {QLabel*sl=new QLabel("Seg.BPM:"); sl->setStyleSheet("color:#8a8a8a;"); th->addWidget(sl);
+         QDoubleSpinBox*seg=new QDoubleSpinBox; seg->setRange(20,999); seg->setDecimals(2); seg->setValue(120);
+         seg->setFixedWidth(76); seg->setToolTip("Tempo original del segmento (para el warp)");
+         auto setseg=[seg](double v){ if(Clip*c=novaEditClip()){ c->segBpm=v; c->warpBpm=v; c->warp=true; novaClipEdited(); } seg->setValue(v); };
+         QObject::connect(seg,QOverload<double>::of(&QDoubleSpinBox::valueChanged),[](double v){ if(Clip*c=novaEditClip()){ c->segBpm=v; c->warpBpm=v; } });
+         QPushButton*half=new QPushButton(":2"); half->setFixedWidth(28); QPushButton*dbl=new QPushButton("\u00D72"); dbl->setFixedWidth(28);
+         for(QPushButton*b:{half,dbl}) b->setStyleSheet("QPushButton{background:#2a2a2a;color:#c8c8c8;border:1px solid #3a3a3a;border-radius:3px;padding:3px 4px;}QPushButton:hover{color:#e8b200;}");
+         QObject::connect(half,&QPushButton::clicked,[seg,setseg]{ setseg(seg->value()/2.0); });
+         QObject::connect(dbl,&QPushButton::clicked,[seg,setseg]{ setseg(seg->value()*2.0); });
+         th->addWidget(seg); th->addWidget(half); th->addWidget(dbl);}
+        th->addStretch();
+        {QPushButton*a=ebtn("Transcribir \u2192 MIDI"); a->setToolTip("Audio a MIDI (IA, en tu PC)"); QPushButton*b=ebtn("Separar stems (IA)"); b->setToolTip("Separar en pistas (IA, RTX)"); th->addWidget(a); th->addWidget(b);
+         QObject::connect(a,&QPushButton::clicked,[]{ novaEdit("transcribir"); });
+         QObject::connect(b,&QPushButton::clicked,[]{ novaEdit("stems"); });}
+        v->addWidget(top);
+        // contenido: onda (audio) o piano roll (MIDI)
+        QStackedWidget *stack=new QStackedWidget; stack->setObjectName("editorStack");
+        // pagina audio: caja de clip (izq) + onda, con divisor estirable en vivo
+        QSplitter *audioPage=new QSplitter(Qt::Horizontal);
+        audioPage->setHandleWidth(6); audioPage->setChildrenCollapsible(true); audioPage->setOpaqueResize(true);
+        audioPage->setStyleSheet("QSplitter::handle{background:#0d0d0d;} QSplitter::handle:hover{background:#e8b200;}");
+        audioPage->addWidget(new ClipBox()); audioPage->addWidget(new Waveform());
+        audioPage->setStretchFactor(1,1);
+        stack->addWidget(audioPage);
+        // pagina piano roll: barra de herramientas + rejilla
+        QWidget *pianoPage=new QWidget; QVBoxLayout *pv=new QVBoxLayout(pianoPage);
+        pv->setContentsMargins(0,0,0,0); pv->setSpacing(0);
+        QFrame *ptb=new QFrame; ptb->setObjectName("edTool");
+        QHBoxLayout *pth=new QHBoxLayout(ptb); pth->setContentsMargins(8,4,8,4); pth->setSpacing(6);
+        QPushButton *drawB=ebtn("Dibujar",true), *pencilB=ebtn("L\u00E1piz"), *eraseB=ebtn("Borrar"), *probB=ebtn("Prob");
+        pencilB->setToolTip("L\u00E1piz: arrastra para pintar notas siguiendo la rejilla");
+        probB->setToolTip("Probabilidad: arrastra arriba/abajo sobre una nota para su chance de sonar");
+        pth->addWidget(drawB); pth->addWidget(pencilB); pth->addWidget(eraseB); pth->addWidget(probB);
+        auto onSty="QPushButton{background:#e8b200;color:#1a1a1a;border:0;border-radius:3px;padding:4px 10px;font-weight:bold;}";
+        auto offSty="QPushButton{background:#2a2a2a;color:#c8c8c8;border:1px solid #3a3a3a;border-radius:3px;padding:4px 10px;}";
+        auto setTool=[=](int tool){ /* 0=dibujar 1=lapiz 2=borrar 3=prob */
+            prSetErase(tool==2); prSetPencil(tool==1); prSetProb(tool==3);
+            drawB->setStyleSheet(tool==0?onSty:offSty); pencilB->setStyleSheet(tool==1?onSty:offSty);
+            eraseB->setStyleSheet(tool==2?onSty:offSty); probB->setStyleSheet(tool==3?onSty:offSty); };
+        QObject::connect(drawB,&QPushButton::clicked,[setTool]{ setTool(0); });
+        QObject::connect(pencilB,&QPushButton::clicked,[setTool]{ setTool(1); });
+        QObject::connect(eraseB,&QPushButton::clicked,[setTool]{ setTool(2); });
+        QObject::connect(probB,&QPushButton::clicked,[setTool]{ setTool(3); });
+        QLabel *glL=new QLabel("Rejilla:"); glL->setStyleSheet("color:#8a8a8a;"); pth->addWidget(glL);
+        QComboBox *gl=new QComboBox; gl->addItems({"1/4","1/8","1/8T","1/16","1/16T","1/32","Sin rejilla"});
+        gl->setCurrentText("1/16"); gl->setToolTip("Rejilla de encaje del piano roll");
+        prSetGrid(0.25);
+        QObject::connect(gl,&QComboBox::currentTextChanged,[](const QString&s){ prSetGrid(prGridFromText(s)); novaStatus("Rejilla del piano roll: "+s); });
+        pth->addWidget(gl);
+        QLabel *vlL=new QLabel("Velocidad:"); vlL->setStyleSheet("color:#8a8a8a;"); pth->addWidget(vlL);
+        QSpinBox *vl=new QSpinBox; vl->setRange(1,127); vl->setValue(100); vl->setToolTip("Velocidad por defecto de notas nuevas");
+        vl->setStyleSheet("QSpinBox{background:#141414;color:#c8c8c8;border:1px solid #333;border-radius:2px;padding:1px 3px;}");
+        QObject::connect(vl,QOverload<int>::of(&QSpinBox::valueChanged),[](int v){ prSetDefVel(v); });
+        pth->addWidget(vl);
+        pth->addStretch();
+        QPushButton *tdn=ebtn("-12"), *tsd=ebtn("-1"), *tsu=ebtn("+1"), *tup=ebtn("+12");
+        tdn->setToolTip("Bajar una octava"); tup->setToolTip("Subir una octava");
+        tsd->setToolTip("Bajar un semitono"); tsu->setToolTip("Subir un semitono");
+        pth->addWidget(tdn); pth->addWidget(tsd); pth->addWidget(tsu); pth->addWidget(tup);
+        QObject::connect(tdn,&QPushButton::clicked,[]{ prTranspose(-12); });
+        QObject::connect(tsd,&QPushButton::clicked,[]{ prTranspose(-1); });
+        QObject::connect(tsu,&QPushButton::clicked,[]{ prTranspose(1); });
+        QObject::connect(tup,&QPushButton::clicked,[]{ prTranspose(12); });
+        QPushButton *qz=ebtn("Cuantizar"), *lg=ebtn("Legato"), *db=ebtn("Doblar");
+        pth->addWidget(qz); pth->addWidget(lg); pth->addWidget(db);
+        QObject::connect(qz,&QPushButton::clicked,[]{ prQuantize(); });
+        QObject::connect(lg,&QPushButton::clicked,[]{ prLegato(); });
+        QObject::connect(db,&QPushButton::clicked,[]{ prDoble(); });
+        // --- MIDI Tools (Live 12) en un menú desplegable ---
+        QToolButton *mt=new QToolButton; mt->setText("MIDI Tools \u25BE"); mt->setPopupMode(QToolButton::InstantPopup);
+        mt->setStyleSheet("QToolButton{background:#2a2a2a;color:#c8c8c8;border:1px solid #3a3a3a;border-radius:3px;padding:4px 10px;}");
+        QMenu *mtm=new QMenu(mt);
+        mtm->addAction("Generar euclídeo...", [ptb]{ prEuclid(ptb); });
+        mtm->addAction("Strum (rasgueo)...", [ptb]{ prStrum(ptb); });
+        mtm->addAction("Ornamento (notas de adorno)", []{ prOrnament(); });
+        mtm->addAction("Recombinar tonos", []{ prRecombine(); });
+        mtm->addAction("Estirar selección...", [ptb]{ prStretch(ptb); });
+        mtm->addAction("Velocidad aleatoria...", [ptb]{ prVelRandom(ptb); });
+        mt->setMenu(mtm); pth->addWidget(mt);
+        pv->addWidget(ptb);
+        QScrollArea *prs=new QScrollArea; prs->setWidget(makePianoRoll());
+        prs->setWidgetResizable(false); prs->setFrameShape(QFrame::NoFrame); pv->addWidget(prs,1);
+        // carril de velocidad (debajo del piano)
+        QScrollArea *vls=new QScrollArea; vls->setWidget(new VelocityLane());
+        vls->setWidgetResizable(false); vls->setFrameShape(QFrame::NoFrame);
+        vls->setFixedHeight(92); vls->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+        vls->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff); pv->addWidget(vls);
+        stack->addWidget(pianoPage);
+        { QScrollArea*ss=new QScrollArea; ss->setWidget(new Score); ss->setWidgetResizable(true); ss->setFrameShape(QFrame::NoFrame); stack->addWidget(ss); }
+        { QScrollArea*ts=new QScrollArea; ts->setWidget(new TabView); ts->setWidgetResizable(true); ts->setFrameShape(QFrame::NoFrame); stack->addWidget(ts); }
+        v->addWidget(stack,1);
+        QObject::connect(audioB,&QPushButton::clicked,[stack](){ stack->setCurrentIndex(0); });
+        QObject::connect(pianoB,&QPushButton::clicked,[stack](){ stack->setCurrentIndex(1); });
+        QObject::connect(scoreB,&QPushButton::clicked,[stack](){ stack->setCurrentIndex(2); });
+        QObject::connect(tabB,&QPushButton::clicked,[stack](){ stack->setCurrentIndex(3); });
+        // barra inferior
+        QFrame *bot=new QFrame; bot->setObjectName("edTool");
+        QHBoxLayout *bh=new QHBoxLayout(bot); bh->setContentsMargins(8,5,8,5); bh->setSpacing(6);
+        {QPushButton*nm=ebtn("Normalizar"); QObject::connect(nm,&QPushButton::clicked,[]{ novaEdit("normalizar"); }); bh->addWidget(nm);}
+        {QPushButton*iv=ebtn("Invertir"); QObject::connect(iv,&QPushButton::clicked,[]{ novaEdit("invertir"); }); bh->addWidget(iv);}
+        {QPushButton*lp=ebtn("Loop"); QObject::connect(lp,&QPushButton::clicked,[]{ novaEdit("loop"); }); bh->addWidget(lp);}
+        QLabel *env=new QLabel("Volumen / Panorama  \u00B7  clic para crear la envolvente \u00B7 der.=borrar punto");
+        env->setStyleSheet("color:#777;"); bh->addWidget(env);
+        bh->addStretch();
+        {QPushButton*et=ebtn("Encajar tempo"); QObject::connect(et,&QPushButton::clicked,[]{ novaEdit("encajar"); }); bh->addWidget(et);}
+        {QPushButton*wt=ebtn("Warp transcr."); QObject::connect(wt,&QPushButton::clicked,[]{ novaEdit("warptr"); }); bh->addWidget(wt);}
+        QLabel *rejL=new QLabel("Rejilla:"); rejL->setStyleSheet("color:#8a8a8a;"); bh->addWidget(rejL);
+        QComboBox *rej=new QComboBox; rej->addItems({"1/4","1/8","1/16","1/32","Sin rejilla"}); rej->setCurrentText("1/16");
+        QObject::connect(rej,&QComboBox::currentTextChanged,[](const QString&s){ novaStatus("Rejilla de warp: "+s); });
+        bh->addWidget(rej);
+        {QPushButton*ca=ebtn("Cuantizar ataques a la rejilla"); QObject::connect(ca,&QPushButton::clicked,[]{ novaEdit("cuantataques"); }); bh->addWidget(ca);}
+        v->addWidget(bot);
+    }
+};
+
+// ---------------------------------------------------------------------------
+// Tira de canal del mezclador
+// ---------------------------------------------------------------------------
+// Fuentes de entrada: multisalida de Maschine + Focusrite (como "Audio From" de Ableton)
+// novaInputSources() y novaOutTargets() ahora viven en model.h (compartidos)
+
+void novaSetTrackSend(int engIdx, int which, double val);   // definida en main.cpp (envios A/B al motor)
+bool novaToggleSendPre(int engIdx);                          // conmuta pre/post-fader de los envios
+bool novaGetSendPre(int engIdx);                             // estado pre/post-fader actual
+// Mando pequeno para los envios (azul)
+class MiniKnob : public QWidget {
+    QString cap; double norm; int lastY=0;
+public:
+    std::function<void(double)> onChange;   // callback de valor (0..1)
+    MiniKnob(const QString&c,double n=0.0,QWidget*p=nullptr):QWidget(p),cap(c),norm(n){ setFixedSize(34,40); setCursor(Qt::SizeVerCursor);}
+    void mousePressEvent(QMouseEvent*e)override{lastY=e->y();}
+    void mouseMoveEvent(QMouseEvent*e)override{ if(e->buttons()&Qt::LeftButton){norm=qBound(0.0,norm-(e->y()-lastY)/150.0,1.0);lastY=e->y();update(); if(onChange)onChange(norm); novaStatus(QString("Env\u00EDo %1: %2%").arg(cap).arg(int(norm*100)));}}
+    void paintEvent(QPaintEvent*)override{ QPainter g(this);g.setRenderHint(QPainter::Antialiasing);
+        int cx=width()/2,cy=16,r=9;
+        g.setPen(QPen(QColor(0x3a,0x3a,0x3a),2));g.setBrush(QColor(0x20,0x20,0x20));g.drawEllipse(QPoint(cx,cy),r,r);
+        double a0=-220,a1=a0-260*norm; g.setPen(QPen(QColor(0x5a,0xc8,0xe8),2));
+        g.drawArc(cx-r,cy-r,2*r,2*r,int(a0*16),int((a1-a0)*16));
+        double ang=qDegreesToRadians(a1); g.setPen(QPen(QColor(0xe0,0xe0,0xe0),1));
+        g.drawLine(cx,cy,cx+int(r*0.8*qCos(ang)),cy-int(r*0.8*qSin(ang)));
+        g.setPen(T_TEXTDIM());QFont f=g.font();f.setPointSize(6);g.setFont(f);
+        g.drawText(QRect(0,height()-10,width(),9),Qt::AlignCenter,cap); }
+};
+
+// Medidor de nivel por canal (barra vertical con degradado)
+class ChannelMeter : public QWidget {
+public:
+    float level=0, peak=0, peakHold=0; bool clip=false;
+    ChannelMeter(QWidget*p=nullptr):QWidget(p){ setFixedWidth(9);
+        setToolTip("Medidor de canal \u00B7 clic para reiniciar el pico/clip"); setCursor(Qt::PointingHandCursor); }
+    void setLevel(float l){ if(l<0)l=0; if(l>1.5f)l=1.5f; level=level*0.55f+l*0.45f;
+        if(level>=0.985f) clip=true;                     // saturacion (enganchada hasta reinicio)
+        if(level>peak) peak=level; else peak*=0.985f;    // retencion de pico con caida lenta
+        if(level>peakHold) peakHold=level;               // pico maximo absoluto (para lectura dB)
+        update(); }
+    void mousePressEvent(QMouseEvent*) override { clip=false; peakHold=0; peak=0; update(); }  // reiniciar
+    void paintEvent(QPaintEvent*) override { QPainter g(this);
+        int clipH=4; int top=clipH+1; int barH=height()-top;
+        // indicador de clip (arriba)
+        g.fillRect(QRect(0,0,width(),clipH), clip?QColor(0xff,0x2a,0x2a):QColor(0x30,0x12,0x12));
+        g.fillRect(QRect(0,top,width(),barH), QColor(0x0e,0x0e,0x0e));
+        float lv=qMin(1.0f,level);
+        int h=int(barH*lv);
+        QLinearGradient lg(0,height(),0,top); lg.setColorAt(0,QColor(0x3a,0xc8,0x6a));
+        lg.setColorAt(0.7,QColor(0xe8,0xb2,0x00)); lg.setColorAt(1,QColor(0xe2,0x4a,0x3b));
+        g.fillRect(0,height()-h,width(),h, QBrush(lg));
+        int py=height()-int(barH*qMin(1.0f,peak)); g.setPen(QColor(0xff,0xff,0xff,200)); g.drawLine(0,py,width(),py); }
+};
+inline QVector<QPair<int,ChannelMeter*>>& novaMeters(){ static QVector<QPair<int,ChannelMeter*>> v; return v; }
+
+class ChannelStrip : public QFrame {
+    int m_eng=-1; bool m_master=false, m_return=false; QString m_name;
+public:
+    std::function<void()> onSelectDev;                 // clic en la tira -> abrir su rack
+    void mousePressEvent(QMouseEvent*e) override { if(e->button()==Qt::LeftButton && onSelectDev) onSelectDev(); }
+    void contextMenuEvent(QContextMenuEvent*e) override {
+        QMenu m; QAction*mt=m.addAction("Silenciar"); QAction*so=m.addAction("Solo"); QAction*ar=m.addAction("Armar");
+        m.addSeparator(); QAction*idv=m.addAction("Insertar dispositivo..."); QAction*rn=m.addAction("Renombrar..."); QAction*cl=m.addAction("Color...");
+        QAction*a=m.exec(e->globalPos()); if(!a) return;
+        if(a==mt && m_eng>=0 && g_engine) nova_track_mute(g_engine,m_eng,true);
+        else if(a==so && m_eng>=0 && g_engine) nova_track_solo(g_engine,m_eng,true);
+        else if(a==idv && onSelectDev) onSelectDev();
+    }
+    // engTrack = indice de pista en el motor (-1 = Master o Retorno). isReturn marca pista de retorno.
+    ChannelStrip(const QString &name, QColor edge, int engTrack, bool master,
+                 int defaultIn=0, bool isReturn=false, QWidget *p=nullptr) : QFrame(p) {
+        m_eng=engTrack; m_master=master; m_return=isReturn; m_name=name;
+        bool live = (!master && g_engine && engTrack>=0);   // retornos con índice de motor también se conectan
+        setFixedWidth(118); setMinimumHeight(300);
+        setObjectName("chStrip");
+        QVBoxLayout *v=new QVBoxLayout(this); v->setContentsMargins(6,5,6,5); v->setSpacing(3);
+        QString comboCss="QComboBox{background:#141414;color:#b8b8b8;border:1px solid #333;border-radius:2px;font-size:8px;padding:1px 3px;}"
+            "QComboBox::drop-down{width:11px;border:0;}"
+            "QComboBox QAbstractItemView{background:#191919;color:#ccc;selection-background-color:#e8b200;selection-color:#111;font-size:9px;}";
+
+        QLabel *n=new QLabel(name); n->setStyleSheet(QString("color:%1;font-weight:bold;font-size:11px;").arg(edge.name()));
+        v->addWidget(n);
+
+        auto cap=[&](const QString&t){ QLabel*l=new QLabel(t); l->setStyleSheet("color:#6a6a6a;font-size:8px;margin-top:1px;"); return l; };
+
+        if(!master){
+            // --- Entrada (Audio From) ---
+            v->addWidget(cap("ENTRADA"));
+            QComboBox *in=new QComboBox; in->addItems(novaInputSources()); in->setStyleSheet(comboCss);
+            in->setCurrentIndex(qBound(0,defaultIn,in->count()-1)); v->addWidget(in);
+            QObject::connect(in,&QComboBox::currentTextChanged,[name](const QString&s){ novaStatus(name+" \u2190 entrada: "+s); });
+            // --- Monitor In/Auto/Off ---
+            QHBoxLayout *mon=new QHBoxLayout; mon->setSpacing(2);
+            auto monBtn=[&](const QString&t,bool on)->QPushButton*{ QPushButton*x=new QPushButton(t); x->setCheckable(true); x->setChecked(on);
+                x->setFixedHeight(13); x->setStyleSheet("QPushButton{background:#1a1a1a;border:1px solid #333;border-radius:2px;color:#999;font-size:8px;}"
+                    "QPushButton:checked{background:#5a5a5a;color:#fff;}"); return x; };
+            QPushButton *mi=monBtn("In",false),*ma=monBtn("Auto",true),*mo=monBtn("Off",false);
+            QButtonGroup *mg=new QButtonGroup(this); mg->setExclusive(true); mg->addButton(mi);mg->addButton(ma);mg->addButton(mo);
+            QObject::connect(mi,&QPushButton::clicked,[name]{ novaStatus(name+" \u00B7 monitor: In"); });
+            QObject::connect(ma,&QPushButton::clicked,[name]{ novaStatus(name+" \u00B7 monitor: Auto"); });
+            QObject::connect(mo,&QPushButton::clicked,[name]{ novaStatus(name+" \u00B7 monitor: Off"); });
+            mon->addWidget(mi);mon->addWidget(ma);mon->addWidget(mo); v->addLayout(mon);
+        }
+
+        // --- Salida (Audio To) ---
+        v->addWidget(cap("SALIDA"));
+        QComboBox *out=new QComboBox; out->addItems(novaOutTargets()); out->setStyleSheet(comboCss);
+        out->setCurrentIndex(0); if(master){ out->clear(); out->addItem("Ext. Master"); } v->addWidget(out);
+        QObject::connect(out,&QComboBox::currentTextChanged,[name](const QString&s){ novaStatus(name+" \u2192 salida: "+s); });
+
+        // --- Envios A / B ---
+        if(!master && !isReturn){
+            v->addWidget(cap("ENV\u00CDOS"));
+            QHBoxLayout *sl=new QHBoxLayout; sl->setSpacing(4); sl->setContentsMargins(0,0,0,0);
+            MiniKnob*ka=new MiniKnob("A",0.0); MiniKnob*kb=new MiniKnob("B",0.0);
+            if(live){ int et=engTrack; ka->onChange=[et](double v){ novaSetTrackSend(et,0,v); };
+                                       kb->onChange=[et](double v){ novaSetTrackSend(et,1,v); }; }
+            sl->addWidget(ka); sl->addWidget(kb); sl->addStretch();
+            // conmutador pre/post-fader de los envíos
+            QPushButton*pp=new QPushButton(live&&novaGetSendPre(engTrack)?"pre":"post"); pp->setFixedSize(34,16);
+            pp->setToolTip("Envíos pre/post-fader (clic para alternar)");
+            pp->setStyleSheet("QPushButton{background:#2a2a2a;color:#c8c8c8;border:1px solid #3a3a3a;border-radius:2px;font-size:8px;}");
+            if(live){ int et=engTrack; QObject::connect(pp,&QPushButton::clicked,[pp,et]{ bool pre=novaToggleSendPre(et); pp->setText(pre?"pre":"post"); }); }
+            sl->addWidget(pp);
+            v->addLayout(sl);
+        }
+
+        // --- Pan + Fader en una fila ---
+        QHBoxLayout *pf=new QHBoxLayout; pf->setSpacing(4); pf->setContentsMargins(0,0,0,0);
+        float pv = live? nova_track_get_pan(g_engine,engTrack):0.5f;
+        Knob *pk=new Knob("PAN", pv<0.45?"L":(pv>0.55?"R":"C"), pv);
+        if(live) pk->onChange=[engTrack](float v){ if(g_engine) nova_track_pan(g_engine,engTrack,v); };
+        pf->addWidget(pk,0,Qt::AlignTop);
+        QSlider *f=new QSlider(Qt::Vertical); f->setRange(0,100);
+        f->setValue(master?100:(live? int(nova_track_get_gain(g_engine,engTrack)*100):70));
+        f->setStyleSheet(QString(
+            "QSlider::groove:vertical{width:4px;background:#333;border-radius:2px;}"
+            "QSlider::handle:vertical{height:14px;background:%1;border-radius:3px;margin:0 -6px;}")
+            .arg(master? "#e8b200" : (isReturn? "#5a9ad0":"#b0b0b0")));
+        if(master) QObject::connect(f,&QSlider::valueChanged,[](int val){ if(g_engine) nova_set_master_gain(g_engine,val/100.0f); });
+        else if(live) QObject::connect(f,&QSlider::valueChanged,[engTrack](int val){ if(g_engine) nova_track_gain(g_engine,engTrack,val/100.0f); });
+        pf->addWidget(f,1);
+        ChannelMeter *mtr=new ChannelMeter; pf->addWidget(mtr);
+        novaMeters().append(qMakePair(master?-1:(engTrack>=0?engTrack:-2), mtr));
+        v->addLayout(pf,1);
+        // lectura de ganancia en dB
+        QLabel *dbl=new QLabel("0.0 dB"); dbl->setStyleSheet("color:#8a8a8a;font-size:8px;"); dbl->setAlignment(Qt::AlignCenter); v->addWidget(dbl);
+        auto updDb=[dbl](int val){ if(val<=0){ dbl->setText("-inf"); return; } double db=20.0*std::log10(val/78.0); dbl->setText(QString::number(db,'f',1)+" dB"); };
+        QObject::connect(f,&QSlider::valueChanged,updDb); updDb(f->value());
+
+        // --- Crossfader (master) / asignacion A-B (pistas) ---
+        if(master){
+            QLabel *cl=new QLabel("CROSSFADER"); cl->setStyleSheet("color:#8a8a8a;font-size:8px;"); v->addWidget(cl);
+            QSlider *xf=new QSlider(Qt::Horizontal); xf->setRange(0,100); xf->setValue(50);
+            xf->setStyleSheet("QSlider::groove:horizontal{height:4px;background:#333;border-radius:2px;}"
+                              "QSlider::handle:horizontal{width:12px;background:#e8b200;border-radius:3px;margin:-5px 0;}");
+            QObject::connect(xf,&QSlider::valueChanged,[](int v){ novaStatus(QString("Crossfader: %1").arg(v<48?QString("A %1%").arg(100-v):(v>52?QString("B %1%").arg(v):QString("centro")))); });
+            v->addWidget(xf);
+            QHBoxLayout *abl=new QHBoxLayout; QLabel*la=new QLabel("A"); QLabel*lb=new QLabel("B");
+            la->setStyleSheet("color:#999;font-size:8px;"); lb->setStyleSheet("color:#999;font-size:8px;");
+            abl->addWidget(la); abl->addStretch(); abl->addWidget(lb); v->addLayout(abl);
+        } else if(!isReturn){
+            QPushButton *xa=new QPushButton("X"); xa->setFixedHeight(14);
+            xa->setStyleSheet("QPushButton{background:#1a1a1a;border:1px solid #333;border-radius:2px;color:#888;font-size:8px;}");
+            int *st=new int(0);
+            QObject::connect(xa,&QPushButton::clicked,[xa,st](){ *st=(*st+1)%3; const char* L[]={"X","A","B"}; xa->setText(L[*st]);
+                xa->setStyleSheet(QString("QPushButton{background:%1;border:1px solid #333;border-radius:2px;color:%2;font-size:8px;}")
+                    .arg(*st? "#e8b200":"#1a1a1a").arg(*st? "#1a1a1a":"#888")); });
+            v->addWidget(xa);
+        }
+
+        // --- M / S / rec ---
+        QHBoxLayout *b=new QHBoxLayout; b->setSpacing(2);
+        auto mkBtn=[&](const QString&t)->QPushButton*{ QPushButton*x=new QPushButton(t); x->setCheckable(true); x->setFixedSize(22,15);
+            x->setStyleSheet("QPushButton{background:#1a1a1a;border:1px solid #333;border-radius:2px;color:#aaa;font-size:9px;}"
+                             "QPushButton:checked{background:#e8b200;color:#1a1a1a;font-weight:bold;}"); return x; };
+        QPushButton *mB=mkBtn("M"), *sB=mkBtn("S");
+        // Solo en azul (como Ableton); Mute se queda en ámbar
+        sB->setStyleSheet("QPushButton{background:#1a1a1a;border:1px solid #333;border-radius:2px;color:#aaa;font-size:9px;}"
+                          "QPushButton:checked{background:#5a9ad0;color:#fff;font-weight:bold;}");
+        mB->setToolTip("Silenciar pista"); sB->setToolTip("Solo");
+        // al silenciar, atenuar el nombre (como el "track off" de Ableton)
+        QObject::connect(mB,&QPushButton::toggled,[n,edge](bool on){
+            n->setStyleSheet(QString("color:%1;font-weight:bold;font-size:11px;").arg(on?QString("#6a6a6a"):edge.name())); });
+        QLabel *rec=new QLabel(QChar(0x25CF)); rec->setToolTip("Armar para grabar"); rec->setAlignment(Qt::AlignCenter); rec->setFixedSize(22,15);
+        rec->setStyleSheet("background:#1a1a1a;border:1px solid #333;border-radius:2px;color:#e24a3b;font-size:9px;");
+        b->addWidget(mB); b->addWidget(sB); if(!isReturn) b->addWidget(rec); b->addStretch();
+        if(live){
+            QObject::connect(mB,&QPushButton::clicked,[engTrack](bool on){ if(g_engine) nova_track_mute(g_engine,engTrack,on); });
+            QObject::connect(sB,&QPushButton::clicked,[engTrack](bool on){ if(g_engine) nova_track_solo(g_engine,engTrack,on); });
+        }
+        v->addLayout(b);
+    }
+};
+
+// ---------------------------------------------------------------------------
+// Vista Mezclador
+// ---------------------------------------------------------------------------
+class MixerView : public QWidget {
+public:
+    MixerView(const Project *P, QTabWidget *tabs=nullptr, QWidget *p=nullptr) : QWidget(p) {
+        QHBoxLayout *h=new QHBoxLayout(this); h->setContentsMargins(0,0,0,0); h->setSpacing(0);
+        auto DV=[](const QString&nm,const QString&mode,std::initializer_list<std::pair<QString,QString>> ps){
+            Device d; d.name=nm; d.mode=mode; double v=0.55; for(auto&pr:ps){ Param q; q.name=pr.first; q.value=pr.second; q.norm=v; d.params.push_back(q);} return d; };
+        QVector<Device> revA={ DV("NovaReverb","Sala",{{"Tama\u00F1o","62%"},{"Difusi\u00F3n","48%"},{"Decaimiento","2.4 s"},{"Mezcla","100%"}}) };
+        QVector<Device> delB={ DV("NovaDelay","Eco",{{"Tiempo","1/4"},{"Realim.","38%"},{"Filtro","4 kHz"},{"Mezcla","100%"}}) };
+        auto toRack=[tabs](std::function<void()> show){ return [tabs,show]{ show(); if(tabs) tabs->setCurrentIndex(0); }; };
+        QColor cols[]={QColor(0x9a,0x9a,0x9a),QColor(0xc8,0x9a,0x1e),QColor(0xe2,0x4a,0x3b),QColor(0xe2,0x4a,0x3b),QColor(0xb0,0xb0,0xb0)};
+        int n = g_engine? nova_track_count(g_engine):0;
+        // cada pista saca su sonido de una salida distinta de Maschine (1/2, 3/4, 5/6, 7/8...)
+        // Los RETORNOS ya son pistas del motor: se saltan aquí y se añaden como tiras de
+        // retorno (azules, sin envíos) al final, para no duplicarlos.
+        int retAidx=-1, retBidx=-1; int col=0;
+        for(int i=0;i<n;i++){
+            QString nm = QString::fromUtf8(nova_track_name(g_engine,i));
+            if(nm.toLower().startsWith("retorno")){ if(retAidx<0) retAidx=i; else if(retBidx<0) retBidx=i; continue; }
+            ChannelStrip *cs=new ChannelStrip(nm, cols[(col++)%5], i, false, 2+i);
+            cs->onSelectDev=toRack([nm]{ if(DevicesView::instance) DevicesView::instance->showByName(nm); });
+            h->addWidget(cs);
+        }
+        // pistas de retorno (Return A = Reverb, Return B = Delay), conectadas a su índice de motor
+        ChannelStrip *ra=new ChannelStrip("Retorno A", QColor(0x5a,0x9a,0xd0), retAidx, false, 0, true);
+        ra->onSelectDev=toRack([revA]{ if(DevicesView::instance) DevicesView::instance->showDevices("Retorno A",revA); });
+        ChannelStrip *rb=new ChannelStrip("Retorno B", QColor(0x5a,0x9a,0xd0), retBidx, false, 0, true);
+        rb->onSelectDev=toRack([delB]{ if(DevicesView::instance) DevicesView::instance->showDevices("Retorno B",delB); });
+        h->addWidget(ra); h->addWidget(rb);
+        h->addWidget(new ChannelStrip("Master", QColor(0xe8,0xb2,0x00), -1, true));
+        h->addStretch();
+    }
+};
+
+// ---------------------------------------------------------------------------
+// Vista de Sesion (Lanzador) estilo Ableton: rejilla de clips
+// ---------------------------------------------------------------------------
+class SessionView : public QWidget {
+    const Project *P;
+    int colW=130, hdrH=26, slotH=34, x0=10, y0=10, scenes=6;
+    QHash<int,int> playingOf;                 // pista -> escena en reproduccion (-1 si ninguna)
+    struct Cell{ bool filled=false; QString name; QColor color=QColor(0x3a,0x9a,0xd0);
+                 QVector<float> pcm; int pcmCh=2; double lenBeat=4; };   // audio opcional del clip de sesión
+    QHash<int,Cell> cells;                     // clips de sesion, clave = track*1000+scene
+    QHash<int,int> pending;                    // pista -> escena pendiente de lanzar (cuantizado)
+    double pendingAtBeat=-1;                   // beat al que se cometen los lanzamientos pendientes
+    double lastLaunchBeat=0;                   // beat anterior (para detectar la vuelta del reloj)
+    QTimer launchTimer;
+    static int K(int i,int s){ return i*1000+s; }
+    bool filledAt(int i,int s) const { return cells.value(K(i,s)).filled; }
+    int slotRowAt(int y) const { for(int s=0;s<scenes;s++){ int yy=y0+hdrH+4+s*(slotH+3); if(y>=yy&&y<yy+slotH) return s; } return -1; }
+    int colAt(int x) const { int c=(x-x0)/colW; return (c>=0&&c<P->tracks.size())?c:-1; }
+    bool inSceneCol(int x) const { int xs=x0+P->tracks.size()*colW; return x>=xs && x<xs+colW-6; }
+    int stopRowY() const { return y0+hdrH+4+scenes*(slotH+3); }
+    // lanzar (cuantizado si procede): si suena y hay cuantización, encola hasta el próximo límite.
+    void launch(int i,int s){
+        double q=novaLaunchQuant();
+        if(q>0 && novaPlaying()){ pending[i]=s;
+            double now=novaSongBeat(); pendingAtBeat=(std::floor(now/q)+1.0)*q;   // próximo límite de rejilla
+            novaStatus(QString("Clip en cola (lanza en el pulso %1)").arg(pendingAtBeat,0,'f',1)); update(); }
+        else { playingOf[i]=s; novaStatus("Clip lanzado"); syncSessionAudio(); update(); }
+    }
+    void commitPending(){ for(auto it=pending.begin();it!=pending.end();++it) playingOf[it.key()]=it.value();
+        pending.clear(); pendingAtBeat=-1; syncSessionAudio(); update(); }
+    // reconstruye el mapa de audio de sesión del motor a partir de lo que suena, y pide reconstruir
+    void syncSessionAudio(){
+        novaSessionCells().clear();
+        for(auto it=playingOf.begin(); it!=playingOf.end(); ++it){
+            const Cell& c=cells.value(K(it.key(),it.value()));
+            if(c.filled && !c.pcm.isEmpty()){ SessAudio sa; sa.pcm=c.pcm; sa.ch=c.pcmCh; sa.lenBeat=c.lenBeat; novaSessionCells()[it.key()]=sa; } }
+        if(onSessionChanged) onSessionChanged();
+    }
+    void loadCellAudio(int i,int s){
+        if(i<0||i>=P->tracks.size()) return; const Track& t=P->tracks[i];
+        const QVector<float>* src=nullptr; int ch=2; double lb=4;
+        if(t.hasTakes && !t.takes.isEmpty() && !t.takes.last().pcm.isEmpty()){ src=&t.takes.last().pcm; ch=t.takes.last().pcmCh; lb=qMax(1.0,t.takes.last().lenBeat); }
+        else for(const Clip&c:t.clips) if(!c.pcm.isEmpty()){ src=&c.pcm; ch=c.pcmCh; lb=qMax(1.0,c.lenBeat); break; }
+        if(!src){ novaStatus("La pista no tiene audio (graba o importa primero en el arreglo)"); return; }
+        Cell& c=cells[K(i,s)]; c.pcm=*src; c.pcmCh=ch; c.lenBeat=lb;
+        novaStatus(QString("Audio cargado en el clip de sesión (%1 pulsos)").arg(lb,0,'f',1));
+    }
+public:
+    std::function<void()> onSessionChanged;    // al cambiar lo que suena en sesión (reconstruir motor)
+    SessionView(const Project *p, QWidget *parent=nullptr): QWidget(parent), P(p){
+        connect(&launchTimer,&QTimer::timeout,[this]{
+            double b=novaSongBeat();
+            if(pendingAtBeat>=0){
+                if(!novaPlaying()) commitPending();                       // si se paró, lanza ya
+                else if(b>=pendingAtBeat-1e-3) commitPending();           // llegó al límite de rejilla
+                else if(b < lastLaunchBeat-0.5) commitPending();          // el reloj dio la vuelta (bucle): lanzar
+            }
+            lastLaunchBeat=b;
+        });
+        launchTimer.start(25);
+    }
+    void mousePressEvent(QMouseEvent*e) override {
+        int ys=stopRowY();
+        // columna de escenas (derecha): lanzar o detener todo
+        if(inSceneCol(e->x())){
+            if(e->button()==Qt::RightButton){ int s=slotRowAt(e->y());
+                QMenu m; QAction*ins=m.addAction("Insertar escena"); m.addAction("Capturar e insertar escena");
+                m.addAction("Duplicar escena"); m.addAction("Renombrar escena"); QAction*del=m.addAction("Borrar escena");
+                QAction*a=m.exec(e->globalPos());
+                if(a==ins && scenes<16){ scenes++; updateGeometry(); update(); }
+                else if(a==del && scenes>1){ scenes--; updateGeometry(); update(); } return; }
+            if(e->y()>=ys && e->y()<ys+20){ playingOf.clear(); pending.clear(); pendingAtBeat=-1; syncSessionAudio(); update(); return; }   // detener todo
+            int s=slotRowAt(e->y()); if(s>=0){ for(int i=0;i<P->tracks.size();++i) if(filledAt(i,s)) launch(i,s); } return; // lanzar escena
+        }
+        int i=colAt(e->x()); if(i<0) return;
+        if(e->y()>=ys && e->y()<ys+20){ playingOf.remove(i); pending.remove(i); syncSessionAudio(); update(); return; }   // fila Detener pista
+        int s=slotRowAt(e->y()); if(s<0) return;
+        if(e->button()==Qt::RightButton){ slotMenu(i,s,e->globalPos()); return; }
+        if(filledAt(i,s)) launch(i,s);                       // lanzar clip (cuantizado)
+        else { playingOf.remove(i); pending.remove(i); syncSessionAudio(); update(); }   // slot vacio -> detener pista
+    }
+    void mouseDoubleClickEvent(QMouseEvent*e) override {
+        int i=colAt(e->x()); if(i<0) return; int s=slotRowAt(e->y()); if(s<0) return;
+        if(!filledAt(i,s)){ Cell c; c.filled=true; c.name=QString("Clip %1.%2").arg(i+1).arg(s+1);
+            if(i<P->tracks.size()) c.color=P->tracks[i].edge;
+            cells[K(i,s)]=c; novaStatus("Clip de sesión creado (doble clic)"); update(); }
+    }
+    void slotMenu(int i,int s,QPoint gp){
+        bool f=filledAt(i,s);
+        QMenu m; QAction*lau=m.addAction(f?"Lanzar":"Crear clip"); QAction*stp=f?m.addAction("Detener"):nullptr;
+        QAction*aud=f?m.addAction("Cargar audio de la pista"):nullptr;
+        m.addSeparator();
+        QAction*ren=f?m.addAction("Renombrar clip..."):nullptr; QAction*col=f?m.addAction("Color..."):nullptr;
+        QAction*del=f?m.addAction("Borrar clip"):nullptr;
+        QAction*a=m.exec(gp); if(!a)return;
+        if(a==lau){ if(f) launch(i,s); else { Cell c; c.filled=true; c.name=QString("Clip %1.%2").arg(i+1).arg(s+1);
+            if(i<P->tracks.size()) c.color=P->tracks[i].edge; cells[K(i,s)]=c; } }
+        else if(stp&&a==stp){ playingOf.remove(i); pending.remove(i); syncSessionAudio(); }
+        else if(aud&&a==aud){ loadCellAudio(i,s); }
+        else if(ren&&a==ren){ bool ok; QString n=QInputDialog::getText(this,"Renombrar clip","Nombre:",QLineEdit::Normal,cells[K(i,s)].name,&ok); if(ok) cells[K(i,s)].name=n; }
+        else if(col&&a==col){ QColor c=QColorDialog::getColor(cells[K(i,s)].color,this,"Color del clip"); if(c.isValid()) cells[K(i,s)].color=c; }
+        else if(del&&a==del){ cells.remove(K(i,s)); playingOf.remove(i); syncSessionAudio(); }
+        update();
+    }
+    QSize sizeHint() const override { return QSize(x0+(P->tracks.size()+1)*colW+20, 440); }
+    void paintEvent(QPaintEvent*) override {
+        QPainter g(this); g.fillRect(rect(), T_BG()); g.setRenderHint(QPainter::Antialiasing);
+        const char* clipNames[]={"Intro","Estrofa","Pre","Estribillo","Puente","Outro"};
+        int nt=P->tracks.size();
+        for(int i=0;i<nt;i++){
+            const Track&t=P->tracks[i];
+            int x=x0+i*colW;
+            g.fillRect(x,y0,colW-6,hdrH, novaLight()?T_HDR():QColor(0x2a,0x2a,0x2a));
+            g.fillRect(x,y0,colW-6,2, t.edge);
+            g.setPen(T_TEXT()); g.drawText(x+6,y0+17, t.name);
+            for(int s=0;s<scenes;s++){
+                int y=y0+hdrH+4+s*(slotH+3); QRectF cell(x,y,colW-6,slotH);
+                bool filled=filledAt(i,s);
+                if(filled){
+                    const Cell& cc=cells[K(i,s)]; QColor ce=cc.color;
+                    bool playing = playingOf.value(i,-1)==s;
+                    bool queued  = pending.value(i,-1)==s;
+                    g.setPen(Qt::NoPen); g.setBrush(playing? ce.darker(115): ce.darker(160)); g.drawRoundedRect(cell,4,4);
+                    QColor border = queued? QColor(0xe8,0xb2,0x00) : (playing?QColor(0x9a,0xf0,0x6a):ce);
+                    g.setPen(QPen(border, (playing||queued)?2:1, queued?Qt::DashLine:Qt::SolidLine)); g.setBrush(Qt::NoBrush); g.drawRoundedRect(cell,4,4);
+                    if(playing){ g.setBrush(QColor(0x9a,0xf0,0x6a)); g.drawRect(x+8,y+slotH/2-5,10,10); }  // en reproduccion: stop
+                    else { g.setBrush(ce); QPolygon tri; tri<<QPoint(x+8,y+9)<<QPoint(x+8,y+slotH-9)<<QPoint(x+17,y+slotH/2); g.drawPolygon(tri); }
+                    g.setBrush(Qt::NoBrush);
+                    g.setPen(QColor(0xf2,0xf2,0xf2)); g.drawText(x+23,y+slotH/2+4, cc.name.isEmpty()?clipNames[s%6]:cc.name);
+                } else {
+                    g.setPen(QColor(novaLight()?0x80:0x33,novaLight()?0x80:0x33,novaLight()?0x86:0x33));
+                    g.setBrush(Qt::NoBrush); g.drawRoundedRect(cell,4,4);
+                    g.setPen(T_TEXTDIM()); g.drawRect(x+8,y+slotH/2-5,10,10);   // stop
+                }
+            }
+            int ys=y0+hdrH+4+scenes*(slotH+3);
+            g.setPen(Qt::NoPen); g.setBrush(novaLight()?T_HDR().darker(108):QColor(0x22,0x22,0x22)); g.drawRoundedRect(QRectF(x,ys,colW-6,20),3,3);
+            g.setPen(T_TEXTDIM()); g.drawText(x+6,ys+15,"\u25A0 Detener");
+        }
+        // columna Master / Escenas
+        int xs=x0+nt*colW;
+        g.setPen(QColor(0xe8,0xb2,0x00)); QFont bf=g.font(); bf.setBold(true); g.setFont(bf);
+        g.drawText(xs+6,y0+17,"Master"); g.setFont(QFont());
+        for(int s=0;s<scenes;s++){
+            int y=y0+hdrH+4+s*(slotH+3); QRectF cell(xs,y,colW-6,slotH);
+            g.setPen(Qt::NoPen); g.setBrush(novaLight()?QColor(0xbe,0xb6,0x7a):QColor(0x26,0x26,0x1a)); g.drawRoundedRect(cell,4,4);
+            g.setBrush(QColor(0xe8,0xb2,0x00)); QPolygon tri; tri<<QPoint(xs+8,y+9)<<QPoint(xs+8,y+slotH-9)<<QPoint(xs+17,y+slotH/2);
+            g.drawPolygon(tri); g.setBrush(Qt::NoBrush);
+            g.setPen(T_TEXT()); g.drawText(xs+23,y+slotH/2+4, QString("Escena %1").arg(s+1));
+        }
+        int ys=y0+hdrH+4+scenes*(slotH+3);
+        g.setPen(Qt::NoPen); g.setBrush(QColor(0xe8,0xb2,0x00)); g.drawRoundedRect(QRectF(xs,ys,colW-6,20),3,3);
+        g.setPen(QColor(0x1a,0x1a,0x1a)); g.drawText(xs+6,ys+15,"\u25A0 Detener todo");
+    }
+};
+
+// ---------------------------------------------------------------------------
+// Piano Roll (editor MIDI)
+// ---------------------------------------------------------------------------
+class PianoRoll : public QWidget {
+    struct N{ int pitch; double start,len; int vel=100; bool sel=false; double prob=1.0; float bend=0; }; // bend = MPE (semitonos)
+    QVector<N> notes;
+    bool boxing=false; QPoint bx0,bx1;   /* marco de seleccion (Ctrl+arrastrar) */
+    int keyW=46, lo=55, hi=74;     /* rango centrado en la melodia demo */
+    double pxPerBeat=48;
+    int rz=-1;                      /* nota en redimension */
+    int mv=-1; double grabOff=0;    /* nota en movimiento + desfase de agarre (beats) */
+    int vd=-1; int vdY0=0, vdV0=0;  /* nota en ajuste de velocidad (Alt+arrastrar) */
+    int pd=-1; int pdY0=0; double pdP0=1.0; /* nota en ajuste de probabilidad (herramienta Prob) */
+    bool painting=false; double lastPaintStart=-1; int lastPaintPitch=-999; /* lapiz: pintar notas al arrastrar */
+    int noteH() const { return 12; }
+    int rows() const { return hi-lo; }
+    int pitchY(int pit) const { return (hi-pit)*noteH(); }
+public:
+    inline static PianoRoll* active=nullptr;   // el piano roll en uso (para exportar MIDI)
+    inline static bool eraseMode=false;         // herramienta Borrar (clic izq. borra)
+    inline static bool pencilMode=false;        // herramienta Lapiz (arrastrar pinta notas en la rejilla)
+    inline static bool probMode=false;          // herramienta Probabilidad (arrastrar en una nota ajusta su chance)
+    inline static double gridBeats=0.25;        // rejilla de encaje del piano roll (1/16 por defecto)
+    inline static int defVel=100;               // velocidad por defecto de notas nuevas
+    double snapStart(double s) const { if(gridBeats<=0) return qMax(0.0,s); return qMax(0.0,qRound(s/gridBeats)*gridBeats); }
+    PianoRoll(QWidget*p=nullptr):QWidget(p){
+        int mel[]={60,64,67,72,71,67,64,62,60}; double st[]={0,0.5,1,1.5,2,2.5,3,3.5,4};
+        for(int i=0;i<9;i++) notes.push_back({mel[i],st[i],0.45});
+        active=this; setFocusPolicy(Qt::StrongFocus);
+    }
+    void keyPressEvent(QKeyEvent*e) override {
+        bool s=anySel();
+        int k=e->key(); Qt::KeyboardModifiers m=e->modifiers();
+        // Deshacer/Rehacer son del arreglo: dejarlos pasar al atajo global (no quedárselos).
+        if((m&Qt::ControlModifier) && (k==Qt::Key_Z || k==Qt::Key_Y)){ e->ignore(); return; }
+        if(k==Qt::Key_Delete || k==Qt::Key_Backspace){ for(int i=notes.size()-1;i>=0;--i) if(notes[i].sel) notes.remove(i); update(); return; }
+        if((m&Qt::ControlModifier) && k==Qt::Key_A){ for(N&n:notes) n.sel=true; update(); return; }
+        if((m&Qt::ControlModifier) && k==Qt::Key_D){            // duplicar seleccion a continuacion
+            double a=1e9,b=0; for(const N&n:notes) if(n.sel){ a=qMin(a,n.start); b=qMax(b,n.start+n.len); }
+            if(b>a){ double sh=b-a; QVector<N> cp; for(N&n:notes){ if(n.sel){ N d=n; d.start+=sh; cp.append(d); n.sel=false; } }
+                for(N&d:cp) notes.append(d); update(); } return; }
+        if(k==Qt::Key_Up){   int d=(m&Qt::ShiftModifier)?12:1; for(N&n:notes) if(!s||n.sel) n.pitch=qBound(0,n.pitch+d,127); update(); return; }
+        if(k==Qt::Key_Down){ int d=(m&Qt::ShiftModifier)?12:1; for(N&n:notes) if(!s||n.sel) n.pitch=qBound(0,n.pitch-d,127); update(); return; }
+        if(k==Qt::Key_Left){  for(N&n:notes) if(!s||n.sel) n.start=qMax(0.0,n.start-0.25); update(); return; }
+        if(k==Qt::Key_Right){ for(N&n:notes) if(!s||n.sel) n.start+=0.25; update(); return; }
+        QWidget::keyPressEvent(e);
+    }
+    QVector<MidiOut::Note> exportNotes() const {
+        QVector<MidiOut::Note> r;
+        for(const N&n:notes) r.push_back({n.pitch,n.start,n.len,100});
+        return r;
+    }
+    // Carga notas capturadas de la entrada MIDI (beats). replace=true limpia las anteriores.
+    struct CapNote{ int pitch; double startBeat, lenBeat; int vel; float bend=0; };
+    void loadCaptured(const QVector<CapNote>& cn, bool replace){
+        if(replace) notes.clear();
+        int lo2=127, hi2=0;
+        for(const CapNote&c:cn){ N n{qBound(0,c.pitch,127), qMax(0.0,c.startBeat), qMax(0.0625,c.lenBeat), qBound(1,c.vel,127)};
+            n.bend=c.bend; notes.push_back(n);
+            lo2=qMin(lo2,c.pitch); hi2=qMax(hi2,c.pitch); }
+        if(!cn.isEmpty()){ lo=qBound(0,lo2-2,120); hi=qBound(lo+6,hi2+3,127); }   // encuadrar el rango visible
+        update();
+    }
+    // --- accesores para el carril de velocidad ---
+    struct Bar{ double start,len; int vel; };
+    QVector<Bar> bars() const { QVector<Bar> r; for(const N&n:notes) r.push_back({n.start,n.len,n.vel}); return r; }
+    int keyWidth() const { return keyW; }
+    double ppb() const { return pxPerBeat; }
+    // fija la velocidad de la nota cuyo inicio esta mas cerca de 'beat'
+    void setVelNear(double beat,int vel){ int best=-1; double bd=0.4;
+        for(int i=0;i<notes.size();++i){ double d=qAbs(notes[i].start-beat); if(d<bd){bd=d;best=i;} }
+        if(best>=0){ notes[best].vel=qBound(1,vel,127); update(); } }
+    // herramientas MIDI (como Ableton). Operan sobre la SELECCION si la hay, si no sobre todo.
+    bool anySel() const { for(const N&n:notes) if(n.sel) return true; return false; }
+    void transpose(int semis){ bool s=anySel(); for(N&n:notes) if(!s||n.sel) n.pitch=qBound(0,n.pitch+semis,127); update();
+        novaStatus(QString("Transponer %1%2 semitonos").arg(semis>0?"+":"").arg(semis)); }
+    void quantize(){ bool s=anySel(); for(N&n:notes) if(!s||n.sel) n.start=qRound(n.start*4)/4.0; update(); }        // a 1/16
+    void legato(){ std::sort(notes.begin(),notes.end(),[](const N&a,const N&b){return a.start<b.start;});
+        for(int i=0;i+1<notes.size();++i){ double L=notes[i+1].start-notes[i].start; if(L>0.01) notes[i].len=L; } update(); }
+    void doble(){ double mx=0; for(const N&n:notes) mx=qMax(mx,n.start+n.len); int c=notes.size();
+        for(int i=0;i<c;++i){ N n=notes[i]; n.start+=mx; notes.push_back(n); } update(); }
+    // ---------------- MIDI Tools (estilo Live 12) ----------------
+    // Generador EUCLÍDEO: reparte `pulses` golpes en `steps` pasos (Bjorklund) sobre un tono.
+    void euclidean(int steps,int pulses,int pitch,double stepLen){
+        if(steps<1) steps=8; pulses=qBound(0,pulses,steps); if(stepLen<=0) stepLen=gridBeats>0?gridBeats:0.25;
+        // patrón de Bresenham (equivalente a Bjorklund para repartir uniforme)
+        QVector<int> pat(steps,0); int bucket=0;
+        for(int i=0;i<steps;++i){ bucket+=pulses; if(bucket>=steps){ bucket-=steps; pat[i]=1; } }
+        double base=0; if(anySel()){ base=1e9; for(const N&n:notes) if(n.sel) base=qMin(base,n.start); if(base>1e8)base=0; }
+        for(int i=0;i<steps;++i) if(pat[i]) notes.push_back({pitch,base+i*stepLen,stepLen*0.9,defVel});
+        update(); novaStatus(QString("Euclídeo %1/%2 generado").arg(pulses).arg(steps)); }
+    // STRUM: desplaza en el tiempo las notas que empiezan juntas (acorde), de grave a agudo.
+    void strum(double spread){ if(spread==0) spread=0.03;
+        // agrupa por inicio aproximado
+        QVector<int> idx; for(int i=0;i<notes.size();++i) if(!anySel()||notes[i].sel) idx.push_back(i);
+        std::sort(idx.begin(),idx.end(),[&](int a,int b){ if(qAbs(notes[a].start-notes[b].start)>1e-3) return notes[a].start<notes[b].start; return notes[a].pitch<notes[b].pitch; });
+        for(int k=0;k<idx.size();){ int j=k; double s0=notes[idx[k]].start;
+            while(j<idx.size() && qAbs(notes[idx[j]].start-s0)<1e-3) j++;
+            int cnt=j-k; for(int o=0;o<cnt;++o) notes[idx[k+o]].start = s0 + o*spread;   // ya ordenado por tono
+            k=j; }
+        update(); novaStatus("Strum aplicado"); }
+    // ORNAMENTO: añade una nota de adorno breve justo antes de cada nota (un tono arriba).
+    void ornament(){ QVector<N> add; for(const N&n:notes){ if(anySel()&&!n.sel) continue;
+            double gl=qMin(0.12, n.len*0.4); if(gl<=0) continue;
+            N g; g.pitch=qBound(0,n.pitch+2,127); g.start=qMax(0.0,n.start-gl); g.len=gl; g.vel=qBound(1,n.vel-10,127); add.push_back(g); }
+        for(const N&g:add) notes.push_back(g); update(); novaStatus(QString("%1 ornamentos añadidos").arg(add.size())); }
+    // RECOMBINAR: permuta aleatoriamente los tonos entre las notas seleccionadas (mantiene el ritmo).
+    void recombine(){ QVector<int> idx; for(int i=0;i<notes.size();++i) if(!anySel()||notes[i].sel) idx.push_back(i);
+        if(idx.size()<2){ novaStatus("Selecciona 2+ notas para recombinar"); return; }
+        QVector<int> pit; for(int i:idx) pit.push_back(notes[i].pitch);
+        for(int i=pit.size()-1;i>0;--i){ int j=QRandomGenerator::global()->bounded(i+1); std::swap(pit[i],pit[j]); }
+        for(int k=0;k<idx.size();++k) notes[idx[k]].pitch=pit[k];
+        update(); novaStatus("Tonos recombinados"); }
+    // ESTIRAR (Span): escala en el tiempo el tramo seleccionado por un factor.
+    void stretchSel(double factor){ if(factor<=0) return;
+        double a=1e9; for(const N&n:notes) if(!anySel()||n.sel) a=qMin(a,n.start); if(a>1e8)a=0;
+        for(N&n:notes) if(!anySel()||n.sel){ n.start=a+(n.start-a)*factor; n.len*=factor; }
+        update(); novaStatus(QString("Estirado x%1").arg(factor,0,'f',2)); }
+    // VELOCIDAD ALEATORIA: humaniza la velocidad de las notas (±amt).
+    void velRandom(int amt){ if(amt<=0)amt=20; for(N&n:notes) if(!anySel()||n.sel){
+            int d=QRandomGenerator::global()->bounded(-amt,amt+1); n.vel=qBound(1,n.vel+d,127); }
+        update(); novaStatus("Velocidad aleatoria aplicada"); }
+    QSize sizeHint() const override { return QSize(keyW+int(32*pxPerBeat), rows()*noteH()); }
+    void paintEvent(QPaintEvent*) override {
+        QPainter g(this); g.fillRect(rect(), T_BG());
+        int H=rows()*noteH();
+        bool L=novaLight();
+        QColor laneLo = L? QColor(0xbc,0xbc,0xc0):QColor(0x18,0x18,0x18);   // fila tecla negra
+        QColor laneHi = L? QColor(0xc6,0xc6,0xca):QColor(0x1c,0x1c,0x1c);   // fila tecla blanca
+        for(int pit=lo;pit<hi;pit++){
+            int y=pitchY(pit); int n=pit%12; bool blk=(n==1||n==3||n==6||n==8||n==10);
+            g.fillRect(0,y,keyW,noteH(), blk?QColor(0x1a,0x1a,0x1a):QColor(0xdd,0xdd,0xdd));
+            g.setPen(L?QColor(0xa6,0xa6,0xac):QColor(0x2a,0x2a,0x2a)); g.drawLine(0,y,width(),y);
+            g.fillRect(keyW,y,width()-keyW,noteH(), blk?laneLo:laneHi);
+            if(n==0){ g.setPen(T_TEXTDIM()); g.drawText(4,y+noteH()-2, QString("C%1").arg(pit/12-1)); }
+        }
+        for(int b=0;b<32;b++){ int x=keyW+int(b*pxPerBeat);
+            g.setPen(L?QColor(b%4==0?0x80:0xa4,0xa4,0xaa):QColor(b%4==0?0x44:0x26,0x26,0x26)); g.drawLine(x,0,x,H); }
+        for(const N&nt:notes){
+            int x=keyW+int(nt.start*pxPerBeat), w=int(nt.len*pxPerBeat), y=pitchY(nt.pitch);
+            QRect r(x,y+1,w-2,noteH()-2);
+            QColor nc; nc.setHsv(14,205,150+int(105*nt.vel/127.0));   // nota rojo/naranja (como Ableton), brillo=velocidad
+            if(nt.prob<0.999) nc.setAlpha(90+int(165*nt.prob));        // probabilidad < 100% -> nota mas tenue
+            g.fillRect(r, nc);
+            if(nt.prob<0.999){                                         // barra de "chance" (como Ableton): ancho = probabilidad
+                int pw=qMax(1,int((w-2)*nt.prob));
+                g.fillRect(QRect(x,y+noteH()-3,pw,2), QColor(0x7a,0xe0,0xff)); // franja cian proporcional
+            }
+            if(std::fabs(nt.bend)>0.1f){                                // MPE: marca de pitch-bend por nota
+                g.setPen(QPen(QColor(0xc0,0x7a,0xff),1)); g.drawText(x+2,y+noteH()-2, nt.bend>0?"\u2197":"\u2198"); }
+            if(nt.sel){ g.setPen(QPen(QColor(0xff,0xff,0xff),2)); } else { g.setPen(QColor(0x40,0x18,0x10)); }
+            g.drawRect(r);
+        }
+        if(boxing){ QRect br=QRect(bx0,bx1).normalized();   // marco de seleccion
+            g.setPen(QPen(QColor(0xff,0xff,0xff,180),1,Qt::DashLine)); g.setBrush(QColor(0xff,0xff,0xff,30));
+            g.drawRect(br); g.setBrush(Qt::NoBrush); }
+    }
+    void mousePressEvent(QMouseEvent*e) override {
+        setFocus(Qt::MouseFocusReason);
+        if(e->x()<keyW) return;
+        // nota bajo el cursor?
+        for(int i=0;i<notes.size();++i){ int x=keyW+int(notes[i].start*pxPerBeat),w=int(notes[i].len*pxPerBeat),y=pitchY(notes[i].pitch);
+            if(e->x()>=x&&e->x()<x+w&&e->y()>=y&&e->y()<y+noteH()){
+                if(e->button()==Qt::RightButton || eraseMode){            // borrar (grupo si esta en seleccion)
+                    if(notes[i].sel){ for(int k=notes.size()-1;k>=0;--k) if(notes[k].sel) notes.remove(k); }
+                    else notes.remove(i); update(); return; }
+                if(probMode){ pd=i; pdY0=e->y(); pdP0=notes[i].prob;      // herramienta Prob -> ajustar chance
+                    setCursor(Qt::SizeVerCursor); return; }
+                if(e->modifiers()&Qt::AltModifier){ vd=i; vdY0=e->y(); vdV0=notes[i].vel;   // Alt -> velocidad
+                    setCursor(Qt::SizeVerCursor); return; }
+                if(e->x()>x+w-6){ rz=i; return; }      // borde derecho -> redimensionar
+                if(!notes[i].sel && !(e->modifiers()&Qt::ShiftModifier)){ for(N&n:notes) n.sel=false; }
+                notes[i].sel=true;                      // la nota agarrada queda seleccionada
+                mv=i; grabOff=(e->x()-keyW)/pxPerBeat - notes[i].start;   // cuerpo -> mover
+                setCursor(Qt::ClosedHandCursor); return;
+            } }
+        if(e->modifiers()&Qt::ControlModifier){          // Ctrl+arrastrar en vacio -> marco de seleccion
+            boxing=true; bx0=bx1=e->pos();
+            if(!(e->modifiers()&Qt::ShiftModifier)) for(N&n:notes) n.sel=false;
+            update(); return; }
+        if(e->button()==Qt::RightButton || eraseMode) return;   // en modo Borrar no se crean notas
+        for(N&n:notes) n.sel=false;                      // clic en vacio limpia seleccion
+        int pit=hi-(e->y()/noteH()); if(pit<lo||pit>=hi){ update(); return; }
+        double start=snapStart((e->x()-keyW)/pxPerBeat);
+        double len=gridBeats>0?gridBeats:0.5;
+        notes.push_back({pit,start,len,defVel}); update();
+        if(pencilMode){ painting=true; lastPaintStart=start; lastPaintPitch=pit; } // lapiz: seguir pintando al arrastrar
+    }
+    void mouseMoveEvent(QMouseEvent*e) override {
+        if(rz>=0 && rz<notes.size()){ double len=(e->x()-keyW)/pxPerBeat-notes[rz].start;
+            if(len<0.125)len=0.125; notes[rz].len=qRound(len*4)/4.0; update(); return; }
+        if(mv>=0 && mv<notes.size()){                                  // mover nota/grupo (tono + tiempo, imantado)
+            double ns=(e->x()-keyW)/pxPerBeat - grabOff; ns=qRound(ns*4)/4.0; if(ns<0)ns=0;
+            int np=hi-(e->y()/noteH()); np=qBound(lo,np,hi-1);
+            double dS=ns-notes[mv].start; int dP=np-notes[mv].pitch;      // delta respecto a la agarrada
+            int nsel=0; for(const N&n:notes) if(n.sel) nsel++;
+            if(nsel>1){ for(N&n:notes) if(n.sel){ n.start=qMax(0.0,n.start+dS); n.pitch=qBound(lo,n.pitch+dP,hi-1); } }
+            else { notes[mv].start=ns; notes[mv].pitch=np; }
+            update(); return; }
+        if(vd>=0 && vd<notes.size()){                                  // Alt+arrastrar -> velocidad
+            int nv=vdV0 + (vdY0-e->y());                               // arriba = mas fuerte
+            notes[vd].vel=qBound(1,nv,127); novaStatus(QString("Velocidad: %1").arg(notes[vd].vel)); update(); return; }
+        if(pd>=0 && pd<notes.size()){                                  // herramienta Prob -> ajustar chance (arriba = mas)
+            double np=pdP0 + (pdY0-e->y())/100.0; np=qBound(0.0,np,1.0);
+            notes[pd].prob=np; novaStatus(QString("Probabilidad: %1%").arg(int(np*100+0.5))); update(); return; }
+        if(painting){                                                  // lapiz: pintar una nota por celda de rejilla
+            int pit=hi-(e->y()/noteH()); if(pit<lo||pit>=hi) return;
+            double start=snapStart((e->x()-keyW)/pxPerBeat);
+            if(start!=lastPaintStart || pit!=lastPaintPitch){
+                bool dup=false; for(const N&n:notes) if(n.pitch==pit && qAbs(n.start-start)<1e-6){ dup=true; break; }
+                if(!dup){ double len=gridBeats>0?gridBeats:0.5; notes.push_back({pit,start,len,defVel}); }
+                lastPaintStart=start; lastPaintPitch=pit; update(); }
+            return; }
+        if(boxing){ bx1=e->pos(); update(); }
+    }
+    void mouseReleaseEvent(QMouseEvent*) override {
+        if(boxing){ QRect br=QRect(bx0,bx1).normalized();              // selecciona lo que toca el marco
+            for(N&n:notes){ int x=keyW+int(n.start*pxPerBeat),w=int(n.len*pxPerBeat),y=pitchY(n.pitch);
+                if(br.intersects(QRect(x,y,qMax(2,w),noteH()))) n.sel=true; }
+            boxing=false; int c=0; for(const N&n:notes) if(n.sel)c++; novaStatus(QString("%1 notas seleccionadas").arg(c)); update(); }
+        rz=-1; mv=-1; vd=-1; pd=-1; painting=false; lastPaintStart=-1; lastPaintPitch=-999; setCursor(Qt::ArrowCursor); }
+};
+
+static QWidget* makePianoRoll(){ return new PianoRoll; }
+inline void prQuantize(){ if(PianoRoll::active) PianoRoll::active->quantize(); }
+inline void prLegato(){ if(PianoRoll::active) PianoRoll::active->legato(); }
+inline void prDoble(){ if(PianoRoll::active) PianoRoll::active->doble(); }
+inline void prTranspose(int s){ if(PianoRoll::active) PianoRoll::active->transpose(s); }
+inline PianoRoll* prA(){ return PianoRoll::active; }
+inline void prEuclid(QWidget*par){ if(!prA())return; bool ok;
+    int steps=QInputDialog::getInt(par,"Euclídeo","Pasos:",8,1,64,1,&ok); if(!ok)return;
+    int puls=QInputDialog::getInt(par,"Euclídeo","Golpes:",qMax(1,steps/2),0,steps,1,&ok); if(!ok)return;
+    int pit=QInputDialog::getInt(par,"Euclídeo","Tono MIDI (0-127):",60,0,127,1,&ok); if(!ok)return;
+    prA()->euclidean(steps,puls,pit,0); }
+inline void prStrum(QWidget*par){ if(!prA())return; bool ok;
+    double sp=QInputDialog::getDouble(par,"Strum","Separación por nota (beats):",0.03,0.0,1.0,3,&ok); if(ok) prA()->strum(sp); }
+inline void prOrnament(){ if(prA()) prA()->ornament(); }
+inline void prRecombine(){ if(prA()) prA()->recombine(); }
+inline void prStretch(QWidget*par){ if(!prA())return; bool ok;
+    double f=QInputDialog::getDouble(par,"Estirar","Factor (p.ej. 2 = doble de largo):",2.0,0.1,8.0,2,&ok); if(ok) prA()->stretchSel(f); }
+inline void prVelRandom(QWidget*par){ if(!prA())return; bool ok;
+    int a=QInputDialog::getInt(par,"Velocidad aleatoria","Rango ±:",20,1,64,1,&ok); if(ok) prA()->velRandom(a); }
+inline void prSetErase(bool e){ PianoRoll::eraseMode=e; if(e){ PianoRoll::pencilMode=false; PianoRoll::probMode=false; } novaStatus(e?"Herramienta Borrar: clic izquierdo borra notas":"Herramienta Dibujar: clic crea notas"); }
+inline void prSetPencil(bool e){ PianoRoll::pencilMode=e; if(e){ PianoRoll::eraseMode=false; PianoRoll::probMode=false; } novaStatus(e?"Herramienta L\u00E1piz: arrastra para pintar notas en la rejilla":"Herramienta Dibujar"); }
+inline void prSetProb(bool e){ PianoRoll::probMode=e; if(e){ PianoRoll::eraseMode=false; PianoRoll::pencilMode=false; } novaStatus(e?"Herramienta Probabilidad: arrastra arriba/abajo sobre una nota para su chance":"Herramienta Dibujar"); }
+inline void prSetGrid(double b){ PianoRoll::gridBeats=b; }
+inline void prSetDefVel(int v){ PianoRoll::defVel=qBound(1,v,127); }
+inline double prGridFromText(const QString&s){ if(s=="1/4")return 1.0; if(s=="1/8")return 0.5; if(s=="1/8T")return 1.0/3; if(s=="1/16")return 0.25; if(s=="1/16T")return 1.0/6; if(s=="1/32")return 0.125; return 0.0; }
+
+inline VelocityLane::VelocityLane(QWidget*p):QWidget(p){ setFixedHeight(86); setMinimumWidth(46+int(32*48)); }
+inline void VelocityLane::edit(QMouseEvent*e){
+    PianoRoll* pr=PianoRoll::active; if(!pr) return;
+    int kw=pr->keyWidth(); double ppb=pr->ppb(); if(e->x()<kw) return;
+    double beat=(e->x()-kw)/ppb;
+    int vel=qBound(1, int(127.0*(height()-4-e->y())/(height()-10)), 127);
+    pr->setVelNear(beat,vel); update();
+}
+inline void VelocityLane::paintEvent(QPaintEvent*){
+    QPainter g(this); g.fillRect(rect(), novaLight()?T_BG().darker(108):QColor(0x14,0x14,0x14));
+    PianoRoll* pr=PianoRoll::active; if(!pr) return;
+    int kw=pr->keyWidth(); double ppb=pr->ppb();
+    g.setPen(T_TEXTDIM()); QFont f=g.font(); f.setPointSize(7); g.setFont(f);
+    g.drawText(5,height()/2+3,"Vel");
+    g.setPen(QColor(0x3a,0x3a,0x3a)); g.drawLine(kw,0,kw,height());
+    for(int b=0;b<32;b++){ int x=kw+int(b*ppb); g.setPen(QColor(b%4==0?0x44:0x26,0x26,0x26)); g.drawLine(x,0,x,height()); }
+    for(const auto&bar:pr->bars()){
+        int x=kw+int(bar.start*ppb); int h=int((height()-10)*(bar.vel/127.0));
+        g.setPen(QColor(0xe8,0xb2,0x00)); g.drawLine(x,height()-4,x,height()-4-h);
+        g.setBrush(QColor(0xe8,0xb2,0x00)); g.setPen(QColor(0x7a,0x5e,0x00));
+        g.drawEllipse(QPoint(x,height()-4-h),3,3); g.setBrush(Qt::NoBrush);
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Vista Grabador (grabación con la interfaz de audio)
+// ---------------------------------------------------------------------------
+class GrabadorView : public QWidget {
+public:
+    GrabadorView(const Project *P, QWidget *parent=nullptr) : QWidget(parent) {
+        QVBoxLayout *v=new QVBoxLayout(this); v->setContentsMargins(16,16,16,16); v->setSpacing(10);
+        QLabel *t=new QLabel("Grabador"); t->setStyleSheet("color:#e8e8e8;font-size:16px;font-weight:bold;"); v->addWidget(t);
+
+        // entrada
+        QHBoxLayout *inRow=new QHBoxLayout;
+        QLabel *il=new QLabel("Entrada:"); il->setStyleSheet("color:#aaa;"); inRow->addWidget(il);
+        QComboBox *in=new QComboBox; in->addItem("Focusrite Scarlett 4i4 \u00B7 Entradas 1-2");
+        in->addItem("WASAPI \u00B7 Micr\u00F3fono"); in->setFixedWidth(280); inRow->addWidget(in);
+        QObject::connect(in,&QComboBox::currentTextChanged,[](const QString&s){ novaStatus("Entrada de grabaci\u00F3n: "+s); });
+        QLabel *fmt=new QLabel("48 kHz \u00B7 24 bit"); fmt->setStyleSheet("color:#777;"); inRow->addWidget(fmt);
+        inRow->addStretch(); v->addLayout(inRow);
+
+        // medidores de entrada (2 canales, para captar 2 micros a la vez)
+        for(const char* ch : {"Canal 1 (voz)","Canal 2 (guitarra)"}){
+            QHBoxLayout *m=new QHBoxLayout;
+            QLabel *l=new QLabel(ch); l->setStyleSheet("color:#bbb;"); l->setFixedWidth(130); m->addWidget(l);
+            QProgressBar *bar=new QProgressBar; bar->setRange(0,100); bar->setValue(QString(ch).contains("1")?42:18);
+            bar->setTextVisible(false); bar->setFixedHeight(14);
+            bar->setStyleSheet("QProgressBar{background:#111;border:1px solid #333;border-radius:3px;}QProgressBar::chunk{background:qlineargradient(x1:0,y1:0,x2:1,y2:0,stop:0 #3a7,stop:0.8 #e8b200,stop:1 #e24a3b);}");
+            m->addWidget(bar); v->addLayout(m);
+        }
+
+        // monitor + armado
+        QHBoxLayout *opt=new QHBoxLayout;
+        QCheckBox *mon=new QCheckBox("Monitorizar entrada"); mon->setStyleSheet("color:#bbb;");
+        QCheckBox *met=new QCheckBox("Metr\u00F3nomo con cuenta atr\u00E1s"); met->setStyleSheet("color:#bbb;");
+        QObject::connect(mon,&QCheckBox::toggled,[](bool o){ novaStatus(o?"Monitor de entrada: ON":"Monitor de entrada: OFF"); });
+        QObject::connect(met,&QCheckBox::toggled,[](bool o){ novaStatus(o?"Metr\u00F3nomo: ON":"Metr\u00F3nomo: OFF"); });
+        opt->addWidget(mon); opt->addWidget(met); opt->addStretch(); v->addLayout(opt);
+
+        // cuenta atras
+        QHBoxLayout *ci=new QHBoxLayout;
+        QLabel *cil=new QLabel("Cuenta atr\u00E1s:"); cil->setStyleSheet("color:#aaa;"); ci->addWidget(cil);
+        QComboBox *cic=new QComboBox; cic->addItems({"Ninguna","1 comp\u00E1s","2 compases","4 compases"}); cic->setCurrentIndex(1); cic->setFixedWidth(130); ci->addWidget(cic);
+        QObject::connect(cic,&QComboBox::currentTextChanged,[](const QString&s){ novaStatus("Cuenta atr\u00E1s: "+s); });
+        QLabel *pil=new QLabel("Punch:"); pil->setStyleSheet("color:#aaa;margin-left:12px;"); ci->addWidget(pil);
+        QCheckBox *pin=new QCheckBox("In"); QCheckBox *pout=new QCheckBox("Out");
+        pin->setStyleSheet("color:#bbb;"); pout->setStyleSheet("color:#bbb;"); ci->addWidget(pin); ci->addWidget(pout);
+        QObject::connect(pin,&QCheckBox::toggled,[](bool o){ novaStatus(o?"Punch In: ON":"Punch In: OFF"); });
+        QObject::connect(pout,&QCheckBox::toggled,[](bool o){ novaStatus(o?"Punch Out: ON":"Punch Out: OFF"); });
+        ci->addStretch(); v->addLayout(ci);
+
+        QLabel *arm=new QLabel("Armar pistas para grabar (entrada + monitor por pista):"); arm->setStyleSheet("color:#999;margin-top:6px;"); v->addWidget(arm);
+        QStringList inopts=novaInputSources();
+        for(const Track &tr:P->tracks){
+            if(tr.indent>0) continue;                       // solo pistas principales/grupos
+            QHBoxLayout *row=new QHBoxLayout; row->setSpacing(6);
+            QPushButton *a=new QPushButton("\u25CF Armar"); a->setCheckable(true); a->setFixedWidth(84); a->setCursor(Qt::PointingHandCursor);
+            a->setStyleSheet("QPushButton{background:#222;border:1px solid #3a3a3a;border-radius:4px;padding:4px 8px;color:#bbb;}"
+                             "QPushButton:checked{background:#e24a3b;color:#fff;border:0;}");
+            QLabel *nm=new QLabel(tr.name); nm->setFixedWidth(120); nm->setStyleSheet(QString("color:%1;font-weight:bold;").arg(tr.edge.name()));
+            QComboBox *in=new QComboBox; in->addItems(inopts); in->setFixedWidth(150);
+            QComboBox *mon=new QComboBox; mon->addItems({"Monitor: Auto","Monitor: In","Monitor: Off"}); mon->setFixedWidth(130);
+            QString tn=tr.name;
+            QObject::connect(a,&QPushButton::toggled,[tn](bool on){ novaStatus(on?("Armada para grabar: "+tn):("Desarmada: "+tn)); });
+            QObject::connect(in,&QComboBox::currentTextChanged,[tn](const QString&s){ novaStatus(tn+" \u2190 "+s); });
+            QObject::connect(mon,&QComboBox::currentTextChanged,[tn](const QString&s){ novaStatus(tn+" \u00B7 "+s); });
+            row->addWidget(a); row->addWidget(nm); row->addWidget(in); row->addWidget(mon); row->addStretch();
+            v->addLayout(row);
+        }
+
+        // boton grabar
+        QPushButton *rec=new QPushButton("\u25CF  GRABAR"); rec->setCursor(Qt::PointingHandCursor);
+        rec->setStyleSheet("QPushButton{background:#e24a3b;color:#fff;font-size:15px;font-weight:bold;border:0;border-radius:6px;padding:12px 28px;}"
+                           "QPushButton:hover{background:#f05a4a;}");
+        QObject::connect(rec,&QPushButton::clicked,[]{ novaEdit("grabar"); });
+        QHBoxLayout *rr=new QHBoxLayout; rr->addWidget(rec); rr->addStretch(); v->addLayout(rr);
+        QLabel *note=new QLabel("La grabación captura la entrada de la interfaz a la pista armada (prueba en Windows).");
+        note->setStyleSheet("color:#666;font-size:10px;"); v->addWidget(note);
+        v->addStretch();
+    }
+};

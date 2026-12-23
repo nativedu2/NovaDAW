@@ -1,0 +1,36 @@
+NovaDAW3 — Cómo compilar todo (programa + plugins)
+==================================================
+Estructura:
+  src/                  código del programa NovaDAW3 (C/C++ con Qt)
+  src/plugins/          código de los 10 plugins VST3 originales
+  src/nova_vst3plug.*   framework VST3 (andamiaje COM) compartido por los plugins
+  src/nova_plug_iids.cpp IIDs de las interfaces VST usadas por los plugins
+  third_party/          SDKs (Qt mingw, VST3, CLAP, rubberband)
+  build_cross.sh        compila el PROGRAMA para Windows (mingw)
+  build_linux.sh        referencia de build para Linux (verificación)
+  build_plugins.sh      compila los 10 PLUGINS y, si hay NSIS, el instalador
+  installer.nsi         script del instalador unificado (NSIS)
+
+Requisitos (Linux):
+  - mingw-w64 (x86_64-w64-mingw32-g++)   -> programa y plugins para Windows
+  - Qt 5.15.2 mingw en third_party/ (ya incluido en el repo original)
+  - makensis (paquete 'nsis')            -> instalador (opcional)
+
+1) PROGRAMA (NovaDAW3.exe para Windows):
+     bash build_cross.sh
+   Genera NovaDAW3.exe. Hay que acompañarlo de los .dll de Qt y la carpeta
+   platforms\ (ver la carpeta de la versión entregada).
+
+2) PLUGINS VST3 (los 10) + INSTALADOR:
+     bash build_plugins.sh
+   Genera la carpeta VST3\ con los 10 bundles .vst3 y, si tienes NSIS,
+   NovaDAW3-Instalador.exe.
+
+Notas de diseño de los plugins:
+  - Cada plugin = su DSP (src/plugins/nova_X.cpp) + el framework común.
+  - El framework implementa a mano IComponent/IAudioProcessor/IEditController/
+    IConnectionPoint (single-component) porque el repo solo trae las cabeceras
+    de interfaz de VST3, no las clases de ayuda del SDK.
+  - nova_dsp.h: utilidades DSP (biquad RBJ) y nova_denormals_off() (FTZ/DAZ)
+    para evitar picos de CPU por números denormales.
+  - Son diseños 100% propios de NovaDAW, no copias de productos comerciales.

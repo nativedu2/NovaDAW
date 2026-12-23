@@ -1,0 +1,369 @@
+/* NovaDAW3 — motor de audio en C (implementacion) */
+#include "nova_core.h"
+#include "nova_synth.h"
+#include "nova_fx.h"
+#include <stdlib.h>
+#include <string.h>
+#include <math.h>
+#include <stdio.h>
+#include <stdint.h>
+#ifndef M_PI
+#define M_PI 3.14159265358979323846
+#endif
+
+#define MAX_TRACKS 64
+#define MAX_CLIPS  512
+
+typedef struct {
+    float *pcm;        /* intercalado */
+    int    frames;
+    int    channels;
+    double startSample;
+    float  gain;       /* ganancia lineal del clip (1.0 = 0 dB) */
+    float  pan;        /* panorama del clip (0=izq,0.5=centro,1=der) */
+} Clip;
+
+typedef struct {
+    char   name[64];
+    float  gain;       /* 0..1 lineal */
+    float  pan;        /* 0..1 */
+    int    mute, solo;
+    Clip   clips[MAX_CLIPS];
+    int    nclips;
+    float  level;      /* medidor */
+    NovaFx fx[8];      /* cadena de efectos */
+    int    nfx;
+    float  sendA, sendB;   /* envios a los retornos A/B (0..1) */
+    int    sendPre;        /* 1 = envios pre-fader; 0 = post-fader (por defecto) */
+    int    busRole;        /* 0=pista normal, 1=retorno A, 2=retorno B */
+} Track;
+
+struct NovaEngine {
+    int    sr;
+    double bpm;
+    int    playing;
+    double posSample;      /* cabezal en muestras */
+    double loopA, loopB;   /* en muestras */
+    int    loopOn;
+    Track  tracks[MAX_TRACKS];
+    int    ntracks;
+    float  masterLevel;
+    float  masterGain;
+    int    limiterOn;
+    int    anySolo;
+    float *scratch;        /* buffer de trabajo por pista */
+    int    scratchCap;     /* frames */
+    float *busA, *busB;    /* buses de retorno A/B (suma de los envios) */
+    int    tsNum;          /* numerador de compas (para acentos) */
+    int    metro;          /* metronomo on/off */
+    double clickT;         /* muestras desde el ultimo click (-1 inactivo) */
+    int    lastBeatInt, clickAccent;
+    double swing;          /* 0..0.66: retardo de la corchea impar (groove) */
+    int    lastSub;        /* ultima corchea sonada */
+    nova_track_fx_cb trackFxCb;  /* post-FX por pista (plugins CLAP via C++) */
+    void*  trackFxUd;
+};
+
+void nova_set_track_fx_cb(NovaEngine*e, nova_track_fx_cb cb, void* ud){ if(e){ e->trackFxCb=cb; e->trackFxUd=ud; } }
+
+static double spb(NovaEngine *e){ return (double)e->sr * 60.0 / e->bpm; } /* muestras por beat */
+
+NovaEngine* nova_create(int sampleRate){
+    NovaEngine *e = (NovaEngine*)calloc(1,sizeof(NovaEngine));
+    e->sr = sampleRate>0?sampleRate:48000;
+    e->bpm = 120.0; e->playing=0; e->posSample=0; e->loopOn=0;
+    e->scratchCap=8192;
+    e->scratch=(float*)malloc(sizeof(float)*e->scratchCap*2);
+    e->busA=(float*)malloc(sizeof(float)*e->scratchCap*2);
+    e->busB=(float*)malloc(sizeof(float)*e->scratchCap*2);
+    e->tsNum=4; e->metro=0; e->clickT=-1; e->lastBeatInt=-1; e->clickAccent=0;
+    e->swing=0; e->lastSub=-1;
+    e->masterGain=1.0f; e->limiterOn=1;
+    return e;
+}
+void nova_set_master_gain(NovaEngine*e,float g){ if(e) e->masterGain=g<0?0:(g>2?2:g); }
+void nova_set_limiter(NovaEngine*e,int on){ if(e) e->limiterOn=on; }
+const char* nova_track_name(NovaEngine*e,int i){ Track*t=(e&&i>=0&&i<e->ntracks)?&e->tracks[i]:0; return t?t->name:""; }
+float nova_track_get_gain(NovaEngine*e,int i){ Track*t=(e&&i>=0&&i<e->ntracks)?&e->tracks[i]:0; return t?t->gain:0; }
+float nova_track_get_pan(NovaEngine*e,int i){ Track*t=(e&&i>=0&&i<e->ntracks)?&e->tracks[i]:0; return t?t->pan:0.5f; }
+void nova_set_metro(NovaEngine*e,int on){ if(e) e->metro=on; }
+int  nova_get_metro(NovaEngine*e){ return e?e->metro:0; }
+void nova_set_ts_num(NovaEngine*e,int n){ if(e&&n>0) e->tsNum=n; }
+void nova_destroy(NovaEngine *e){
+    if(!e) return;
+    for(int t=0;t<e->ntracks;t++){
+        for(int c=0;c<e->tracks[t].nclips;c++)
+            free(e->tracks[t].clips[c].pcm);
+        for(int k=0;k<e->tracks[t].nfx;k++) nova_fx_free(&e->tracks[t].fx[k]);
+    }
+    free(e->scratch); free(e->busA); free(e->busB);
+    free(e);
+}
+
+int nova_track_add_fx(NovaEngine*e,int i,int type){
+    Track*t=(e&&i>=0&&i<e->ntracks)?&e->tracks[i]:NULL;
+    if(!t||t->nfx>=8) return -1;
+    nova_fx_init(&t->fx[t->nfx],type,e->sr);
+    return t->nfx++;
+}
+void nova_track_fx_amount(NovaEngine*e,int i,int fxi,float a){
+    Track*t=(e&&i>=0&&i<e->ntracks)?&e->tracks[i]:NULL;
+    if(t&&fxi>=0&&fxi<t->nfx) nova_fx_set_amount(&t->fx[fxi],a);
+}
+
+void nova_play(NovaEngine*e){ if(e) e->playing=1; }
+void nova_stop(NovaEngine*e){ if(e){ e->playing=0; } }
+int  nova_is_playing(NovaEngine*e){ return e?e->playing:0; }
+void nova_set_bpm(NovaEngine*e,double b){ if(e&&b>1) e->bpm=b; }
+double nova_get_bpm(NovaEngine*e){ return e?e->bpm:120.0; }
+void nova_set_pos_beat(NovaEngine*e,double beat){ if(e){ e->posSample=beat*spb(e); e->lastSub=(int)floor(e->posSample/(spb(e)*0.5))-1; } }
+void nova_set_swing(NovaEngine*e,double s){ if(e){ e->swing=(s<0?0:(s>0.66?0.66:s)); } }
+double nova_get_swing(NovaEngine*e){ return e?e->swing:0; }
+double nova_get_pos_beat(NovaEngine*e){ return e? e->posSample/spb(e):0; }
+void nova_set_loop(NovaEngine*e,double a,double b,int on){ if(e){ e->loopA=a*spb(e); e->loopB=b*spb(e); e->loopOn=on; } }
+
+int nova_add_track(NovaEngine*e,const char*name){
+    if(!e||e->ntracks>=MAX_TRACKS) return -1;
+    Track *t=&e->tracks[e->ntracks];
+    memset(t,0,sizeof(Track));
+    strncpy(t->name,name?name:"",63);
+    t->gain=0.8f; t->pan=0.5f;
+    return e->ntracks++;
+}
+static Track* tk(NovaEngine*e,int i){ return (e&&i>=0&&i<e->ntracks)?&e->tracks[i]:NULL; }
+void nova_track_gain(NovaEngine*e,int i,float g){ Track*t=tk(e,i); if(t)t->gain=g<0?0:(g>1?1:g); }
+void nova_track_pan (NovaEngine*e,int i,float p){ Track*t=tk(e,i); if(t)t->pan=p<0?0:(p>1?1:p); }
+void nova_track_sends(NovaEngine*e,int i,float a,float b){ Track*t=tk(e,i); if(t){ t->sendA=a<0?0:(a>1?1:a); t->sendB=b<0?0:(b>1?1:b); } }
+void nova_track_send_pre(NovaEngine*e,int i,int pre){ Track*t=tk(e,i); if(t) t->sendPre=pre?1:0; }
+void nova_track_role (NovaEngine*e,int i,int role){ Track*t=tk(e,i); if(t) t->busRole=role; }
+void nova_track_mute(NovaEngine*e,int i,int m){ Track*t=tk(e,i); if(t)t->mute=m; }
+void nova_track_solo(NovaEngine*e,int i,int s){ Track*t=tk(e,i); if(t){t->solo=s;
+    e->anySolo=0; for(int k=0;k<e->ntracks;k++) if(e->tracks[k].solo) e->anySolo=1; } }
+int  nova_track_count(NovaEngine*e){ return e?e->ntracks:0; }
+float nova_track_level(NovaEngine*e,int i){ Track*t=tk(e,i); return t?t->level:0; }
+float nova_master_level(NovaEngine*e){ return e?e->masterLevel:0; }
+
+int nova_add_clip(NovaEngine*e,int i,const float*pcm,int frames,int ch,double startBeat){
+    Track*t=tk(e,i); if(!t||t->nclips>=MAX_CLIPS||frames<=0) return -1;
+    Clip*c=&t->clips[t->nclips];
+    c->channels = ch<1?1:(ch>2?2:ch);
+    c->frames=frames;
+    c->pcm=(float*)malloc(sizeof(float)*frames*c->channels);
+    memcpy(c->pcm,pcm,sizeof(float)*frames*c->channels);
+    c->startSample=startBeat*spb(e);
+    c->gain=1.0f; c->pan=0.5f;
+    return t->nclips++;
+}
+/* ganancia (lineal) de un clip ya añadido; aplicada en tiempo real en la mezcla */
+void nova_clip_gain(NovaEngine*e,int i,int c,float g){
+    Track*t=tk(e,i); if(!t||c<0||c>=t->nclips) return; t->clips[c].gain=g<0?0:g;
+}
+void nova_clip_pan(NovaEngine*e,int i,int c,float p){
+    Track*t=tk(e,i); if(!t||c<0||c>=t->nclips) return; t->clips[c].pan=p<0?0:(p>1?1:p);
+}
+int nova_add_tone(NovaEngine*e,int i,double freq,double startBeat,double lenBeats,float amp){
+    Track*t=tk(e,i); if(!t) return -1;
+    int frames=(int)(lenBeats*spb(e));
+    if(frames<=0) return -1;
+    float*buf=(float*)malloc(sizeof(float)*frames);
+    double ph=0, dp=2.0*M_PI*freq/e->sr;
+    for(int n=0;n<frames;n++){
+        /* envolvente simple para que no "clicke" */
+        double env=1.0; int fade=e->sr/100;
+        if(n<fade) env=(double)n/fade;
+        if(n>frames-fade) env=(double)(frames-n)/fade;
+        buf[n]=(float)(amp*env*sin(ph)); ph+=dp;
+    }
+    int r=nova_add_clip(e,i,buf,frames,1,startBeat);
+    free(buf);
+    return r;
+}
+
+int nova_add_note(NovaEngine*e,int i,const char*preset,double freq,double startBeat,double lenBeats,float amp){
+    const SynthPreset*p=nova_synth_find(preset);
+    Track*t=tk(e,i);
+    if(!p||!t) return -1;
+    int frames=(int)(lenBeats*spb(e));
+    if(frames<=0) return -1;
+    float*buf=(float*)malloc(sizeof(float)*frames);
+    nova_synth_render(p,freq,frames,e->sr,amp,buf);
+    int r=nova_add_clip(e,i,buf,frames,1,startBeat);
+    free(buf);
+    return r;
+}
+
+int nova_add_drum(NovaEngine*e,int i,const char*drum,double startBeat,float amp){
+    int kind=nova_drum_find(drum);
+    Track*t=tk(e,i);
+    if(kind<0||!t) return -1;
+    int frames=(int)(0.6*e->sr);
+    float*buf=(float*)malloc(sizeof(float)*frames);
+    nova_synth_drum(kind,frames,e->sr,amp,buf);
+    int r=nova_add_clip(e,i,buf,frames,1,startBeat);
+    free(buf);
+    return r;
+}
+
+static inline float clipf(float x){ /* limitador suave */
+    if(x> 0.98f) return 0.98f + 0.02f*tanhf((x-0.98f)*8);
+    if(x<-0.98f) return -0.98f + 0.02f*tanhf((x+0.98f)*8);
+    return x;
+}
+
+void nova_render(NovaEngine*e,float*out,int nframes){
+    memset(out,0,sizeof(float)*nframes*2);
+    if(!e) return;
+    if(nframes>e->scratchCap) nframes=e->scratchCap;
+    float peakL=0,peakR=0;
+    float *sc=e->scratch;
+    memset(e->busA,0,sizeof(float)*nframes*2);   /* buses de retorno a cero */
+    memset(e->busB,0,sizeof(float)*nframes*2);
+    for(int t=0;t<e->ntracks;t++){
+        Track*tr=&e->tracks[t];
+        tr->level=0;
+        if(tr->busRole) continue;                /* los retornos se procesan en la 2a pasada */
+        int audible = !tr->mute && (!e->anySolo || tr->solo);
+        if(!audible) continue;
+        memset(sc,0,sizeof(float)*nframes*2);
+        float tpk=0;
+        /* clips -> scratch (seco, centrado) */
+        for(int c=0;c<tr->nclips;c++){
+            Clip*cl=&tr->clips[c];
+            for(int n=0;n<nframes;n++){
+                if(!e->playing) break;
+                double sp=e->posSample+n;
+                double rel=sp-cl->startSample;
+                if(rel<0||rel>=cl->frames) continue;
+                int idx=(int)rel;
+                float sl,sr;
+                if(cl->channels==2){ sl=cl->pcm[idx*2]; sr=cl->pcm[idx*2+1]; }
+                else { sl=sr=cl->pcm[idx]; }
+                float cg=cl->gain>0?cl->gain:1.0f;   // ganancia del clip (tiempo real)
+                float cp=cl->pan;                    // panorama del clip
+                float pl=cosf(cp*1.5708f)*1.4142f, pr=sinf(cp*1.5708f)*1.4142f;
+                sl*=cg*pl; sr*=cg*pr;
+                sc[n*2]+=sl; sc[n*2+1]+=sr;
+                float a=fabsf(sl); if(a>tpk)tpk=a;
+            }
+        }
+        /* cadena de efectos de la pista */
+        for(int k=0;k<tr->nfx;k++) nova_fx_process(&tr->fx[k],sc,nframes,e->sr);
+        /* post-FX por pista (plugins CLAP, procesados en la capa C++) */
+        if(e->trackFxCb) e->trackFxCb(e->trackFxUd, t, sc, nframes, e->sr);
+        /* ganancia + pan -> master */
+        float pan=tr->pan;
+        float gl=tr->gain*cosf(pan*1.5708f);
+        float gr=tr->gain*sinf(pan*1.5708f);
+        for(int n=0;n<nframes;n++){ out[n*2]+=sc[n*2]*gl; out[n*2+1]+=sc[n*2+1]*gr; }
+        tr->level=tpk*tr->gain;
+        /* envios a los buses de retorno (post-fader por defecto; pre-fader si sendPre) */
+        if(tr->sendA>0.0001f){ if(tr->sendPre) for(int n=0;n<nframes;n++){ e->busA[n*2]+=sc[n*2]*tr->sendA; e->busA[n*2+1]+=sc[n*2+1]*tr->sendA; }
+            else for(int n=0;n<nframes;n++){ e->busA[n*2]+=sc[n*2]*gl*tr->sendA; e->busA[n*2+1]+=sc[n*2+1]*gr*tr->sendA; } }
+        if(tr->sendB>0.0001f){ if(tr->sendPre) for(int n=0;n<nframes;n++){ e->busB[n*2]+=sc[n*2]*tr->sendB; e->busB[n*2+1]+=sc[n*2+1]*tr->sendB; }
+            else for(int n=0;n<nframes;n++){ e->busB[n*2]+=sc[n*2]*gl*tr->sendB; e->busB[n*2+1]+=sc[n*2+1]*gr*tr->sendB; } }
+    }
+    /* --- 2a pasada: pistas de RETORNO (procesan el bus con sus FX y fader) --- */
+    for(int t=0;t<e->ntracks;t++){
+        Track*tr=&e->tracks[t];
+        if(!tr->busRole) continue;
+        int audible = !tr->mute && (!e->anySolo || tr->solo);
+        if(!audible){ tr->level=0; continue; }
+        float* bus = (tr->busRole==1)? e->busA : e->busB;
+        memcpy(sc, bus, sizeof(float)*nframes*2);
+        for(int k=0;k<tr->nfx;k++) nova_fx_process(&tr->fx[k],sc,nframes,e->sr);   /* FX del retorno */
+        if(e->trackFxCb) e->trackFxCb(e->trackFxUd, t, sc, nframes, e->sr);
+        float pan=tr->pan, gl=tr->gain*cosf(pan*1.5708f), gr=tr->gain*sinf(pan*1.5708f);
+        float tpk=0;
+        for(int n=0;n<nframes;n++){ out[n*2]+=sc[n*2]*gl; out[n*2+1]+=sc[n*2+1]*gr;
+            float a=fabsf(sc[n*2]); if(a>tpk)tpk=a; }
+        tr->level=tpk*tr->gain;
+    }
+    /* metronomo con swing (corcheas; la impar se retarda segun el groove) */
+    if(e->metro && e->playing){
+        double h=spb(e)*0.5;          /* una corchea */
+        double s=e->swing;
+        for(int n=0;n<nframes;n++){
+            double pos=e->posSample+n;
+            int ns=e->lastSub+1;
+            double bnext=ns*h + ((ns&1)? s*h : 0.0);   /* frontera swung de la corchea ns */
+            if(pos>=bnext){ e->lastSub=ns; e->clickT=0;
+                e->clickAccent=((ns&1)==0 && ((ns/2)%e->tsNum==0)); }
+            if(e->clickT>=0){
+                double t=e->clickT/(double)e->sr;
+                double amp=((e->lastSub&1)?0.6:1.0)*0.5;   /* corchea impar mas floja */
+                double cl=sin(2*M_PI*(e->clickAccent?1500:1000)*t)*exp(-t*60)*amp;
+                out[n*2]+=(float)cl; out[n*2+1]+=(float)cl;
+                e->clickT++; if(t>0.05) e->clickT=-1;
+            }
+        }
+    }
+    /* limitador master + medidor + avance del cabezal */
+    for(int n=0;n<nframes;n++){
+        float gl=out[n*2]*e->masterGain, gr=out[n*2+1]*e->masterGain;
+        float L=e->limiterOn?clipf(gl):gl, R=e->limiterOn?clipf(gr):gr;
+        out[n*2]=L; out[n*2+1]=R;
+        float al=fabsf(L),ar=fabsf(R);
+        if(al>peakL)peakL=al; if(ar>peakR)peakR=ar;
+    }
+    e->masterLevel=(peakL>peakR?peakL:peakR);
+    if(e->playing){
+        e->posSample+=nframes;
+        if(e->loopOn && e->posSample>=e->loopB) e->posSample=e->loopA;
+    }
+}
+
+/* ----------------------- WAV ----------------------- */
+#pragma pack(push,1)
+typedef struct { char id[4]; uint32_t sz; } Chunk;
+#pragma pack(pop)
+
+float* nova_load_wav(const char*path,int*outFrames,int*outCh,int*outRate){
+    FILE*f=fopen(path,"rb"); if(!f) return NULL;
+    char riff[12];
+    if(fread(riff,1,12,f)!=12 || memcmp(riff,"RIFF",4) || memcmp(riff+8,"WAVE",4)){ fclose(f); return NULL; }
+    int ch=2,rate=48000,bits=16,fmt=1; long dataPos=0; uint32_t dataSz=0;
+    Chunk c;
+    while(fread(&c,1,8,f)==8){
+        if(!memcmp(c.id,"fmt ",4)){
+            unsigned char b[40]; uint32_t n=c.sz>40?40:c.sz; fread(b,1,n,f);
+            fmt=b[0]|(b[1]<<8); ch=b[2]|(b[3]<<8);
+            rate=b[4]|(b[5]<<8)|(b[6]<<16)|(b[7]<<24);
+            bits=b[14]|(b[15]<<8);
+            if(c.sz>n) fseek(f,c.sz-n,SEEK_CUR);
+        } else if(!memcmp(c.id,"data",4)){
+            dataPos=ftell(f); dataSz=c.sz; fseek(f,c.sz,SEEK_CUR);
+        } else fseek(f,c.sz,SEEK_CUR);
+        if(c.sz&1) fseek(f,1,SEEK_CUR);
+    }
+    if(!dataPos){ fclose(f); return NULL; }
+    if(ch<1)ch=1; if(ch>2)ch=2;
+    int bytes=bits/8; int frames=dataSz/(bytes*ch);
+    float*pcm=(float*)malloc(sizeof(float)*frames*ch);
+    fseek(f,dataPos,SEEK_SET);
+    for(int i=0;i<frames*ch;i++){
+        if(fmt==3 && bits==32){ float v; fread(&v,4,1,f); pcm[i]=v; }
+        else if(bits==16){ int16_t v; fread(&v,2,1,f); pcm[i]=v/32768.0f; }
+        else if(bits==24){ unsigned char b[3]; fread(b,1,3,f); int32_t v=(b[0]<<8)|(b[1]<<16)|(b[2]<<24); pcm[i]=v/2147483648.0f; }
+        else if(bits==32){ int32_t v; fread(&v,4,1,f); pcm[i]=v/2147483648.0f; }
+        else { pcm[i]=0; }
+    }
+    fclose(f);
+    if(outFrames)*outFrames=frames; if(outCh)*outCh=ch; if(outRate)*outRate=rate;
+    return pcm;
+}
+
+int nova_write_wav(const char*path,const float*pcm,int frames,int ch,int rate){
+    FILE*f=fopen(path,"wb"); if(!f) return 0;
+    int bytes=2; uint32_t dataSz=frames*ch*bytes;
+    uint32_t riffSz=36+dataSz; uint16_t fmt=1, c16=ch, bits=16;
+    uint32_t byteRate=rate*ch*bytes; uint16_t blockAlign=ch*bytes; uint32_t r=rate,s16=16;
+    fwrite("RIFF",1,4,f); fwrite(&riffSz,4,1,f); fwrite("WAVE",1,4,f);
+    fwrite("fmt ",1,4,f); fwrite(&s16,4,1,f); fwrite(&fmt,2,1,f); fwrite(&c16,2,1,f);
+    fwrite(&r,4,1,f); fwrite(&byteRate,4,1,f); fwrite(&blockAlign,2,1,f); fwrite(&bits,2,1,f);
+    fwrite("data",1,4,f); fwrite(&dataSz,4,1,f);
+    for(int i=0;i<frames*ch;i++){
+        float v=pcm[i]; if(v>1)v=1; if(v<-1)v=-1;
+        int16_t s=(int16_t)(v*32767); fwrite(&s,2,1,f);
+    }
+    fclose(f); return 1;
+}

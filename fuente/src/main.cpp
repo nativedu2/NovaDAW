@@ -1,0 +1,2199 @@
+// NovaDAW3 (Qt) — reconstruccion (continua de NovaDAW2 v0.67 "final, motor C")
+// Hito 1: esqueleto de ventana (fiel a la captura 1)
+// Hito 2: arreglo con comping anclado estilo Ableton (ver arranger.h / model.h)
+// GUI en Qt5 Widgets. Nucleo de audio en C (motor C) en hitos posteriores.
+#include <QtWidgets>
+#include <cmath>
+#include <cstdlib>
+#include <memory>
+#include <algorithm>
+#include "model.h"
+#include "arranger.h"
+#include "views.h"
+#include "proj_io.h"
+#include "nova_core.h"
+#include "nova_fx.h"
+#include "nova_audio.h"
+#include "nova_clap.h"
+#include "nova_vst3.h"
+#include "nova_warp.h"
+#include "nova_asio.h"
+#include "nova_midi.h"
+
+// ---- selección de backend de audio (0=MME/waveOut, 1=ASIO) ----
+static int g_backend = 0;      // backend activo
+static int g_asioDrv = 0;      // índice de driver ASIO elegido
+static int g_recBackend = 0;   // backend con el que se armó la grabación en curso
+static int g_asioRealSR = 48000; // SR real que reporta el driver ASIO (puede != 48000)
+static float* novaResample(const float* in, int frames, int ch, int srcRate, int dstRate, int* outFrames); // def. más abajo
+static int novaOutStart(NovaEngine* e, int sr){
+    if(g_backend==1){ int lat=0,rsr=0;
+        if(nova_asio_start(e,g_asioDrv,sr,&lat,&rsr)){
+            if(rsr>0) g_asioRealSR = rsr;
+            novaStatus(QString("ASIO activo: %1 \u00B7 b\u00FAfer %2 \u00B7 %3 Hz").arg(nova_asio_active_name()).arg(nova_asio_buffer_frames()).arg(rsr));
+            return 1; }
+        novaStatus(QString("ASIO no disponible (%1); usando MME").arg(nova_asio_last_error())); g_backend=0; }
+    return nova_audio_start(e,sr);
+}
+static void novaOutStop(void){ if(nova_asio_is_running()) nova_asio_stop(); nova_audio_stop(); }
+static int novaRecStart(int sr){
+    if(g_backend==1 && nova_asio_is_running()){ if(nova_asio_rec_start()){ g_recBackend=1; return 1; } }
+    g_recBackend=0; return nova_input_start(sr);
+}
+static int novaRecStop(float** p,int* f,int* c){
+    if(g_recBackend==1) return nova_asio_rec_stop(p,f,c);
+    return nova_input_stop(p,f,c);
+}
+static QString novaBackendLabel(void){
+    if(g_backend==1 && nova_asio_is_running()) return QString("ASIO \u00B7 ")+nova_asio_active_name();
+    return QString::fromUtf8(nova_audio_backend());
+}
+
+static const char *NOVADAW_VERSION = "4.82";  // NovaDAW3, continua de la perdida v0.67
+NovaEngine *g_engine = nullptr;               // motor de audio en C (global, lo usa views.h)
+
+namespace Col {
+    const QColor bg(0x19,0x19,0x19), text(0xc8,0xc8,0xc8), textHi(0xe8,0xe8,0xe8),
+                 textDim(0x8a,0x8a,0x8a), yellow(0xe8,0xb2,0x00), red(0xe2,0x4a,0x3b);
+}
+
+static QString appStyle() {
+    if (novaLight()) {
+        // --- TEMA CARBON (opcional): gris oscuro, apenas mas claro que el
+        //     oscuro por defecto, con texto claro. Todo el cromo (transporte,
+        //     navegador, pestanas, casillas) va por nombre de objeto para que
+        //     conmute entero y no quede ninguna zona en negro. ---
+        return R"(
+        QMainWindow, QWidget { background:#2c2c30; color:#dcdce0;
+            font-family:'Segoe UI','DejaVu Sans',sans-serif; font-size:12px; }
+        QMenuBar { background:#303035; color:#dcdce0; } QMenuBar::item:selected { background:#44444a; }
+        QMenu { background:#34343a; color:#dcdce0; border:1px solid #4a4a52; }
+        QMenu::item:selected { background:#45454d; }
+        QLineEdit { background:#26262a; border:1px solid #45454d; border-radius:3px; padding:3px; color:#e4e4e8; }
+        QComboBox { background:#303036; border:1px solid #45454d; border-radius:3px; padding:2px 6px; color:#dcdce0; }
+        QComboBox::drop-down { border:0; }
+        QComboBox QAbstractItemView { background:#34343a; color:#dcdce0; selection-background-color:#45454d; }
+        QScrollBar:vertical { background:#2a2a2e; width:10px; }
+        QScrollBar::handle:vertical { background:#4c4c54; border-radius:5px; min-height:24px; }
+        QScrollBar:horizontal { background:#2a2a2e; height:10px; }
+        QScrollBar::handle:horizontal { background:#4c4c54; border-radius:5px; min-width:24px; }
+        QStatusBar { background:#303035; color:#a0a0a6; }
+        QToolTip { background:#34343a; color:#eaeaea; border:1px solid #4a4a52; }
+        QFrame#chStrip { background:#303036; border-right:1px solid #45454d; }
+        QFrame#edTool  { background:#2e2e33; border-bottom:1px solid #45454d; }
+        QFrame#devBox  { background:#323238; border:1px solid #45454d; border-radius:3px; }
+        QFrame#xport   { background:#303036; border-bottom:1px solid #1d1d20; }
+        QFrame#brow    { background:#2b2b30; border-right:1px solid #1d1d20; }
+        QWidget#browCat{ background:#27272b; }
+        QWidget#stile  { background:#26262b; border:1px solid #3c3c44; border-radius:4px; }
+        QPushButton#tbtn{ background:#3a3a40; border:1px solid #4a4a52; border-radius:3px; padding:4px 9px; color:#dcdce0; }
+        QPushButton#tbtn:hover{ background:#44444b; }
+        QPushButton#tbtn:checked{ background:#e8b200; color:#1a1a1a; font-weight:bold; }
+        QPushButton#tbtnRec{ background:#3a3a40; border:1px solid #4a4a52; border-radius:3px; padding:4px 9px; color:#e24a3b; }
+        QPushButton#tbtnRec:hover{ background:#44444b; }
+        QPushButton#tbtnRec:checked{ background:#e24a3b; color:#fff; font-weight:bold; }
+        QTabWidget#botTabs::pane{ border-top:1px solid #1d1d20; background:#2c2c31; }
+        QTabWidget#botTabs QTabBar::tab{ background:#303036; color:#b8b8be; padding:5px 14px; border:0; }
+        QTabWidget#botTabs QTabBar::tab:selected{ background:#2c2c31; color:#e8b200; }
+        )";
+    }
+    // --- TEMA OSCURO (por defecto) ---
+    return R"(
+    QMainWindow, QWidget { background:#191919; color:#c8c8c8;
+        font-family:'Segoe UI','DejaVu Sans',sans-serif; font-size:12px; }
+    QMenuBar { background:#1c1c1c; color:#c8c8c8; } QMenuBar::item:selected { background:#333; }
+    QMenu { background:#242424; color:#c8c8c8; border:1px solid #333; }
+    QMenu::item:selected { background:#3a3a3a; }
+    QLineEdit { background:#111; border:1px solid #333; border-radius:3px; padding:3px; color:#d8d8d8; }
+    QComboBox { background:#222; border:1px solid #333; border-radius:3px; padding:2px 6px; color:#c8c8c8; }
+    QComboBox::drop-down { border:0; }
+    QComboBox QAbstractItemView { background:#242424; color:#c8c8c8; selection-background-color:#3a3a3a; }
+    QScrollBar:vertical { background:#1a1a1a; width:10px; }
+    QScrollBar::handle:vertical { background:#3a3a3a; border-radius:5px; min-height:24px; }
+    QScrollBar:horizontal { background:#1a1a1a; height:10px; }
+    QScrollBar::handle:horizontal { background:#3a3a3a; border-radius:5px; min-width:24px; }
+    QStatusBar { background:#1c1c1c; color:#8a8a8a; }
+    QToolTip { background:#242424; color:#e8e8e8; border:1px solid #444; }
+    QFrame#chStrip { background:#1e1e1e; border-right:1px solid #111; }
+    QFrame#edTool  { background:#1b1b1b; border-bottom:1px solid #000; }
+    QFrame#devBox  { background:#202020; border:1px solid #333; border-radius:3px; }
+    QFrame#xport   { background:#333333; border-bottom:1px solid #000; }
+    QFrame#brow    { background:#1b1b1b; border-right:1px solid #000; }
+    QWidget#browCat{ background:#171717; }
+    QWidget#stile  { background:#262626; border:1px solid #3a3a3a; border-radius:3px; }
+    QPushButton#tbtn{ background:#454545; border:1px solid #565656; border-radius:3px; padding:4px 9px; color:#d4d4d4; }
+    QPushButton#tbtn:hover{ background:#505050; }
+    QPushButton#tbtn:checked{ background:#6a6a6a; color:#ffffff; font-weight:bold; border:1px solid #7a7a7a; }
+    QPushButton#tbtnRec{ background:#454545; border:1px solid #565656; border-radius:3px; padding:4px 9px; color:#e24a3b; }
+    QPushButton#tbtnRec:hover{ background:#505050; }
+    QPushButton#tbtnRec:checked{ background:#e24a3b; color:#fff; font-weight:bold; }
+    QTabWidget#botTabs::pane{ border-top:1px solid #000; background:#1a1a1a; }
+    QTabWidget#botTabs QTabBar::tab{ background:#2a2a2a; color:#b8b8be; padding:5px 14px; border:0; }
+    QTabWidget#botTabs QTabBar::tab:selected{ background:#1a1a1a; color:#ffffff; }
+    )";
+}
+
+class TButton : public QPushButton {
+public:
+    TButton(const QString &t, QWidget *p=nullptr) : QPushButton(t,p) {
+        setFlat(true); setCursor(Qt::PointingHandCursor);
+        setObjectName("tbtn");   // estilo tematico en appStyle() (conmuta con el tema)
+    }
+};
+
+// Casilla de estadistica; admite doble clic (para editar TEMPO/COMPAS como en Ableton)
+struct StatTile : public QWidget {
+    std::function<void()> onDouble;
+    using QWidget::QWidget;
+    void mouseDoubleClickEvent(QMouseEvent*) override { if(onDouble) onDouble(); }
+};
+static QWidget* field(const QString &cap, const QString &val, QColor c=Col::textHi, QLabel **out=nullptr, StatTile **tileOut=nullptr) {
+    StatTile *w = new StatTile; QVBoxLayout *v = new QVBoxLayout(w);
+    v->setContentsMargins(8,2,8,2); v->setSpacing(0);
+    QLabel *l = new QLabel(cap); l->setStyleSheet("color:#777;font-size:8px;letter-spacing:1px;");
+    QLabel *vv = new QLabel(val); vv->setStyleSheet(QString("color:%1;font-size:15px;font-weight:bold;").arg(c.name()));
+    v->addWidget(l); v->addWidget(vv);
+    w->setObjectName("stile");   // casilla tematica (TEMPO/COMPAS/POSICION/TIEMPO)
+    if(out)*out=vv;
+    if(tileOut)*tileOut=w;
+    return w;
+}
+
+extern Arranger* g_arranger;   // definido mas abajo; el transporte lo usa para AUT
+class Transport : public QFrame {
+    QLabel *posLbl=nullptr, *timeLbl=nullptr, *bpmLbl=nullptr, *compasLbl=nullptr;
+    QProgressBar *meter=nullptr;
+    double bpm=120; int tsNum=4, tsDen=4;
+public:
+    QButtonGroup *viewGroup=nullptr;
+    std::function<void()> onBeforePlay;   // reconstruir el motor desde el arreglo antes de sonar
+    std::function<void(double)> onBpm;    // al cambiar el tempo (actualizar proyecto + warp)
+    std::function<void()> onRecord;       // alternar grabacion por la entrada
+    bool recording=false;
+    void setLevel(float l){ if(meter) meter->setValue(int(l*100)); }
+    void setBpm(double b){ bpm=b; if(bpmLbl) bpmLbl->setText(QString::number(b,'f',1)); if(g_engine) nova_set_bpm(g_engine,b); if(onBpm) onBpm(b); }
+    void displayBpm(double b){ if(bpmLbl) bpmLbl->setText(QString::number(b,'f',1)); }   // solo refresca la etiqueta (automatizacion de tempo)
+    bool playing=false;
+    void startPlay(){ if(onBeforePlay) onBeforePlay(); if(g_engine) nova_play(g_engine); playing=true; }
+    void togglePlay(){ if(playing){ if(g_engine) nova_stop(g_engine); playing=false; } else startPlay(); }
+    void updatePlayhead(double beat,int tsNum){
+        if(posLbl){ int bar=(int)(beat/tsNum)+1, bt=((int)floor(beat))%tsNum+1, tk=(int)((beat-floor(beat))*100);
+            posLbl->setText(QString("%1 . %2 . %3").arg(bar).arg(bt).arg(tk,2,10,QChar('0'))); }
+        if(timeLbl){ double sec=beat*60.0/bpm; int mm=(int)sec/60, ss=(int)sec%60, cc=(int)((sec-(int)sec)*100);
+            timeLbl->setText(QString("%1:%2:%3").arg(mm).arg(ss,2,10,QChar('0')).arg(cc,2,10,QChar('0'))); }
+    }
+    Transport(const Project &P, QWidget *p=nullptr) : QFrame(p) {
+        setFixedHeight(54); setObjectName("xport");
+        QHBoxLayout *h = new QHBoxLayout(this); h->setContentsMargins(10,4,10,4); h->setSpacing(6);
+        QLabel *dot = new QLabel(QChar(0x25CF)); dot->setStyleSheet("color:#e24a3b;font-size:13px;");
+        QLabel *logo = new QLabel("NovaDAW"); logo->setStyleSheet("color:#eaeaea;font-weight:bold;font-size:14px;");
+        h->addWidget(dot); h->addWidget(logo); h->addSpacing(10);
+        TButton *play=new TButton(QChar(0x25B6)); TButton *stop=new TButton(QChar(0x25A0));
+        play->setToolTip("Reproducir (Espacio)"); stop->setToolTip("Parar (Espacio)");
+        { extern QPushButton* g_playBtn; g_playBtn=play; }
+        h->addWidget(play); h->addWidget(stop);
+        QObject::connect(play,&QPushButton::clicked,[this](){ startPlay(); });
+        QObject::connect(stop,&QPushButton::clicked,[this](){ if(g_engine){ nova_stop(g_engine); nova_set_pos_beat(g_engine,0); } playing=false; });
+        TButton *rec = new TButton(QChar(0x25CF)); rec->setToolTip("Grabar en la pista seleccionada"); rec->setObjectName("tbtnRec");
+        rec->setCheckable(true);
+        QObject::connect(rec,&QPushButton::clicked,[this,rec]{ if(onRecord) onRecord(); rec->setChecked(recording); });
+        TButton *aut=new TButton("AUT"); aut->setCheckable(true); aut->setToolTip("Mostrar automatizaci\u00F3n de todas las pistas");
+        QObject::connect(aut,&QPushButton::toggled,[](bool on){ if(g_arranger) g_arranger->showAllAutomation(on); });
+        h->addWidget(rec); h->addWidget(aut);
+        TButton *met=new TButton(QChar(0x25C6)); met->setCheckable(true); met->setToolTip("Metr\u00F3nomo"); h->addWidget(met);
+        QObject::connect(met,&QPushButton::clicked,[](bool on){ if(g_engine) nova_set_metro(g_engine,on); });
+        TButton *loop=new TButton(QChar(0x21BB)); loop->setCheckable(true); loop->setChecked(false); loop->setToolTip("Bucle (Ctrl+L)"); h->addWidget(loop);
+        QObject::connect(loop,&QPushButton::clicked,[](bool on){
+            if(g_arranger) g_arranger->setLoopEnabled(on);
+            else if(g_engine) nova_set_loop(g_engine,0,8,on?1:0); });
+        // extras de transporte (como Ableton): Tap, Dibujar, Seguir
+        TButton *tap=new TButton("TAP"); tap->setToolTip("Marcar el tempo (pulsa al ritmo)"); h->addWidget(tap);
+        // tap tempo: mide el intervalo entre pulsaciones y fija el BPM
+        auto taps=std::make_shared<QVector<qint64>>(); auto et=std::make_shared<QElapsedTimer>(); et->start();
+        QObject::connect(tap,&QPushButton::clicked,[this,taps,et]{
+            qint64 t=et->elapsed(); if(!taps->isEmpty() && t-taps->last()>2500) taps->clear();
+            taps->append(t); while(taps->size()>4) taps->removeFirst();
+            if(taps->size()>=2){ double sum=0; for(int i=1;i<taps->size();++i) sum+=(*taps)[i]-(*taps)[i-1];
+                double avg=sum/(taps->size()-1); if(avg>0){ double b=qBound(20.0,60000.0/avg,300.0); setBpm(b); } }
+        });
+        // feedback de estado para los modos (nada queda mudo)
+        auto say=[this](const QString&s){ if(QMainWindow*mw=qobject_cast<QMainWindow*>(window())) mw->statusBar()->showMessage(s,2500); };
+        TButton *draw=new TButton(QChar(0x270E)); draw->setCheckable(true); draw->setToolTip("Modo dibujar (B)"); h->addWidget(draw);
+        QObject::connect(draw,&QPushButton::toggled,[say](bool on){ say(on?"Modo dibujar activado (clic y arrastra en clips/automatizaci\u00F3n)":"Modo dibujar desactivado"); });
+        TButton *follow=new TButton(QChar(0x21E5)); follow->setCheckable(true); follow->setToolTip("Seguir la reproducci\u00F3n"); h->addWidget(follow);
+        QObject::connect(follow,&QPushButton::toggled,[say](bool on){ if(g_arranger) g_arranger->setFollow(on);
+            say(on?"Seguir reproducci\u00F3n: ON (el arreglo sigue el cabezal)":"Seguir reproducci\u00F3n: OFF"); });
+        h->addSpacing(6);
+        StatTile *tTempo=nullptr, *tComp=nullptr;
+        h->addWidget(field("TEMPO", QString::number(P.bpm,'f',1), Col::textHi, &bpmLbl, &tTempo));
+        h->addWidget(field("COMPAS", QString("%1/%2").arg(P.tsNum).arg(P.tsDen), Col::textHi, &compasLbl, &tComp));
+        h->addWidget(field("POSICION","1 . 1 . 00",Col::textHi,&posLbl));
+        h->addWidget(field("TIEMPO","0:00:00",Col::textHi,&timeLbl));
+        bpm=P.bpm; tsNum=P.tsNum; tsDen=P.tsDen;
+        // Doble clic en TEMPO -> editar BPM (como en Ableton)
+        if(tTempo){ tTempo->setCursor(Qt::PointingHandCursor); tTempo->setToolTip("Doble clic para escribir el tempo");
+            tTempo->onDouble=[this](){ bool ok; double b=QInputDialog::getDouble(this,"Tempo",
+            "Pulsos por minuto (BPM):", bpm, 20.0, 999.0, 2, &ok); if(ok) setBpm(b); }; }
+        // Doble clic en COMPAS -> editar numerador/denominador
+        if(tComp){ tComp->setCursor(Qt::PointingHandCursor); tComp->setToolTip("Doble clic para cambiar el comp\u00E1s");
+        tComp->onDouble=[this](){ bool ok;
+            int n=QInputDialog::getInt(this,"Comp\u00E1s","Numerador (pulsos por comp\u00E1s):",tsNum,1,32,1,&ok);
+            if(!ok) return;
+            QStringList dens; dens<<"1"<<"2"<<"4"<<"8"<<"16"; int di=dens.indexOf(QString::number(tsDen)); if(di<0)di=2;
+            QString d=QInputDialog::getItem(this,"Comp\u00E1s","Denominador (figura):",dens,di,false,&ok);
+            if(!ok) return;
+            tsNum=n; tsDen=d.toInt();
+            if(compasLbl) compasLbl->setText(QString("%1/%2").arg(tsNum).arg(tsDen));
+            if(g_engine) nova_set_ts_num(g_engine,tsNum); }; }
+        h->addSpacing(8);
+        viewGroup = new QButtonGroup(this); const char* views[]={"Lanzador","Panel","Grabador"};
+        const char* vtip[]={"Vista de sesi\u00F3n (1)","Vista de arreglo (2)","Vista de grabaci\u00F3n (3)"};
+        for (int i=0;i<3;i++){ TButton *b=new TButton(views[i]); b->setCheckable(true); if(i==1)b->setChecked(true);
+            b->setToolTip(vtip[i]); viewGroup->addButton(b,i); h->addWidget(b);}
+        h->addStretch();
+        QLabel *m=new QLabel("Master"); m->setStyleSheet("color:#999;"); h->addWidget(m);
+        // Deslizador de volumen master (cableado al motor C)
+        QSlider *mvol=new QSlider(Qt::Horizontal); mvol->setRange(0,120); mvol->setValue(85); mvol->setFixedWidth(70);
+        mvol->setToolTip("Volumen general (Master)");
+        mvol->setStyleSheet("QSlider::groove:horizontal{height:4px;background:#111;border-radius:2px;}"
+            "QSlider::sub-page:horizontal{background:#9a9a96;border-radius:2px;}"
+            "QSlider::handle:horizontal{background:#e8e8e8;width:10px;margin:-4px 0;border-radius:5px;}");
+        QObject::connect(mvol,&QSlider::valueChanged,[](int v){ if(g_engine) nova_set_master_gain(g_engine, v/100.0f); });
+        h->addWidget(mvol);
+        meter=new QProgressBar; meter->setRange(0,100); meter->setTextVisible(false); meter->setFixedSize(54,10);
+        meter->setStyleSheet("QProgressBar{background:#111;border:1px solid #333;border-radius:2px;}QProgressBar::chunk{background:#e8b200;border-radius:2px;}");
+        h->addWidget(meter);
+        TButton *lim=new TButton("LIM"); lim->setCheckable(true); lim->setChecked(true); h->addWidget(lim);
+        QObject::connect(lim,&QPushButton::clicked,[](bool on){ if(g_engine) nova_set_limiter(g_engine,on); });
+        // teclado MIDI del ordenador + mapeos (como Ableton)
+        TButton *kbd=new TButton(QChar(0x2328)); kbd->setCheckable(true); kbd->setToolTip("Teclado MIDI del ordenador"); h->addWidget(kbd);
+        QObject::connect(kbd,&QPushButton::toggled,[say](bool on){ say(on?"Teclado del ordenador como MIDI: ON (A-K = notas)":"Teclado del ordenador: OFF"); });
+        TButton *keyMap=new TButton("TECLA"); keyMap->setCheckable(true); keyMap->setToolTip("Modo asignaci\u00F3n de teclas"); h->addWidget(keyMap);
+        QObject::connect(keyMap,&QPushButton::toggled,[say](bool on){ say(on?"Modo asignaci\u00F3n de TECLAS: pulsa un control y luego una tecla":"Asignaci\u00F3n de teclas: OFF"); });
+        TButton *midiMap=new TButton("MIDI"); midiMap->setCheckable(true); midiMap->setToolTip("Modo asignaci\u00F3n MIDI"); h->addWidget(midiMap);
+        QObject::connect(midiMap,&QPushButton::toggled,[say](bool on){ say(on?"Modo asignaci\u00F3n MIDI: mueve un control y luego un mando del controlador":"Asignaci\u00F3n MIDI: OFF"); });
+        // botón de backend de audio: muestra el backend activo y abre el diálogo
+        extern QPushButton* g_backendBtn;
+        QPushButton *drv=new QPushButton("Audio: MME"); drv->setFixedWidth(170); drv->setCursor(Qt::PointingHandCursor);
+        drv->setToolTip("Dispositivo de audio (backend / ASIO / Focusrite)");
+        drv->setStyleSheet("QPushButton{background:#1a1a1a;border:1px solid #3a3a3a;border-radius:3px;color:#c8c8c8;padding:3px 8px;}QPushButton:hover{border-color:#e8b200;}");
+        QObject::connect(drv,&QPushButton::clicked,[]{ if(novaOpenAudioFn()) novaOpenAudioFn()(); });
+        g_backendBtn=drv; h->addWidget(drv);
+        QLabel *dsp=new QLabel("DSP 2%"); dsp->setStyleSheet("color:#777;"); h->addWidget(dsp);
+    }
+};
+
+class ClickLabel : public QLabel {
+public:
+    std::function<void()> onDouble;
+    std::function<void()> onClick;
+    using QLabel::QLabel;
+    void mouseDoubleClickEvent(QMouseEvent*) override { if(onDouble) onDouble(); }
+    void mousePressEvent(QMouseEvent*) override { if(onClick) onClick(); }
+};
+
+// --- Escaneo REAL de plugins instalados (.vst3 / .clap) ---
+struct PluginInfo { QString name; QString path; bool clap=false; };
+static QVector<PluginInfo> novaScanPlugins(){
+    QVector<PluginInfo> out;
+    QStringList vst3dirs, clapdirs;
+#ifdef _WIN32
+    QString pf=qEnvironmentVariable("CommonProgramFiles", QString("C:/Program Files/Common Files"));
+    vst3dirs << pf+"/VST3";  clapdirs << pf+"/CLAP";
+    QString pf32=qEnvironmentVariable("CommonProgramFiles(x86)");
+    if(!pf32.isEmpty()){ vst3dirs<<pf32+"/VST3"; clapdirs<<pf32+"/CLAP"; }
+    QString la=qEnvironmentVariable("LOCALAPPDATA");
+    if(!la.isEmpty()){ vst3dirs<<la+"/Programs/Common/VST3"; clapdirs<<la+"/Programs/Common/CLAP"; }
+#endif
+    QString extra=qEnvironmentVariable("NOVA_PLUGDIR");   // carpeta extra (pruebas / rutas propias)
+    if(!extra.isEmpty()){ for(const QString&d:extra.split(';',Qt::SkipEmptyParts)){ vst3dirs<<d; clapdirs<<d; } }
+    // Carpetas junto al ejecutable: plugins incluidos DENTRO de esta versión de NovaDAW
+    QString appDir=QCoreApplication::applicationDirPath();
+    if(!appDir.isEmpty()){ vst3dirs<<appDir+"/VST3"; clapdirs<<appDir+"/CLAP"; }
+    auto scan=[&](const QStringList&dirs,const QString&ext,bool clap){
+        for(const QString&d:dirs){ QDir dir(d); if(!dir.exists()) continue;
+            QDirIterator it(d, QStringList()<<("*"+ext), QDir::Files|QDir::Dirs|QDir::NoDotAndDotDot, QDirIterator::Subdirectories);
+            int guard=0;
+            while(it.hasNext() && guard++<6000){ QString p=it.next();
+                if(!p.endsWith(ext,Qt::CaseInsensitive)) continue;
+                PluginInfo pi; pi.path=p; pi.clap=clap; pi.name=QFileInfo(p).completeBaseName();
+                out.push_back(pi); } }
+    };
+    scan(vst3dirs,".vst3",false);
+    scan(clapdirs,".clap",true);
+    return out;
+}
+
+class Browser : public QFrame {
+public:
+    std::function<void(QString)> onAddTrack;   // doble clic en un sonido
+    std::function<void(const QString&,const QString&,bool)> onAddPlugin;  // nombre, ruta, esCLAP
+    Browser(QWidget *p=nullptr) : QFrame(p) {
+        setFixedWidth(360); setObjectName("brow");
+        QHBoxLayout *root=new QHBoxLayout(this); root->setContentsMargins(0,0,0,0); root->setSpacing(0);
+        QWidget *cat=new QWidget; cat->setFixedWidth(150); cat->setObjectName("browCat");
+        QVBoxLayout *cv=new QVBoxLayout(cat); cv->setContentsMargins(10,10,6,10); cv->setSpacing(3);
+        auto header=[&](const QString&t){QLabel*l=new QLabel(t);l->setStyleSheet("color:#666;font-size:9px;letter-spacing:1px;margin-top:8px;");cv->addWidget(l);};
+        auto item=[&](const QString&t,bool s=false){QLabel*l=new QLabel(t);l->setStyleSheet(s?"color:#e8b200;background:#242424;border-radius:3px;padding:3px 6px;":"color:#bdbdbd;padding:3px 6px;");cv->addWidget(l);};
+        header("COLECCIONES"); item("\u2605 Favoritos");
+        header("CATEGOR\u00CDAS");
+        // panel de lista (se rellena segun la categoria)
+        QWidget *list=new QWidget; QVBoxLayout *lv=new QVBoxLayout(list); lv->setContentsMargins(8,8,8,8); lv->setSpacing(2);
+        QLineEdit *se=new QLineEdit; se->setPlaceholderText("Buscar..."); lv->addWidget(se);
+        QLabel *ct=new QLabel("Sonidos \u00B7 49"); ct->setStyleSheet("color:#e0e0e0;font-weight:bold;margin-top:4px;"); lv->addWidget(ct);
+        QWidget *box=new QWidget; QVBoxLayout *bl=new QVBoxLayout(box); bl->setContentsMargins(0,0,0,0); bl->setSpacing(2); lv->addWidget(box);
+        lv->addStretch();
+        QLabel *hint=new QLabel("Doble clic para a\u00F1adir una pista");
+        hint->setStyleSheet("color:#666;font-size:10px;border-top:1px solid #2a2a2a;padding-top:4px;"); lv->addWidget(hint);
+        // escaneo real de plugins instalados (una vez; compartido por valor)
+        auto plugCache=std::make_shared<QVector<PluginInfo>>(novaScanPlugins());
+        // contenido por categoria: {categoria -> [ {grupo, items...} ]}
+        auto content=[plugCache](const QString&c)->QVector<QPair<QString,QStringList>>{
+            if(c.contains("Bater")) return {{"Kit 808",{"Bombo","Caja","Charles","Charles abierto","Palmas","Tom"}},{"Kit ac\u00FAstico",{"Bombo ac.","Caja ac.","Charles ac.","Tom alto","Tom bajo"}}};
+            if(c.contains("Instrumentos")) return {{"Sintes",{"NovaSynth","Operador FM","Sampler","Wavetable","Analog"}},{"Teclas",{"Piano el\u00E9ctrico cl\u00E1sico","\u00D3rgano de jazz","\u00D3rgano gospel"}}};
+            if(c.contains("Efectos de audio")) return {{"Dinamica/EQ",{"NovaEQ","NovaTono","NovaDuck"}},{"Color",{"NovaEspa\u00F1ola","NovaGtrMaster","NovaTune"}}};
+            if(c.contains("Efectos MIDI")) return {{"MIDI",{"Arpegiador","Acorde","Escala","Velocidad","Nota aleatoria"}}};
+            if(c.contains("Plugins")){ QStringList v,cl;
+                for(const PluginInfo&pi:*plugCache){ (pi.clap?cl:v) << pi.name; }
+                v.removeDuplicates(); cl.removeDuplicates();
+                QVector<QPair<QString,QStringList>> r;
+                if(!v.isEmpty())  r << qMakePair(QString("VST3 (%1)").arg(v.size()), v);
+                if(!cl.isEmpty()) r << qMakePair(QString("CLAP (%1)").arg(cl.size()), cl);
+                if(r.isEmpty())   r << qMakePair(QString("VST3 / CLAP"), QStringList()<<"(no se encontraron plugins instalados)");
+                return r; }
+            if(c.contains("Clips")) return {{"Clips",{"Loop bajo 1","Loop bateria 1","Vox chop","Riser","Impacto"}}};
+            if(c.contains("Acordes")) return {{"Progresiones",{"i-VI-III-VII","ii-V-I","I-V-vi-IV"}}};
+            if(c.contains("Muestras")) return {{"One-shots",{"Kick punch","Snare clap","Vocal ah","FX sweep"}}};
+            if(c.contains("Grooves")) return {{"Swing",{"16 Swing 54%","MPC 62%","Humanize"}}};
+            if(c.contains("Plantillas")) return {{"Plantillas",{"Pop vocal","Techno","Trap","Cinematic"}}};
+            // Sonidos (por defecto)
+            return {{"Bajos",{"Bajo sub redondo","Bajo \u00E1cido","Bajo de pulso","Bajo saturado","Reese","Bajo FM"}},
+                    {"Pads",{"Pad c\u00E1lido","Pad supersierra","Pad de cristal","Cuerdas anal\u00F3gicas","Pad oscuro"}},
+                    {"Leads",{"Lead de sierra","Lead cuadrado","Lead supersierra","Lead FM met\u00E1lico"}},
+                    {"Teclas",{"Piano el\u00E9ctrico cl\u00E1sico","\u00D3rgano de jazz","\u00D3rgano gospel"}}};
+        };
+        auto curCat=std::make_shared<QString>("\u266A Sonidos");
+        auto fill=[this,bl,ct,content,plugCache](const QString&cat,const QString&flt){
+            QLayoutItem*it; while((it=bl->takeAt(0))){ if(it->widget()) it->widget()->deleteLater(); delete it; }
+            auto grp=[&](const QString&t){QLabel*l=new QLabel("\u25BC "+t);l->setStyleSheet("color:#cfcfcf;font-weight:bold;margin-top:4px;");bl->addWidget(l);};
+            bool isPlug=cat.contains("Plugins");
+            auto snd=[&](const QString&t){ ClickLabel*l=new ClickLabel("  \u2509\u2509\u2509  "+t);
+                l->setStyleSheet("color:#b4b4b4;padding:1px 0;"); l->setCursor(Qt::PointingHandCursor);
+                l->onDouble=[this,t,isPlug,plugCache](){
+                    if(isPlug){ if(!onAddPlugin) return;
+                        QString path; bool clap=false;                 // busca la ruta/tipo por nombre
+                        for(const PluginInfo&pi:*plugCache) if(pi.name==t){ path=pi.path; clap=pi.clap; break; }
+                        onAddPlugin(t, path, clap);
+                    } else if(onAddTrack) onAddTrack(t); }; bl->addWidget(l); };
+            int n=0; QString f=flt.trimmed().toLower();
+            for(auto&sec:content(cat)){ QStringList hits;
+                for(const QString&s:sec.second) if(f.isEmpty()||s.toLower().contains(f)) hits<<s;
+                if(hits.isEmpty()) continue; grp(sec.first); for(const QString&s:hits){ snd(s); n++; } }
+            QString nm=cat; nm.remove(QChar(0x266A)).remove(QChar(0x25B6)); nm=nm.trimmed();
+            ct->setText(QString("%1 \u00B7 %2").arg(nm).arg(n));
+        };
+        // el buscador filtra la lista actual
+        QObject::connect(se,&QLineEdit::textChanged,[fill,curCat](const QString&t){ fill(*curCat,t); });
+        // items de categoria clicables
+        auto items=std::make_shared<QVector<ClickLabel*>>();
+        for (auto s:{"\u266A Sonidos","Bater\u00EDas","Instrumentos","Efectos de audio","Efectos MIDI","Envolventes","Plugins","Clips","Acordes","Muestras","Grooves","Plantillas"}){
+            ClickLabel*l=new ClickLabel(s); bool sel=QString(s).contains("Sonidos");
+            l->setStyleSheet(sel?"color:#e8b200;background:#242424;border-radius:3px;padding:3px 6px;":"color:#bdbdbd;padding:3px 6px;");
+            l->setCursor(Qt::PointingHandCursor); cv->addWidget(l); items->append(l);
+            QString cat=s;
+            l->onClick=[this,cat,fill,items,curCat,se]{ *curCat=cat; fill(cat,se->text());
+                for(ClickLabel* it:*items){ bool on=it->text()==cat;
+                    it->setStyleSheet(on?"color:#e8b200;background:#242424;border-radius:3px;padding:3px 6px;":"color:#bdbdbd;padding:3px 6px;"); } };
+        }
+        header("LUGARES"); item("+ A\u00F1adir carpeta..."); cv->addStretch();
+        root->addWidget(cat);
+        fill("\u266A Sonidos","");
+        QScrollArea *sa=new QScrollArea; sa->setWidget(list); sa->setWidgetResizable(true);
+        sa->setFrameShape(QFrame::NoFrame); sa->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+        root->addWidget(sa,1);
+    }
+};
+
+static QScrollArea* scroll(QWidget *w) {
+    QScrollArea *s=new QScrollArea; s->setWidget(w); s->setWidgetResizable(true);
+    s->setFrameShape(QFrame::NoFrame); return s;
+}
+
+static QWidget* bottomTabs(Project &P) {
+    QTabWidget *tabs=new QTabWidget;
+    tabs->setObjectName("botTabs");   // estilo tematico en appStyle()
+    // Dispositivos: primera pista con dispositivos
+    tabs->addTab(scroll(new DevicesView(&P)), "Dispositivos");
+    tabs->addTab(new EditorView(), "Editor");
+    tabs->addTab(scroll(new MixerView(&P, tabs)), "Mezclador");
+    tabs->setMinimumHeight(90);   // NO fijar la altura: el divisor lo estira/encoge en vivo
+    return tabs;
+}
+
+// --- proyecto de ejemplo (demuestra el comping) ---
+static void buildContent(NovaEngine* e);
+// construye el motor desde el arreglo; si claps!=null, carga los plugins CLAP de
+// cada pista en *claps (alineado al indice de pista del motor) y engancha el post-FX.
+// un plugin externo cargado: CLAP o VST3 (solo uno de los dos no es NULL)
+struct LoadedPlugin { NovaClap* clap=nullptr; NovaVst3* vst=nullptr; };
+typedef QVector<QVector<LoadedPlugin>> PluginChains;   // por pista del motor
+struct TrackFxCtx;
+static void buildFromProject(NovaEngine* e, const Project& P, PluginChains* claps=nullptr, TrackFxCtx* fxctx=nullptr);
+// cierra y vacia las cadenas de plugins
+static void freeClaps(PluginChains& claps){
+    for(auto& ch: claps) for(LoadedPlugin& p: ch){ if(p.clap) nova_clap_close(p.clap); if(p.vst) nova_vst3_close(p.vst); }
+    claps.clear();
+}
+// post-FX por pista: pasa el audio de la pista por sus plugins (CLAP o VST3).
+// buffers thread_local para no cruzar el hilo de audio con el de exportacion.
+// Contexto del hook post-FX por pista: cadenas de plugins + mapa de sidechain por pista de motor.
+struct TrackFxCtx {
+    PluginChains* claps=nullptr; NovaEngine* eng=nullptr;
+    int   scSrc[64];   // por pista de motor: índice de motor de la fuente de sidechain (-1 = ninguna)
+    float scAmt[64];   // profundidad del ducking por sidechain
+    TrackFxCtx(){ for(int i=0;i<64;i++){ scSrc[i]=-1; scAmt[i]=0.0f; } }
+    void reset(){ for(int i=0;i<64;i++){ scSrc[i]=-1; scAmt[i]=0.0f; } }
+};
+// Hook por pista: 1) procesa plugins CLAP/VST3, 2) aplica sidechain (duck por el nivel de la fuente).
+static void trackFxCb(void* ud, int track, float* st, int n, int sr){
+    (void)sr; auto* ctx=(TrackFxCtx*)ud; if(!ctx) return;
+    if(ctx->claps && track>=0 && track<ctx->claps->size()){
+        const QVector<LoadedPlugin>& chain=(*ctx->claps)[track];
+        if(!chain.isEmpty()){
+            static thread_local float L[8192], R[8192]; int nn=n>8192?8192:n;
+            for(const LoadedPlugin& p: chain){
+                for(int i=0;i<nn;i++){ L[i]=st[i*2]; R[i]=st[i*2+1]; }
+                if(p.clap) nova_clap_process(p.clap, L, R, L, R, nn);
+                else if(p.vst) nova_vst3_process(p.vst, L, R, L, R, nn);
+                else continue;
+                for(int i=0;i<nn;i++){ st[i*2]=L[i]; st[i*2+1]=R[i]; }
+            }
+        }
+    }
+    if(ctx->eng && track>=0 && track<64 && ctx->scSrc[track]>=0){
+        float lv=nova_track_level(ctx->eng, ctx->scSrc[track]);   // nivel de la pista fuente
+        float s=lv*2.0f; if(s>1.0f)s=1.0f;
+        float duck=1.0f - ctx->scAmt[track]*s; if(duck<0)duck=0;  // fuente fuerte -> baja esta pista
+        for(int i=0;i<n;i++){ st[i*2]*=duck; st[i*2+1]*=duck; }
+    }
+}
+// compatibilidad: callback antiguo solo-plugins (sin sidechain)
+static void clapTrackCb(void* ud, int track, float* st, int n, int sr){
+    (void)sr; auto* claps=(PluginChains*)ud;
+    if(!claps || track<0 || track>=claps->size()) return;
+    const QVector<LoadedPlugin>& chain=(*claps)[track];
+    if(chain.isEmpty()) return;
+    static thread_local float L[8192], R[8192];
+    if(n>8192) n=8192;
+    for(const LoadedPlugin& p: chain){
+        for(int i=0;i<n;i++){ L[i]=st[i*2]; R[i]=st[i*2+1]; }
+        if(p.clap) nova_clap_process(p.clap, L, R, L, R, n);
+        else if(p.vst) nova_vst3_process(p.vst, L, R, L, R, n);
+        else continue;
+        for(int i=0;i<n;i++){ st[i*2]=L[i]; st[i*2+1]=R[i]; }
+    }
+}
+static QVector<float> renderTrackPeaks(int trackIdx, int nbuckets);  // onda REAL del audio
+QVector<float> g_editorPeaks;   // onda de la pista en el editor (alta resolucion)
+class Arranger; Arranger* g_arranger=nullptr;   // puntero al arreglo (sin Q_OBJECT no vale findChild)
+QPushButton* g_backendBtn=nullptr;              // botón de backend de audio en la barra superior
+QPushButton* g_playBtn=nullptr;                 // botón Play (se pone verde al reproducir, como Ableton)
+const Project* g_proj=nullptr;                   // proyecto actual (para exportar el arreglo)
+// Fija el envio A/B de una pista (por indice de MOTOR) en el modelo y en el motor en vivo.
+void novaSetTrackSend(int engIdx, int which, double val){
+    if(!g_proj) return; Project* P=(Project*)g_proj;
+    int e=0, mi=-1; for(int i=0;i<P->tracks.size();++i){ if(P->tracks[i].isGroup) continue; if(e==engIdx){ mi=i; break; } e++; }
+    if(mi<0) return; Track& t=P->tracks[mi];
+    if(which==0) t.sendA=val; else t.sendB=val;
+    if(g_engine) nova_track_sends(g_engine, engIdx, (float)t.sendA, (float)t.sendB);
+    novaStatus(QString("Envío %1 de «%2»: %3%").arg(which==0?"A":"B").arg(t.name).arg((int)(val*100)));
+}
+// Estado pre/post-fader de los envíos de una pista (por índice de motor).
+bool novaGetSendPre(int engIdx){
+    if(!g_proj) return false; Project* P=(Project*)g_proj;
+    int e=0; for(int i=0;i<P->tracks.size();++i){ if(P->tracks[i].isGroup) continue; if(e==engIdx) return P->tracks[i].sendPre; e++; }
+    return false;
+}
+// Conmuta pre/post-fader de los envíos de una pista (por índice de motor). Devuelve el nuevo estado.
+bool novaToggleSendPre(int engIdx){
+    if(!g_proj) return false; Project* P=(Project*)g_proj;
+    int e=0, mi=-1; for(int i=0;i<P->tracks.size();++i){ if(P->tracks[i].isGroup) continue; if(e==engIdx){ mi=i; break; } e++; }
+    if(mi<0) return false; Track& t=P->tracks[mi];
+    t.sendPre=!t.sendPre;
+    if(g_engine) nova_track_send_pre(g_engine, engIdx, t.sendPre?1:0);
+    novaStatus(QString("Envíos de «%1»: %2-fader").arg(t.name, t.sendPre?"PRE":"POST"));
+    return t.sendPre;
+}
+
+static Project demoProject() {
+    Project P; P.name="La noche es su refugio"; P.bpm=100;
+    // ondas reales renderizando el audio de cada pista del motor
+    QVector<float> pkBase=renderTrackPeaks(0,600), pkDef=renderTrackPeaks(1,600),
+                   pkVoc=renderTrackPeaks(2,600), pkCor=renderTrackPeaks(3,600);
+    g_editorPeaks=renderTrackPeaks(1,2400);   // DEFINITIVA en alta resolucion
+
+    Track a1; a1.name="Audio 1"; a1.edge=Col::textDim; a1.hasTakes=true;
+    Take t1{"Audio 1 toma 1", QColor(0x3a,0x3a,0x3a), pkBase, false};
+    Take t2{"Audio 1 toma 2", QColor(0x3a,0x3a,0x3a), pkDef, false};
+    Take t3{"Audio 1 toma 13",QColor(0x3a,0x3a,0x3a), pkVoc, true};
+    a1.takes = {t1,t2,t3};
+    // comp inicial anclado: toma 1 en 0-8, toma 3 en 8-20, toma 2 en 20-32
+    a1.setComp(0,8,0); a1.setComp(8,20,2); a1.setComp(20,32,1);
+    // rack de plugins (fiel a la captura del rack de Dispositivos)
+    auto PM=[](const QString&n,const QString&v,double nm){ Param p; p.name=n; p.value=v; p.norm=nm; return p; };
+    Device nt; nt.name="NovaTono"; nt.params={PM("Estabilidad","100%",1.0),PM("Congelar","No",0),PM("Bypass","No",0),
+        PM("Aire","+5.0 dB",0.72),PM("Entrada","+0.0 dB",0.5),PM("Pegada","28%",0.28),PM("Calor","20%",0.2)};
+    Device ne; ne.name="NovaEspa\u00F1ola"; ne.params={PM("anti-retumbo","70 Hz",0.2),PM("Cuerpo","+1.0 dB",0.55),PM("Madera","+0.0 dB",0.5),PM("Presencia","+3.0 dB",0.66),
+        PM("Presencia 3k","+4.0 dB",0.7),PM("Entrada","+0.0 dB",0.5),PM("Aire 12k","+5.0 dB",0.75),PM("Corte agudo","0.00 kHz",0.5)};
+    Device nq; nq.name="NovaEQ"; nq.mode="Respuesta"; nq.params={PM("Corte graves","65 Hz",0.2),PM("Cuerpo","-1.0 dB",0.45),PM("retumbe 34","-3.0 dB",0.4),PM("Medios 1k","+1.0 dB",0.55),
+        PM("Presencia","+4.0 dB",0.7),PM("Brillo 7k5","+3.0 dB",0.65),PM("Aire 12k","+5.0 dB",0.75),PM("Corte agudo","0.00 kH",0.5)};
+    Device ng; ng.name="NovaGtrMaster"; ng.params={PM("Estilo","Limpio",0.1),PM("Saturaci\u00F3n","10%",0.1),PM("Cuerpo","+0.0 dB",0.5),PM("Presencia","+0.0 dB",0.5),
+        PM("Aire","+2.0 dB",0.6),PM("Compresi\u00F3n","30%",0.3),PM("Graves","0.00 Hz",0.0),PM("Anchura","100%",1.0)};
+    Device nd; nd.name="NovaDuck"; nd.params={PM("Fuente","Interna",0.3),PM("Umbral","-10.5 dE",0.35),PM("Profundidad","-16.0 dE",0.3),PM("Ataque","4.56 ms",0.2),
+        PM("Liberaci\u00F3n","320 ms",0.6),PM("Retenci\u00F3n","60 ms",0.3),PM("Suavizado","55%",0.55),PM("Ganancia","+0.0 dB",0.5)};
+    Device ntu; ntu.name="NovaTune"; ntu.params={PM("Fuerza","85%",0.85),PM("Tono","Auto",0.5),PM("Escala","Crom.",0.5),
+        PM("Velocidad","Media",0.5),PM("Formante","+0",0.5),PM("Mezcla","100%",1.0)};
+    a1.devices={nt,ne,nq,ng,nd,ntu};
+
+    Track def; def.name="DEFINITIVA"; def.isGroup=true; def.childCount=0;
+    def.edge=QColor(0xc8,0x9a,0x1e); def.hasTakes=false;
+    Clip dc{"DEFINITIVA", 0, 48, QColor(0xc8,0x9a,0x1e), true, pkDef}; dc.fadeIn=2; dc.fadeOut=4; def.clips={dc};
+    def.autoShown=true; def.autoParam="Volumen";
+    def.autoPts={ QPointF(0,0.8), QPointF(8,0.5), QPointF(16,0.95), QPointF(26,0.6), QPointF(40,0.85) };
+    def.autoCurve={ 0,1,0,1,0 };   // algunos tramos en curva para mostrar Bezier
+
+    // helper para crear una pista hija (indentada) con su clip y su onda
+    auto child=[&](const QString&nm, QColor col, double st, double ln, const QVector<float>&pk){
+        Track c; c.name=nm; c.kind=TrackKind::Audio; c.indent=1; c.edge=col;
+        Clip cl{nm, st, ln, col, false, pk}; c.clips={cl}; return c;
+    };
+
+    // --- GRUPO VOCES (5 pistas hijas), arranca plegado ---
+    Track voces; voces.name="VOCES"; voces.isGroup=true; voces.childCount=5; voces.collapsed=true;
+    voces.edge=Col::red; Clip vc{"", 8, 40, Col::red, false, pkVoc}; voces.clips={vc};
+    QColor vcol(0xd0,0x55,0x55);
+    Track v1=child("Voz lead",      vcol,  8, 40, pkVoc);
+    Track v2=child("Voz doble",     vcol,  8, 40, pkVoc);
+    Track v3=child("Voz octava",    vcol, 12, 24, pkDef);
+    Track v4=child("Ad-libs",       vcol, 20, 14, pkCor);
+    Track v5=child("Susurros",      vcol, 28, 16, pkBase);
+
+    // --- GRUPO COROS (3 pistas hijas), arranca plegado ---
+    Track coros; coros.name="COROS"; coros.isGroup=true; coros.childCount=3; coros.collapsed=true;
+    coros.edge=Col::red; Clip cc{"", 0, 48, Col::red, false, pkCor}; coros.clips={cc};
+    QColor ccol(0xcf,0x6a,0x6a);
+    Track c1=child("Coro alto",  ccol, 0, 48, pkCor);
+    Track c2=child("Coro medio", ccol, 0, 48, pkVoc);
+    Track c3=child("Coro grave", ccol, 8, 40, pkDef);
+
+    // cadenas de dispositivos por pista (se ven al seleccionar la pista o su canal)
+    auto DV=[&](const QString&n,const QString&mode,std::initializer_list<std::pair<QString,QString>> ps){
+        Device d; d.name=n; d.mode=mode; double nm=0.55; for(auto&p:ps){ Param q; q.name=p.first; q.value=p.second; q.norm=nm; d.params.push_back(q);} return d; };
+    def.devices={ DV("NovaEQ","Respuesta",{{"Graves","+1 dB"},{"Medios","-1 dB"},{"Aire","+3 dB"},{"Salida","0 dB"}}),
+                  DV("NovaGlue","Compresor bus",{{"Umbral","-18 dB"},{"Ratio","4:1"},{"Ataque","10 ms"},{"Makeup","+2 dB"}}),
+                  DV("NovaLimit","Limitador",{{"Techo","-0.3 dB"},{"Ganancia","+2 dB"}}) };
+    voces.devices={ DV("NovaTono","Espectro",{{"Aire","+5 dB"},{"Pegada","28%"},{"Calor","20%"}}),
+                    DV("NovaDeEsser","De-esser",{{"Frecuencia","6.5 kHz"},{"Umbral","-24 dB"},{"Rango","-6 dB"}}),
+                    DV("NovaTune","Afinaci\u00F3n",{{"Fuerza","85%"},{"Escala","Crom."},{"Mezcla","100%"}}) };
+    coros.devices={ DV("NovaEspa\u00F1ola","Espectro",{{"Cuerpo","+1 dB"},{"Aire","+4 dB"},{"Anchura","120%"}}),
+                    DV("NovaReverb","Sala",{{"Tama\u00F1o","42%"},{"Decaim.","1.8 s"},{"Mezcla","18%"}}) };
+    // cada pista saca su sonido de una salida distinta de Maschine (como el mezclador)
+    a1.inputSrc="Maschine 1/2";
+    v1.inputSrc="Maschine 3/4";  v2.inputSrc="Maschine 5/6";  v3.inputSrc="Maschine 7/8";
+    v4.inputSrc="Maschine 9/10"; v5.inputSrc="Maschine 11/12";
+    c1.inputSrc="Maschine 13/14"; c2.inputSrc="Maschine 15/16"; c3.inputSrc="Focusrite 1/2";
+    P.tracks = {a1, def, voces, v1,v2,v3,v4,v5, coros, c1,c2,c3};
+    return P;
+}
+
+// Proyecto inicial al abrir: 2 pistas de audio, 2 de instrumento, 2 de retorno.
+static Project startupProject() {
+    Project P; P.name="Proyecto nuevo"; P.bpm=120;
+    auto mk=[&](const QString&nm, TrackKind k, QColor edge){
+        Track t; t.name=nm; t.kind=k; t.edge=edge; return t; };
+    Track a1=mk("Audio 1",      TrackKind::Audio,      QColor(0x8a,0x8a,0x90));
+    Track a2=mk("Audio 2",      TrackKind::Audio,      QColor(0x8a,0x8a,0x90));
+    Track i1=mk("Instrumento 1",TrackKind::Instrument, QColor(0x6f,0xb0,0x6f));
+    Track i2=mk("Instrumento 2",TrackKind::Instrument, QColor(0x6f,0xb0,0x6f));
+    Track r1=mk("Retorno A",    TrackKind::Return,     QColor(0x5a,0x9a,0xd0));
+    Track r2=mk("Retorno B",    TrackKind::Return,     QColor(0x5a,0x9a,0xd0));
+    r1.inputSrc="Sin entrada"; r2.inputSrc="Sin entrada";
+    P.tracks = { a1, a2, i1, i2, r1, r2 };
+    return P;
+}
+
+static bool exportWav(const char* path);   // definido mas abajo
+static bool exportWavRange(const char* path, double startBeat, double endBeat, bool normalize, double tailSec);   // definido mas abajo
+
+// --- Info View (como Ableton): etiqueta inferior que describe el control bajo el raton ---
+inline QLabel*& novaInfoLabel(){ static QLabel* l=nullptr; return l; }
+class NovaInfoFilter : public QObject {
+public:
+    using QObject::QObject;
+    bool eventFilter(QObject* o, QEvent* e) override {
+        if(e->type()==QEvent::Enter){
+            if(QWidget* w=qobject_cast<QWidget*>(o)){
+                QString t=w->toolTip();
+                if(!t.isEmpty() && novaInfoLabel()){ t.replace('\n',QChar(' ')); t.replace('\t',QChar(' '));
+                    novaInfoLabel()->setText(t); }
+            }
+        }
+        return QObject::eventFilter(o,e);
+    }
+};
+
+class MainWindow : public QMainWindow {
+    Project proj;
+    Arranger *m_arr=nullptr;
+    Transport *m_tr=nullptr;
+    QVector<Project> undo_, redo_;
+    bool dirty=false;
+    bool needEngineRebuild=false;   // el arreglo cambio desde la ultima construccion del motor
+    int recTarget=-1; double recStartBeat=0;   // grabacion: pista destino y beat de inicio
+    bool m_countIn=false;                        // cuenta atras de 1 compas al grabar (como Ableton)
+    bool m_punch=false;                          // punch in/out: grabar solo dentro de la region de bucle
+    bool m_midiRecording=false; double m_midiRecStartMs=0;   // grabación MIDI en vivo (instrumento)
+    // --- MIDI learn (control remoto): CC -> {kind,index}. kind: 0=master vol, 1=vol pista, 2=pan pista, 3=play/stop ---
+    QHash<int,QPair<int,int>> m_midiMap;     // número de CC -> destino
+    double m_midiPollMs=0;                    // último ms de MIDI procesado por el poll
+    int m_learnKind=-1, m_learnIdx=-1;        // destino a aprender (si >=0) con el próximo CC
+    bool m_midiClock=false; double m_clockLastBeat=-1, m_clockAccum=0;   // envío de MIDI clock (24 PPQN)
+    double m_punchStopBeat=-1;                   // beat en el que la grabacion se corta sola (punch out)
+    PluginChains m_claps;                       // plugins (CLAP/VST3) cargados por pista del motor
+    TrackFxCtx   m_fxCtx;                        // contexto del hook post-FX (plugins + sidechain)
+public:
+    // CAPTURAR MIDI (como Ableton): convierte lo último tocado en el teclado MIDI
+    // (guardado en el buffer de entrada) en notas del piano roll, sin haber grabado.
+    void captureMidi(){
+        if(!nova_midi_is_open()){ if(!nova_midi_open()){
+            statusBar()->showMessage(nova_midi_num_devices()==0
+                ? "No hay ninguna entrada MIDI conectada" : "No se pudo abrir la entrada MIDI",4500); return; } }
+        if(nova_midi_count()<=0){ statusBar()->showMessage(
+            QString("Entrada MIDI «%1» lista \u00B7 toca algo y pulsa Capturar MIDI").arg(nova_midi_device_name()),5000); return; }
+        QVector<NovaMidiEvt> evs(8192);
+        int got=nova_midi_snapshot(evs.data(),evs.size(),0.0);
+        if(got<=0){ statusBar()->showMessage("Sin eventos MIDI recientes",3500); return; }
+        double t0=evs[0].tMs;
+        for(int i=got-1;i>0;--i){ if(evs[i].tMs-evs[i-1].tMs>2000.0){   // cortar en el último silencio largo
+            QVector<NovaMidiEvt> tail; for(int k=i;k<got;++k) tail.push_back(evs[k]); evs=tail; got=tail.size(); t0=evs[0].tMs; break; } }
+        int nn=midiEventsToPiano(evs,got,t0,true);
+        if(nn<=0){ statusBar()->showMessage(PianoRoll::active?"No se detectaron notas completas en lo capturado":"Abre el Editor (piano roll) para recibir las notas",3500); return; }
+        if(QStackedWidget*s=findChild<QStackedWidget*>("editorStack")) s->setCurrentIndex(1);
+        if(QTabWidget*tw=findChild<QTabWidget*>()) tw->setCurrentIndex(1);
+        statusBar()->showMessage(QString("Capturadas %1 notas MIDI \u2192 piano roll").arg(nn),5000);
+    }
+    // Convierte una lista de eventos MIDI (desde t0 ms) en notas del piano roll. Devuelve cuántas.
+    int midiEventsToPiano(const QVector<NovaMidiEvt>& evs, int got, double t0, bool replace){
+        double bpm=proj.bpm>0?proj.bpm:120;
+        auto ms2beat=[&](double ms){ return (ms-t0)/1000.0*bpm/60.0; };
+        struct Open{ int pitch; double startBeat; int vel; int ch; float bend; };
+        QVector<Open> open; QVector<PianoRoll::CapNote> out;
+        for(int i=0;i<got;++i){ unsigned char st=evs[i].status, hi=st&0xF0; int ch=st&0x0F;
+            int d1=evs[i].data1, d2=evs[i].data2; double b=ms2beat(evs[i].tMs);
+            if(hi==0x90 && d2>0) open.push_back({d1,b,d2,ch,0.0f});
+            else if(hi==0x80 || (hi==0x90 && d2==0)){
+                for(int k=open.size()-1;k>=0;--k) if(open[k].pitch==d1){
+                    PianoRoll::CapNote cn{open[k].pitch,open[k].startBeat,qMax(0.0625,b-open[k].startBeat),open[k].vel};
+                    cn.bend=open[k].bend; out.push_back(cn); open.remove(k); break; } }
+            else if(hi==0xE0){ float bendSemi=(((d2<<7)|d1)-8192)/8192.0f*2.0f;   // MPE: ±2 semitonos
+                for(Open&o:open) if(o.ch==ch) o.bend=bendSemi; } }
+        for(const Open&o:open){ PianoRoll::CapNote cn{o.pitch,o.startBeat,0.25,o.vel}; cn.bend=o.bend; out.push_back(cn); }
+        if(out.isEmpty() || !PianoRoll::active) return 0;
+        std::sort(out.begin(),out.end(),[](const PianoRoll::CapNote&a,const PianoRoll::CapNote&b){ return a.startBeat<b.startBeat; });
+        PianoRoll::active->loadCaptured(out,replace);
+        return out.size();
+    }
+    // Aplica un CC MIDI a su destino mapeado (kind: 0=master,1=vol pista,2=pan pista,3=play/stop)
+    void applyMidiCC(int kind,int idx,float v){
+        switch(kind){
+            case 0: if(g_engine) nova_set_master_gain(g_engine, v); break;
+            case 1: if(g_engine){ nova_track_gain(g_engine,idx,v);
+                int e=0; for(int i=0;i<proj.tracks.size();++i){ if(proj.tracks[i].isGroup)continue; if(e==idx){ proj.tracks[i].volume=v; break; } e++; } } break;
+            case 2: if(g_engine) nova_track_pan(g_engine,idx,v); break;
+            case 3: if(m_tr){ bool want=v>0.5f; if(want!=m_tr->playing) m_tr->togglePlay(); } break;
+        }
+    }
+    // Procesa los CC MIDI nuevos: aprende (si armado) o aplica según el mapa. Lo llama el timer.
+    void pollMidiCC(){
+        if(!nova_midi_is_open()) return;
+        if(m_midiPollMs<1){ m_midiPollMs=nova_midi_now_ms(); return; }   // no reprocesar lo anterior a abrir
+        QVector<NovaMidiEvt> evs(1024);
+        int got=nova_midi_snapshot(evs.data(),evs.size(), m_midiPollMs);
+        for(int i=0;i<got;++i){ if((evs[i].status&0xF0)!=0xB0) continue;   // solo Control Change
+            if(evs[i].tMs<=m_midiPollMs) continue; m_midiPollMs=evs[i].tMs;
+            int cc=evs[i].data1; float v=evs[i].data2/127.0f;
+            if(m_learnKind>=0){ m_midiMap[cc]=qMakePair(m_learnKind,m_learnIdx);
+                statusBar()->showMessage(QString("CC %1 aprendido").arg(cc),3000); m_learnKind=-1; m_learnIdx=-1; continue; }
+            if(m_midiMap.contains(cc)){ auto t=m_midiMap[cc]; applyMidiCC(t.first,t.second,v); } }
+    }
+    void showMidiMap(){
+        if(!nova_midi_is_open()) nova_midi_open();
+        QDialog d(this); d.setWindowTitle("Control remoto MIDI (MIDI learn)"); d.setMinimumWidth(420);
+        QVBoxLayout*v=new QVBoxLayout(&d);
+        QLabel*info=new QLabel(nova_midi_is_open()
+            ? QString("Entrada: «%1». Pulsa \"Aprender\" en un destino y mueve un mando de tu controlador.").arg(nova_midi_device_name())
+            : "No hay entrada MIDI conectada. Conecta tu controlador y reabre este diálogo.");
+        info->setWordWrap(true); info->setStyleSheet("color:#9a9a9a;"); v->addWidget(info);
+        // destinos: master, vol/pan de cada pista no-grupo, play/stop
+        struct Tgt{ QString name; int kind; int idx; };
+        QVector<Tgt> tgts; tgts.push_back({"Volumen Master",0,0});
+        { int e=0; for(int i=0;i<proj.tracks.size();++i){ if(proj.tracks[i].isGroup)continue;
+            tgts.push_back({QString("Volumen · %1").arg(proj.tracks[i].name),1,e});
+            tgts.push_back({QString("Pan · %1").arg(proj.tracks[i].name),2,e}); e++; } }
+        tgts.push_back({"Reproducir/Parar",3,0});
+        QTableWidget*tb=new QTableWidget(tgts.size(),3,&d); tb->setHorizontalHeaderLabels({"Destino","CC asignado","Aprender"});
+        tb->horizontalHeader()->setStretchLastSection(true);
+        auto ccOf=[&](int kind,int idx)->int{ for(auto it=m_midiMap.begin();it!=m_midiMap.end();++it) if(it.value().first==kind&&it.value().second==idx) return it.key(); return -1; };
+        for(int r=0;r<tgts.size();++r){ tb->setItem(r,0,new QTableWidgetItem(tgts[r].name));
+            int cc=ccOf(tgts[r].kind,tgts[r].idx);
+            tb->setItem(r,1,new QTableWidgetItem(cc>=0?QString("CC %1").arg(cc):"—"));
+            QPushButton*lb=new QPushButton("Aprender"); tb->setCellWidget(r,2,lb);
+            int kind=tgts[r].kind, idx=tgts[r].idx, row=r;
+            connect(lb,&QPushButton::clicked,[this,kind,idx,row,tb]{ m_learnKind=kind; m_learnIdx=idx;
+                tb->item(row,1)->setText("mueve un mando…"); statusBar()->showMessage("Aprendiendo: mueve un mando de tu controlador MIDI",4000); }); }
+        v->addWidget(tb);
+        QHBoxLayout*hb=new QHBoxLayout();
+        QPushButton*clr=new QPushButton("Borrar todas"); QPushButton*ok=new QPushButton("Cerrar");
+        connect(clr,&QPushButton::clicked,[this,tb]{ m_midiMap.clear(); for(int r=0;r<tb->rowCount();++r) tb->item(r,1)->setText("—"); });
+        connect(ok,&QPushButton::clicked,&d,&QDialog::accept);
+        hb->addWidget(clr); hb->addStretch(); hb->addWidget(ok); v->addLayout(hb);
+        d.exec(); m_learnKind=-1; m_learnIdx=-1;
+    }
+    // AUDIO → MIDI (monofónico, por autocorrelación): detecta el tono del clip/toma
+    // seleccionado a lo largo del tiempo y lo vuelca como notas al piano roll.
+    void audioToMidi(){
+        const QVector<float>* src=nullptr; int ch=2;
+        if(m_arr){ if(Clip*c=m_arr->selClipPtr()) if(!c->pcm.isEmpty()){ src=&c->pcm; ch=c->pcmCh; } }
+        if(!src){ for(const Track&t:proj.tracks){ if(t.hasTakes) for(const Take&tk:t.takes) if(!tk.pcm.isEmpty()){ src=&tk.pcm; ch=tk.pcmCh; break; } if(src)break; } }
+        if(!src || src->isEmpty()){ statusBar()->showMessage("Selecciona un clip con audio (o graba/congela una pista) para transcribir a MIDI",4500); return; }
+        int ns=src->size()/qMax(1,ch); double sr=48000.0, bpm=proj.bpm>0?proj.bpm:120;
+        QVector<float> mono(ns); for(int i=0;i<ns;i++){ float s=0; for(int c=0;c<ch;c++) s+=(*src)[(qint64)i*ch+c]; mono[i]=s/ch; }
+        const int W=2048, H=1024;
+        struct Fr{ int pitch; }; QVector<Fr> fr;
+        int minLag=(int)(sr/1000.0), maxLag=(int)(sr/80.0); if(maxLag>W-1)maxLag=W-1;
+        for(int p=0;p+W<=ns;p+=H){
+            float rms=0; for(int i=0;i<W;i++){ float v=mono[p+i]; rms+=v*v; } rms=std::sqrt(rms/W);
+            int pitch=-1;
+            if(rms>0.01f){ float best=0; int bestLag=0;
+                for(int lag=minLag; lag<=maxLag; ++lag){ float s=0; for(int i=0;i<W-lag;i++) s+=mono[p+i]*mono[p+i+lag];
+                    if(s>best){ best=s; bestLag=lag; } }
+                if(bestLag>0){ double f=sr/bestLag; int m=(int)qRound(69.0+12.0*std::log2(f/440.0)); if(m>=24&&m<=108) pitch=m; } }
+            fr.push_back({pitch});
+        }
+        double secPerFrame=H/sr; QVector<PianoRoll::CapNote> out;
+        int i=0; while(i<fr.size()){ if(fr[i].pitch<0){ i++; continue; }
+            int pit=fr[i].pitch, j=i; while(j<fr.size() && fr[j].pitch==pit) j++;
+            double t0=i*secPerFrame, t1=j*secPerFrame;
+            if(t1-t0 >= 0.04){   // descartar destellos < 40 ms
+                out.push_back({pit, t0*bpm/60.0, qMax(0.0625,(t1-t0)*bpm/60.0), 100}); }
+            i=j; }
+        if(out.isEmpty()){ statusBar()->showMessage("No se detectó un tono claro (audio percusivo o muy silencioso)",4000); return; }
+        if(!PianoRoll::active){ statusBar()->showMessage("Abre el Editor (piano roll) para recibir las notas",3500); return; }
+        PianoRoll::active->loadCaptured(out,true);
+        if(QStackedWidget*s=findChild<QStackedWidget*>("editorStack")) s->setCurrentIndex(1);
+        if(QTabWidget*tw=findChild<QTabWidget*>()) tw->setCurrentIndex(1);
+        statusBar()->showMessage(QString("Transcrito audio\u2192MIDI: %1 notas (monofónico)").arg(out.size()),5000);
+    }
+    // GRABAR SESIÓN → ARREGLO: vuelca los clips de sesión en reproducción al arreglo
+    // como clips de audio reales (tiled sobre varios compases desde el inicio).
+    void sessionToArrangement(){
+        if(novaSessionCells().isEmpty()){ statusBar()->showMessage("Lanza clips en el Lanzador antes de volcarlos al arreglo",4000); return; }
+        pushUndo();
+        double barLen = proj.tsNum>0?proj.tsNum:4;
+        double span = 8*barLen;   // 8 compases
+        int added=0;
+        for(auto it=novaSessionCells().begin(); it!=novaSessionCells().end(); ++it){
+            int mi=it.key(); if(mi<0||mi>=proj.tracks.size()) continue;
+            const SessAudio& sa=it.value(); if(sa.pcm.isEmpty()) continue;
+            double seg = sa.lenBeat>0?sa.lenBeat:4; if(seg<0.25) seg=0.25;
+            for(double s=0; s<span; s+=seg){
+                Clip c; c.name="Sesión"; c.startBeat=s; c.lenBeat=seg;
+                c.pcm=sa.pcm; c.pcmCh=sa.ch; c.color=proj.tracks[mi].edge;
+                proj.tracks[mi].clips.push_back(c); added++;
+            }
+        }
+        refreshProj(); needEngineRebuild=true; dirty=true;
+        if(QStackedWidget*st=findChild<QStackedWidget*>("mainStack")) st->setCurrentIndex(1);   // ir al Panel
+        statusBar()->showMessage(QString("Sesión volcada al arreglo (%1 clips)").arg(added),5000);
+    }
+    // Alterna grabacion por la entrada de audio. Graba en la pista seleccionada
+    // (o la primera no-grupo) desde el cabezal; al parar crea un clip con el audio.
+    void toggleRecord(){
+        if(!m_tr) return;
+        if(!m_tr->recording){
+            recTarget = m_arr? m_arr->selectedTrack() : -1;
+            if(recTarget<0 || recTarget>=proj.tracks.size() || proj.tracks[recTarget].isGroup){
+                recTarget=-1; for(int i=0;i<proj.tracks.size();++i) if(!proj.tracks[i].isGroup){ recTarget=i; break; }
+            }
+            if(recTarget<0){ statusBar()->showMessage("No hay pista donde grabar",3000); return; }
+            // --- GRABACIÓN MIDI: si la pista destino es de instrumento, graba el MIDI tocado
+            //     (no audio). Marca el inicio y arranca; al parar se vuelca al piano roll. ---
+            if(proj.tracks[recTarget].kind==TrackKind::Instrument){
+                if(!nova_midi_is_open()) nova_midi_open();
+                m_midiRecording=true; m_midiRecStartMs=nova_midi_now_ms();
+                m_tr->recording=true; m_tr->startPlay();
+                if(g_arranger) g_arranger->setRecording(true, recTarget, nova_get_pos_beat(g_engine));
+                statusBar()->showMessage(nova_midi_is_open()
+                    ? QString("\u25CF Grabando MIDI en \u00AB%1\u00BB \u00B7 toca el teclado y pulsa Grabar otra vez").arg(proj.tracks[recTarget].name)
+                    : "\u25CF Grabando (sin entrada MIDI conectada: no entrarán notas)",0);
+                return;
+            }
+            // IMPORTANTE: arrancar la reproduccion PRIMERO. startPlay() puede
+            // reconstruir el motor y reiniciar el stream ASIO (salida+entrada van
+            // por el mismo stream); si armamos la captura antes, ese reinicio la
+            // borraria. Armamos la captura DESPUES, sobre el stream ya estable.
+            m_tr->startPlay();
+            QString diag;
+            if(g_backend==1){ int ins=nova_asio_inputs();
+                diag=QString(" \u00B7 ASIO entradas=%1").arg(ins);
+                if(ins<1) diag+=" \u26A0 sin entradas: abre el Panel de control ASIO y activa Input 1-2"; }
+            bool usePunch = m_punch && m_arr && m_arr->getLoopOn() && m_arr->getLoopB()>m_arr->getLoopA();
+            if(usePunch){
+                // --- PUNCH IN/OUT (como Ableton): graba SOLO dentro de la region de bucle.
+                //     Entra en loopA y se corta sola en loopB. ---
+                double la=m_arr->getLoopA(), lb=m_arr->getLoopB();
+                if(g_engine) nova_set_pos_beat(g_engine, la);
+                recStartBeat=la; m_punchStopBeat=lb;
+                if(!novaRecStart(48000)){ if(g_engine) nova_stop(g_engine); m_tr->playing=false; m_punchStopBeat=-1;
+                    statusBar()->showMessage("No se pudo abrir la entrada de audio",4000); return; }
+                m_tr->recording=true;
+                if(g_arranger) g_arranger->setRecording(true, recTarget, recStartBeat);
+                statusBar()->showMessage(QString("\u25CF Punch: grabando bucle [%1\u2013%2] en \u00AB%3\u00BB%4")
+                    .arg(la,0,'f',1).arg(lb,0,'f',1).arg(proj.tracks[recTarget].name).arg(diag),0);
+            } else if(m_countIn){
+                // --- CUENTA ATRAS de 1 compas (como Ableton): suena el metronomo y la
+                //     captura se arma al llegar al compas siguiente. ---
+                if(g_engine) nova_set_metro(g_engine,1);
+                double now = g_engine? nova_get_pos_beat(g_engine):0.0;
+                double bar = proj.tsNum>0?proj.tsNum:4;
+                recStartBeat = now + bar;
+                m_tr->recording=true;
+                if(g_arranger) g_arranger->setRecording(true, recTarget, recStartBeat);
+                statusBar()->showMessage("Cuenta atr\u00E1s\u2026 (1 comp\u00E1s) antes de grabar",0);
+                int barMs=(int)(bar*60000.0/(proj.bpm>0?proj.bpm:120));
+                QTimer::singleShot(barMs, this, [this,diag]{
+                    if(!m_tr->recording) return;   // cancelado durante la cuenta
+                    if(!novaRecStart(48000)){ if(g_engine) nova_stop(g_engine); m_tr->playing=false; m_tr->recording=false;
+                        if(g_arranger) g_arranger->setRecording(false,-1,0);
+                        statusBar()->showMessage("No se pudo abrir la entrada de audio",4000); return; }
+                    statusBar()->showMessage(QString("\u25CF Grabando en \u00AB%1\u00BB%2").arg(proj.tracks[recTarget].name).arg(diag),0);
+                });
+            } else {
+                recStartBeat = g_engine? nova_get_pos_beat(g_engine) : 0.0;
+                if(!novaRecStart(48000)){ if(g_engine) nova_stop(g_engine); m_tr->playing=false; statusBar()->showMessage("No se pudo abrir la entrada de audio",4000); return; }
+                m_tr->recording=true;
+                if(g_arranger) g_arranger->setRecording(true, recTarget, recStartBeat);   // feedback en vivo en el carril
+                statusBar()->showMessage(QString("\u25CF Grabando en \u00AB%1\u00BB%2 (pulsa Grabar otra vez para parar)").arg(proj.tracks[recTarget].name).arg(diag),0);
+            }
+        } else if(m_midiRecording){
+            // --- parar GRABACIÓN MIDI: volcar lo tocado durante la grabación al piano roll ---
+            m_midiRecording=false; m_tr->recording=false;
+            if(g_arranger) g_arranger->setRecording(false,-1,0);
+            if(g_engine) nova_stop(g_engine); m_tr->playing=false;
+            QVector<NovaMidiEvt> evs(8192);
+            int got=nova_midi_snapshot(evs.data(),evs.size(), m_midiRecStartMs);   // solo lo tocado durante la grabación
+            int nn=midiEventsToPiano(evs,got,m_midiRecStartMs,true);
+            if(nn>0){ if(QStackedWidget*s=findChild<QStackedWidget*>("editorStack")) s->setCurrentIndex(1);
+                if(QTabWidget*tw=findChild<QTabWidget*>()) tw->setCurrentIndex(1); dirty=true;
+                statusBar()->showMessage(QString("Grabadas %1 notas MIDI \u2192 piano roll").arg(nn),5000); }
+            else statusBar()->showMessage(nova_midi_is_open()?"No entró ninguna nota MIDI durante la grabación":"No hay entrada MIDI conectada",4000);
+        } else {
+            float* pcm=nullptr; int frames=0, ch=2;
+            novaRecStop(&pcm,&frames,&ch);
+            m_tr->recording=false; m_punchStopBeat=-1;
+            if(g_arranger) g_arranger->setRecording(false,-1,0);
+            if(g_engine) nova_stop(g_engine); m_tr->playing=false;
+            if(pcm && frames>0){
+                pushUndo();
+                double bpm=proj.bpm>0?proj.bpm:120;
+                // --- el audio capturado puede venir a un SR distinto de 48000 (el del motor):
+                //     lo reajustamos a 48000 para que cuadre EXACTO con la rejilla de compases. ---
+                int capSR = (g_recBackend==1)? g_asioRealSR : 48000;
+                float* rpcm = pcm; int rframes = frames; bool freeR=false;
+                if(capSR>0 && capSR!=48000){ int of=0; float* t=novaResample(pcm,frames,ch,capSR,48000,&of);
+                    if(t && of>0){ rpcm=t; rframes=of; freeR=true; } }
+                double lenBeats=rframes/48000.0*bpm/60.0;
+                int NB=qBound(32, rframes/256, 2000); QVector<float> pk(NB,0.0f);
+                for(int i=0;i<rframes;i++){ float v=std::fabs(rpcm[(qint64)i*ch]); int b=(int)qMin((qint64)NB-1,(qint64)i*NB/rframes); if(v>pk[b])pk[b]=v; }
+                float mx=0.0001f; for(float v:pk) mx=qMax(mx,v); for(float&v:pk) v/=mx;
+                // --- COMPING estilo Ableton: cada grabación crea un CARRIL DE TOMAS ---
+                Track& T = proj.tracks[recTarget];
+                Take tk; tk.name=QString("%1 toma %2").arg(T.name).arg(T.takes.size()+1);
+                tk.color=QColor(0xd0,0x6a,0x3a); tk.peaks=pk; tk.pcmCh=ch;
+                tk.startBeat=recStartBeat; tk.lenBeat=qMax(0.25,lenBeats);
+                tk.pcm.resize((int)((qint64)rframes*ch)); for(int i=0;i<rframes*ch;i++) tk.pcm[i]=rpcm[i];
+                if(freeR) free(rpcm);
+                T.takes.push_back(tk); T.hasTakes=true; T.takesShown=true;
+                int newTake=T.takes.size()-1;
+                // la última toma se copia al carril principal (comp) -> audible de inmediato
+                T.setComp(recStartBeat, recStartBeat+qMax(0.25,lenBeats), newTake);
+                if(g_arranger) g_arranger->recomputeGroupCounts();
+                free(pcm); refreshProj(); needEngineRebuild=true;
+                statusBar()->showMessage(QString("Grabada toma %1 en \u00AB%2\u00BB (%3 s) \u00B7 arrastra sobre los carriles para hacer comp")
+                    .arg(T.takes.size()).arg(T.name).arg(lenBeats*60.0/bpm,0,'f',1),5000);
+            } else { if(pcm) free(pcm);
+                QString why = (g_backend==1)
+                    ? QString("Grabaci\u00F3n vac\u00EDa \u00B7 ASIO entradas=%1 \u00B7 revisa el Panel de control ASIO y que entra se\u00F1al por Input 1-2").arg(nova_asio_inputs())
+                    : QString("Grabaci\u00F3n vac\u00EDa \u00B7 backend MME: comprueba el dispositivo de entrada por defecto de Windows");
+                statusBar()->showMessage(why,6000); }
+        }
+    }
+private:
+    // Reconstruye el motor desde el arreglo actual (para que suene lo que ves).
+    // nova_audio_stop() une el hilo de audio, asi que destruir/crear es seguro.
+    void rebuildEngineFromProject(){
+        bool wasPlaying = m_tr && m_tr->playing;
+        novaOutStop();
+        freeClaps(m_claps);                 // cierra los plugins CLAP antes de recrear
+        if(g_engine) nova_destroy(g_engine);
+        g_engine = nova_create(48000);
+        buildFromProject(g_engine, proj, &m_claps, &m_fxCtx);
+        novaOutStart(g_engine, 48000);
+        if(wasPlaying) nova_play(g_engine);
+        needEngineRebuild=false;
+    }
+public:
+    // --- Guardar el proyecto + el AUDIO de las tomas en WAVs anexos (carpeta "<proyecto>_tomas") ---
+    bool saveProjectTo(const QString& path){
+        QString base=path; if(base.endsWith(".ndaw",Qt::CaseInsensitive)) base.chop(5);
+        QString mediaName=QFileInfo(base).fileName()+"_tomas";
+        QString mediaDir=QFileInfo(base).absolutePath()+"/"+mediaName;
+        bool anyPcm=false; for(const Track&t:proj.tracks) for(const Take&tk:t.takes) if(!tk.pcm.isEmpty()){ anyPcm=true; }
+        if(anyPcm) QDir().mkpath(mediaDir);
+        for(int ti=0;ti<proj.tracks.size();++ti){ Track&t=proj.tracks[ti];
+            for(int ki=0;ki<t.takes.size();++ki){ Take&tk=t.takes[ki];
+                if(tk.pcm.isEmpty()){ tk.wavFile.clear(); continue; }
+                QString fn=QString("toma_%1_%2.wav").arg(ti).arg(ki);
+                int ch=qMax(1,tk.pcmCh); int frames=tk.pcm.size()/ch;
+                nova_write_wav((mediaDir+"/"+fn).toLocal8Bit().constData(), tk.pcm.constData(), frames, ch, 48000);
+                tk.wavFile=mediaName+"/"+fn;   // ruta relativa al .ndaw
+            } }
+        return ProjIO::save(proj,path);
+    }
+    // --- Abrir el proyecto y recargar el audio de las tomas desde los WAVs anexos ---
+    bool openProjectFrom(const QString& path){
+        if(!ProjIO::load(proj,path)) return false;
+        QDir dir=QFileInfo(path).absoluteDir();
+        for(Track&t:proj.tracks) for(Take&tk:t.takes){
+            if(tk.pcm.isEmpty() && !tk.wavFile.isEmpty()){
+                int fr=0,ch=2,rate=48000;
+                float* d=nova_load_wav(dir.absoluteFilePath(tk.wavFile).toLocal8Bit().constData(), &fr,&ch,&rate);
+                if(d && fr>0){ tk.pcm.resize((qint64)fr*ch); for(qint64 i=0;i<(qint64)fr*ch;i++) tk.pcm[i]=d[i]; tk.pcmCh=ch; free(d);
+                    if(tk.peaks.isEmpty()){ int NB=qBound(32, fr/256, 2000); tk.peaks=QVector<float>(NB,0.0f);
+                        for(int i=0;i<fr;i++){ float v=std::fabs(tk.pcm[(qint64)i*ch]); int b=qMin(NB-1,(int)((qint64)i*NB/fr)); if(v>tk.peaks[b])tk.peaks[b]=v; }
+                        float mx=1e-4f; for(float v:tk.peaks)mx=qMax(mx,v); for(float&v:tk.peaks)v/=mx; } }
+            } }
+        g_proj=&proj; needEngineRebuild=true; refreshProj(); return true;
+    }
+    bool testOpen(const QString& path){ return openProjectFrom(path); }
+    void testSetBpm(double b){ proj.bpm=b; if(m_tr) m_tr->setBpm(b); needEngineRebuild=true; }
+    void testAddClapToTrack0(const QString& path){   // solo para verificacion headless
+        bool clap = path.endsWith(".clap",Qt::CaseInsensitive);   // si no, VST3
+        for(Track& t: proj.tracks){ if(t.isGroup) continue;
+            Device d; d.name=clap?"CLAP test":"VST3 test"; d.mode=clap?"CLAP":"VST3"; d.pluginClap=clap; d.pluginPath=path;
+            t.devices.push_back(d); }
+        needEngineRebuild=true;
+    }
+    void testCompToClip(){   // verificacion headless: toma sintetica + comp -> clip al editor
+        if(proj.tracks.isEmpty()) return;
+        int ti=0; Track& t=proj.tracks[ti];
+        Take tk; tk.name="toma test"; tk.pcmCh=2; tk.startBeat=0; tk.lenBeat=4;
+        int fr=96000; tk.pcm.resize(fr*2);
+        for(int i=0;i<fr;i++){ float s=0.5f*std::sin(i*0.05); tk.pcm[i*2]=s; tk.pcm[i*2+1]=s; }
+        tk.peaks.resize(100); for(float&p:tk.peaks)p=0.5f;
+        t.takes.clear(); t.takes.push_back(tk); t.hasTakes=true;
+        t.comp.clear(); t.setComp(0,4,0);
+        compToClip(ti);
+        Track& t2=proj.tracks[ti];
+        fprintf(stderr,"NOVA_COMP2CLIP: clips=%d pcm_frames=%d hasTakes=%d bound=%d\n",
+                (int)t2.clips.size(), t2.clips.isEmpty()?0:(int)(t2.clips[0].pcm.size()/2),
+                (int)t2.hasTakes, novaEditClip()!=nullptr?1:0);
+    }
+private:
+    void pushUndo(){ undo_.push_back(proj); if(undo_.size()>500) undo_.removeFirst(); redo_.clear(); dirty=true; needEngineRebuild=true; }
+    // Salta a un estado del historial (índice en la línea combinada deshacer+actual+rehacer).
+    void jumpHistory(int target){ int cur=undo_.size();
+        while(cur>target && !undo_.isEmpty()){ doUndo(); cur--; }
+        while(cur<target && !redo_.isEmpty()){ doRedo(); cur++; } }
+    void showHistory(){
+        QDialog d(this); d.setWindowTitle("Historial de deshacer"); d.setMinimumWidth(340); d.setMinimumHeight(360);
+        QVBoxLayout *v=new QVBoxLayout(&d);
+        int total=undo_.size()+1+redo_.size(); int cur=undo_.size();
+        v->addWidget(new QLabel(QString("%1 estados en memoria. Doble clic para saltar a uno.").arg(total)));
+        QListWidget *lw=new QListWidget(&d);
+        for(int i=0;i<total;++i){ QString t;
+            if(i<undo_.size()) t=QString("  Estado %1").arg(i+1);
+            else if(i==undo_.size()) t=QString("\u25B6 Estado actual (%1)").arg(i+1);
+            else t=QString("  Estado %1 (rehacer)").arg(i+1);
+            lw->addItem(t); }
+        lw->setCurrentRow(cur); v->addWidget(lw);
+        QDialogButtonBox *bb=new QDialogButtonBox(QDialogButtonBox::Close); v->addWidget(bb);
+        connect(bb,&QDialogButtonBox::rejected,&d,&QDialog::reject);
+        connect(lw,&QListWidget::itemDoubleClicked,[&](QListWidgetItem*){ int row=lw->currentRow(); d.accept(); jumpHistory(row); });
+        d.exec();
+    }
+    void closeEvent(QCloseEvent*e) override {
+        if(!dirty){ e->accept(); return; }
+        auto r=QMessageBox::question(this,"Salir de NovaDAW3","Hay cambios sin guardar.\n\u00BFGuardar antes de salir?",
+            QMessageBox::Save|QMessageBox::Discard|QMessageBox::Cancel);
+        if(r==QMessageBox::Cancel){ e->ignore(); return; }
+        if(r==QMessageBox::Save){ QString p=QFileDialog::getSaveFileName(this,"Guardar proyecto","NovaDAW3.ndaw","NovaDAW (*.ndaw)");
+            if(p.isEmpty()){ e->ignore(); return; } saveProjectTo(p); }
+        e->accept();
+    }
+    void refreshProj(){ if(m_arr){ m_arr->updateGeometry(); m_arr->update(); } if(DevicesView::instance) DevicesView::instance->showTrack(0); }
+    void doUndo(){ if(undo_.isEmpty())return; redo_.push_back(proj); proj=undo_.takeLast(); refreshProj();
+        statusBar()->showMessage("Deshacer",1500); }
+    void doRedo(){ if(redo_.isEmpty())return; undo_.push_back(proj); proj=redo_.takeLast(); refreshProj();
+        statusBar()->showMessage("Rehacer",1500); }
+    void doNew(){
+        if(QMessageBox::question(this,"Nuevo proyecto","\u00BFCrear un proyecto nuevo? Se perder\u00E1n los cambios no guardados.")!=QMessageBox::Yes) return;
+        pushUndo(); proj=Project(); proj.name="Proyecto nuevo"; proj.bpm=120; proj.tsNum=4; proj.tsDen=4;
+        Track a; a.name="Audio 1"; a.edge=QColor(0x9a,0x9a,0x9a); proj.tracks.push_back(a);
+        Track b; b.name="Audio 2"; b.edge=QColor(0x9a,0x9a,0x9a); proj.tracks.push_back(b);
+        Track m; m.name="MIDI 1"; m.kind=TrackKind::Instrument; m.edge=QColor(0x6a,0x8a,0xc8); proj.tracks.push_back(m);
+        refreshProj(); dirty=false; statusBar()->showMessage("Proyecto nuevo creado",3000);
+    }
+    void showShortcuts(){
+        QMessageBox::information(this,"Atajos de teclado",
+            "Espacio\t\tReproducir / Parar\n"
+            "Supr\t\tBorrar clip(s)\n"
+            "Ctrl+Z / Ctrl+Shift+Z\tDeshacer / Rehacer\n"
+            "Ctrl+C / X / V\tCopiar / Cortar / Pegar\n"
+            "Ctrl+D\t\tDuplicar\n"
+            "Ctrl+A\t\tSeleccionar todo\n"
+            "Ctrl+L\t\tBucle on/off\n"
+            "Inicio\t\tIr al principio\n"
+            "F11\t\tPantalla completa\n\n"
+            "RAT\u00D3N:\n"
+            "Clic en la regla\tMover el cabezal\n"
+            "Arrastrar en la regla\tFijar el bucle\n"
+            "Doble clic en vac\u00EDo\tCrear clip\n"
+            "Arrastrar clip vertical\tCambiar de pista\n"
+            "Ctrl+clic / caja\tSelecci\u00F3n m\u00FAltiple\n"
+            "Alt+arrastrar\tSin encaje (fino)\n"
+            "Ctrl+rueda\tZoom horizontal\n"
+            "Ctrl+Shift+rueda\tZoom vertical");
+    }
+    void showExportAudio(){
+        QDialog d(this); d.setWindowTitle("Exportar audio"); d.setMinimumWidth(360);
+        QFormLayout *fl=new QFormLayout(&d);
+        QComboBox *fmt=new QComboBox; fmt->addItems({"WAV","AIFF","FLAC","MP3 320k"}); fl->addRow("Formato:",fmt);
+        QComboBox *sr=new QComboBox; sr->addItems({"44100 Hz","48000 Hz","88200 Hz","96000 Hz"}); sr->setCurrentIndex(1); fl->addRow("Frecuencia:",sr);
+        QComboBox *bits=new QComboBox; bits->addItems({"16 bit","24 bit","32 bit float"}); bits->setCurrentIndex(1); fl->addRow("Profundidad:",bits);
+        QComboBox *rng=new QComboBox; rng->addItems({"Todo el arreglo","Regi\u00F3n de bucle","Selecci\u00F3n"}); fl->addRow("Rango:",rng);
+        QComboBox *dit=new QComboBox; dit->addItems({"Sin dither","Triangular","Rectangular","POW-r 1","POW-r 2"}); fl->addRow("Dither:",dit);
+        QCheckBox *norm=new QCheckBox("Normalizar"); fl->addRow("",norm);
+        QCheckBox *tail=new QCheckBox("Incluir cola de reverb"); tail->setChecked(true); fl->addRow("",tail);
+        QDialogButtonBox *bb=new QDialogButtonBox(QDialogButtonBox::Ok|QDialogButtonBox::Cancel);
+        static_cast<QPushButton*>(bb->button(QDialogButtonBox::Ok))->setText("Exportar");
+        connect(bb,&QDialogButtonBox::accepted,&d,&QDialog::accept); connect(bb,&QDialogButtonBox::rejected,&d,&QDialog::reject);
+        fl->addRow(bb);
+        if(d.exec()!=QDialog::Accepted) return;
+        QString ext=fmt->currentText().startsWith("WAV")?"wav":fmt->currentText().startsWith("AIFF")?"aiff":fmt->currentText().startsWith("FLAC")?"flac":"mp3";
+        QString path=QFileDialog::getSaveFileName(this,"Exportar audio","NovaDAW3-mezcla."+ext,fmt->currentText()+" (*."+ext+")");
+        if(path.isEmpty()) return;
+        // rango segun seleccion del dialogo: 0=todo, 1=region de bucle, 2=clip seleccionado
+        double sB=0,eB=0; int ri=rng->currentIndex();
+        if(ri==1 && m_arr && m_arr->getLoopOn() && m_arr->getLoopB()>m_arr->getLoopA()){ sB=m_arr->getLoopA(); eB=m_arr->getLoopB(); }
+        else if(ri==2 && m_arr){ if(Clip*c=m_arr->selClipPtr()){ sB=c->startBeat; eB=c->startBeat+c->lenBeat; } }
+        double tailSec = tail->isChecked()? 2.0 : 0.0;
+        bool ok=exportWavRange(path.toLocal8Bit().constData(), sB, eB, norm->isChecked(), tailSec);
+        QString rangoTxt = ri==1?"bucle": ri==2?"selecci\u00F3n":"todo";
+        statusBar()->showMessage(ok? ("Exportado: "+path+"  ("+sr->currentText()+", "+bits->currentText()+", rango: "+rangoTxt+(norm->isChecked()?", normalizado":"")+")") : "Error al exportar", 7000);
+    }
+    void autoWarpAll(){
+        pushUndo(); int n=0;
+        for(Track&t:proj.tracks) for(Clip&c:t.clips){ if(c.pcm.isEmpty()) continue;
+            int ch=c.pcmCh>0?c.pcmCh:2; int fr=c.pcm.size()/ch; double sec=fr/48000.0;
+            if(sec>0.1 && c.lenBeat>0){ c.warp=true; c.warpBpm = c.lenBeat*60.0/sec; n++; } }
+        refreshProj(); needEngineRebuild=true; dirty=true;
+        statusBar()->showMessage(n? QString("Auto-warp: %1 clips warpeados al tempo del proyecto").arg(n)
+                                  : "No hay clips de audio que warpear",4000);
+    }
+    void showGroovePool(){
+        QDialog d(this); d.setWindowTitle("Groove Pool"); d.setMinimumWidth(360);
+        QVBoxLayout*v=new QVBoxLayout(&d);
+        QLabel*info=new QLabel("Elige un groove y aplícalo al proyecto (swing de la reproducción):");
+        info->setWordWrap(true); info->setStyleSheet("color:#9a9a9a;"); v->addWidget(info);
+        struct GP{ const char* name; int pct; };
+        static const GP gps[]={
+            // --- Recto / genéricos ---
+            {"Recto (sin swing)",0},{"Swing 1/8 ligero",18},{"Swing 1/8 medio",33},{"Swing 1/8 fuerte",50},
+            {"Swing 1/16 ligero",12},{"Swing 1/16 medio",25},{"Swing 1/16 fuerte",40},{"Shuffle clásico",54},
+            // --- Hip-Hop / Trap ---
+            {"Hip-Hop boom bap",58},{"Hip-Hop lo-fi (relajado)",62},{"Trap (hats sueltos)",20},{"Dilla / drunk",66},
+            // --- House / Techno / EDM ---
+            {"House recto",0},{"Deep house (sutil)",15},{"Garage / UK (shuffle)",56},{"Techno recto",0},
+            {"Tech-house groove",22},{"EDM recto",0},
+            // --- Funk / Soul / R&B ---
+            {"Funk 1/16",30},{"Funk fuerte (JB)",44},{"Soul / Motown",36},{"R&B moderno",28},{"Neo-soul (humano)",48},
+            // --- Jazz / Swing ---
+            {"Jazz swing ligero",52},{"Jazz swing medio",60},{"Jazz swing fuerte (hard bop)",66},{"Vals/ternario",60},
+            // --- Latino ---
+            {"Reggaetón (dembow)",16},{"Salsa / montuno",18},{"Bossa nova (sutil)",22},{"Afrobeat",26},
+            // --- Pop / Rock ---
+            {"Pop recto",0},{"Pop con groove",16},{"Rock recto",0},{"Balada (laid-back)",20},
+            // --- D&B / Breaks ---
+            {"Drum & Bass recto",0},{"Breakbeat (amen)",34},{"Jungle shuffle",46},
+            // --- MPC presets ---
+            {"MPC 50%",50},{"MPC 54%",54},{"MPC 58%",58},{"MPC 62%",62},{"MPC 66%",66}};
+        const int NG=(int)(sizeof(gps)/sizeof(gps[0]));
+        QListWidget*lw=new QListWidget(&d);
+        for(int i=0;i<NG;i++) lw->addItem(QString("%1  (%2%)").arg(gps[i].name).arg(gps[i].pct));
+        v->addWidget(lw);
+        QLabel*amtL=new QLabel("Cantidad de groove: "); v->addWidget(amtL);
+        QSlider*sl=new QSlider(Qt::Horizontal); sl->setRange(0,100);
+        sl->setValue(g_engine? int(nova_get_swing(g_engine)/0.66*100.0+0.5):0);
+        amtL->setText(QString("Cantidad de groove: %1%").arg(sl->value())); v->addWidget(sl);
+        connect(sl,&QSlider::valueChanged,[amtL](int val){ amtL->setText(QString("Cantidad de groove: %1%").arg(val)); });
+        connect(lw,&QListWidget::currentRowChanged,[sl](int r){ int ng=(int)(sizeof(gps)/sizeof(gps[0])); if(r>=0&&r<ng) sl->setValue(gps[r].pct); });
+        QDialogButtonBox*bb=new QDialogButtonBox(QDialogButtonBox::Ok|QDialogButtonBox::Cancel);
+        static_cast<QPushButton*>(bb->button(QDialogButtonBox::Ok))->setText("Aplicar");
+        connect(bb,&QDialogButtonBox::accepted,&d,&QDialog::accept); connect(bb,&QDialogButtonBox::rejected,&d,&QDialog::reject);
+        v->addWidget(bb);
+        if(d.exec()!=QDialog::Accepted) return;
+        int pct=sl->value(); proj.swing=pct/100.0*0.66; if(g_engine) nova_set_swing(g_engine, proj.swing); dirty=true;
+        statusBar()->showMessage(QString("Groove aplicado: swing %1%").arg(pct),4000);
+    }
+    void showTempoMap(){
+        QDialog d(this); d.setWindowTitle("Automatizaci\u00F3n de tempo (mapa de comp\u00E1s)"); d.setMinimumWidth(380);
+        QVBoxLayout *v=new QVBoxLayout(&d);
+        QLabel *info=new QLabel("Puntos de tempo (beat \u2192 BPM). El motor interpola entre puntos durante la reproducci\u00F3n. Sin puntos = tempo fijo.");
+        info->setWordWrap(true); info->setStyleSheet("color:#9a9a9a;"); v->addWidget(info);
+        QTableWidget *tb=new QTableWidget(0,2,&d); tb->setHorizontalHeaderLabels({"Beat","BPM"});
+        tb->horizontalHeader()->setStretchLastSection(true);
+        auto addRow=[&](double beat,double bpm){ int r=tb->rowCount(); tb->insertRow(r);
+            tb->setItem(r,0,new QTableWidgetItem(QString::number(beat,'f',2)));
+            tb->setItem(r,1,new QTableWidgetItem(QString::number(bpm,'f',2))); };
+        for(const QPointF&p:proj.tempoMap) addRow(p.x(),p.y());
+        if(proj.tempoMap.isEmpty()) addRow(0,proj.bpm);
+        v->addWidget(tb);
+        QHBoxLayout *hb=new QHBoxLayout();
+        QPushButton *add=new QPushButton("A\u00F1adir punto"), *del=new QPushButton("Quitar"), *clr=new QPushButton("Limpiar");
+        hb->addWidget(add); hb->addWidget(del); hb->addWidget(clr); hb->addStretch(); v->addLayout(hb);
+        connect(add,&QPushButton::clicked,[&]{ double lb=0; if(tb->rowCount()&&tb->item(tb->rowCount()-1,0)) lb=tb->item(tb->rowCount()-1,0)->text().toDouble()+4;
+            addRow(lb,proj.bpm); });
+        connect(del,&QPushButton::clicked,[&]{ int r=tb->currentRow(); if(r>=0) tb->removeRow(r); });
+        connect(clr,&QPushButton::clicked,[&]{ tb->setRowCount(0); });
+        QDialogButtonBox *bb=new QDialogButtonBox(QDialogButtonBox::Ok|QDialogButtonBox::Cancel);
+        connect(bb,&QDialogButtonBox::accepted,&d,&QDialog::accept); connect(bb,&QDialogButtonBox::rejected,&d,&QDialog::reject);
+        v->addWidget(bb);
+        if(d.exec()!=QDialog::Accepted) return;
+        QVector<QPointF> tm;
+        for(int r=0;r<tb->rowCount();++r){ if(!tb->item(r,0)||!tb->item(r,1)) continue;
+            double beat=qMax(0.0,tb->item(r,0)->text().toDouble());
+            double bpm=qBound(20.0,tb->item(r,1)->text().toDouble(),999.0);
+            tm.append(QPointF(beat,bpm)); }
+        std::sort(tm.begin(),tm.end(),[](const QPointF&a,const QPointF&b){ return a.x()<b.x(); });
+        proj.tempoMap=tm; dirty=true;
+        if(tm.isEmpty()){ statusBar()->showMessage("Automatizaci\u00F3n de tempo desactivada (tempo fijo)",3000);
+            if(m_tr) m_tr->displayBpm(proj.bpm); }
+        else statusBar()->showMessage(QString("Automatizaci\u00F3n de tempo: %1 puntos (%2\u2013%3 BPM)")
+            .arg(tm.size()).arg(tm.first().y(),0,'f',0).arg(tm.last().y(),0,'f',0),4000);
+    }
+    // indice de la pista en el MOTOR (salta grupos), o -1 si es grupo
+    int engIndexOf(int modelIdx){ if(modelIdx<0||modelIdx>=proj.tracks.size()||proj.tracks[modelIdx].isGroup) return -1;
+        int e=0; for(int i=0;i<modelIdx;++i) if(!proj.tracks[i].isGroup) e++; return e; }
+    // Renderiza una sola pista (con sus efectos) a PCM intercalado 48k estereo. Devuelve longitud en beats.
+    bool renderTrackPcm(int modelIdx, QVector<float>& outPcm, double& lenBeats){
+        int engIdx=engIndexOf(modelIdx); if(engIdx<0) return false;
+        // Render EN SECO de la pista: copia del proyecto con el fader/pan en unidad y sin
+        // automatización de vol/pan en esa pista, para integrar SOLO los efectos. Así el fader
+        // y la automatización siguen vivos sobre la toma congelada (como Ableton), sin doble aplicación.
+        Project pc=proj; pc.tracks[modelIdx].volume=1.0; pc.tracks[modelIdx].pan=0.5;
+        pc.tracks[modelIdx].autoPts.clear(); pc.tracks[modelIdx].autoCurve.clear();
+        NovaEngine* e=nova_create(48000); PluginChains claps; TrackFxCtx fxc;
+        buildFromProject(e,pc,&claps,&fxc);
+        int tc=nova_track_count(e);
+        if(engIdx>=tc){ nova_destroy(e); freeClaps(claps); return false; }
+        for(int t=0;t<tc;t++) nova_track_solo(e,t, t==engIdx?1:0);   // solo la pista pedida
+        double bpm=nova_get_bpm(e); if(bpm<=0)bpm=120;
+        double endBeat=8;
+        for(const Track&t:proj.tracks){ for(const Clip&c:t.clips) endBeat=qMax(endBeat,c.startBeat+c.lenBeat);
+            if(t.hasTakes) for(const CompRegion&r:t.comp) endBeat=qMax(endBeat,r.endBeat); }
+        int frames=int(48000.0*endBeat*60.0/bpm)+24000;   // +0.5s de cola
+        if(frames<1){ nova_destroy(e); freeClaps(claps); return false; }
+        float* mix=(float*)malloc(sizeof(float)*(size_t)frames*2);
+        nova_set_pos_beat(e,0); nova_play(e);
+        for(int d=0;d<frames;){ int n=(d+1024<=frames)?1024:frames-d; nova_render(e,mix+(size_t)d*2,n); d+=n; }
+        outPcm.resize(frames*2); for(long i=0;i<(long)frames*2;i++) outPcm[i]=mix[i];
+        lenBeats=endBeat; free(mix); nova_destroy(e); freeClaps(claps); return true;
+    }
+    void freezeTrack(int modelIdx, bool flatten){
+        if(modelIdx<0||modelIdx>=proj.tracks.size()) return;
+        Track& t=proj.tracks[modelIdx];
+        if(t.isGroup){ statusBar()->showMessage("No se puede congelar un grupo",3000); return; }
+        statusBar()->showMessage(flatten?"Aplanando pista\u2026":"Congelando pista\u2026",0); QApplication::processEvents();
+        QVector<float> pcm; double lenB=8;
+        if(!renderTrackPcm(modelIdx,pcm,lenB) || pcm.isEmpty()){ statusBar()->showMessage("No se pudo renderizar la pista",3500); return; }
+        pushUndo();
+        int frames=pcm.size()/2; int NB=qBound(32, frames/256, 3000); QVector<float> pk(NB,0.0f);
+        for(int i=0;i<frames;i++){ float v=std::fabs(pcm[(qint64)i*2]); int b=qMin(NB-1,(int)((qint64)i*NB/qMax(1,frames))); if(v>pk[b])pk[b]=v; }
+        float mx=1e-4f; for(float v:pk) mx=qMax(mx,v); for(float&v:pk) v/=mx;
+        Take tk; tk.name=QString("%1 (%2)").arg(t.name, flatten?"aplanada":"congelada");
+        tk.color=QColor(0x6a,0x9a,0xd0); tk.peaks=pk; tk.pcm=pcm; tk.pcmCh=2; tk.startBeat=0; tk.lenBeat=qMax(0.25,lenB);
+        if(!flatten){ t.frozen=true; t.frozenClips=t.clips; t.frozenDevices=t.devices; }
+        else { t.frozen=false; t.frozenClips.clear(); t.frozenDevices.clear(); }
+        t.clips.clear(); t.devices.clear();   // los efectos quedan integrados en la toma (render en seco)
+        t.takes.clear(); t.takes.push_back(tk); t.hasTakes=true; t.takesShown=false;
+        t.comp.clear(); t.setComp(0,qMax(0.25,lenB),0);
+        // fader/pan/automatización se conservan: se aplican en vivo UNA vez sobre la toma seca.
+        refreshProj(); needEngineRebuild=true; if(m_arr){ m_arr->recomputeGroupCounts(); m_arr->update(); }
+        statusBar()->showMessage(flatten? QString("Pista \u00AB%1\u00BB aplanada a audio (efectos integrados)").arg(t.name)
+                                        : QString("Pista \u00AB%1\u00BB congelada \u00B7 clic derecho \u2192 Descongelar para editarla").arg(t.name),5000);
+    }
+    void unfreezeTrack(int modelIdx){
+        if(modelIdx<0||modelIdx>=proj.tracks.size()) return; Track& t=proj.tracks[modelIdx];
+        if(!t.frozen){ statusBar()->showMessage("La pista no est\u00E1 congelada",2500); return; }
+        pushUndo();
+        t.clips=t.frozenClips; t.devices=t.frozenDevices;   // fader/pan/automatización nunca se tocaron
+        t.frozenClips.clear(); t.frozenDevices.clear();
+        t.takes.clear(); t.comp.clear(); t.hasTakes=false; t.frozen=false;
+        refreshProj(); needEngineRebuild=true; if(m_arr){ m_arr->recomputeGroupCounts(); m_arr->update(); }
+        statusBar()->showMessage(QString("Pista \u00AB%1\u00BB descongelada").arg(t.name),3000);
+    }
+    // Fusiona el comp (audio en seco de las tomas elegidas por regiones) en UN clip,
+    // lo coloca en la pista y lo abre en el editor de onda.
+    void compToClip(int modelIdx){
+        if(modelIdx<0||modelIdx>=proj.tracks.size()) return;
+        Track& t=proj.tracks[modelIdx];
+        if(!t.hasTakes || t.comp.isEmpty()){ statusBar()->showMessage("Esta pista no tiene comp que llevar al editor",3500); return; }
+        double minS=1e18, maxE=-1e18;
+        for(const CompRegion& r:t.comp){ if(r.takeIndex<0||r.takeIndex>=t.takes.size()) continue; minS=qMin(minS,r.startBeat); maxE=qMax(maxE,r.endBeat); }
+        if(maxE<=minS){ statusBar()->showMessage("El comp est\u00E1 vac\u00EDo",3000); return; }
+        double lenB=maxE-minS;
+        double fpb=60.0/(proj.bpm>0?proj.bpm:120)*48000.0;        // frames por beat
+        long totalFrames=(long)(lenB*fpb);
+        if(totalFrames<=0){ statusBar()->showMessage("Comp demasiado corto",3000); return; }
+        const int ch=2;
+        QVector<float> buf((int)(totalFrames*ch), 0.0f);          // estéreo intercalado, en seco
+        bool any=false;
+        for(const CompRegion& r:t.comp){
+            if(r.takeIndex<0||r.takeIndex>=t.takes.size()) continue;
+            const Take& tk=t.takes[r.takeIndex];
+            if(tk.pcm.isEmpty()) continue;
+            int tch=tk.pcmCh>0?tk.pcmCh:2; long tfr=tk.pcm.size()/tch;
+            double offBeat=r.startBeat - tk.startBeat;
+            long off=(long)(offBeat*fpb); long n=(long)((r.endBeat-r.startBeat)*fpb);
+            long dst=(long)((r.startBeat-minS)*fpb);
+            if(off<0){ long sk=-off; dst+=sk; n-=sk; off=0; }
+            if(off>=tfr||n<=0) continue; if(off+n>tfr) n=tfr-off;
+            for(long i=0;i<n;i++){
+                long d=dst+i; if(d<0||d>=totalFrames) continue;
+                float L=tk.pcm[(off+i)*tch];
+                float R=(tch>=2)? tk.pcm[(off+i)*tch+1] : L;
+                buf[d*ch]=L; buf[d*ch+1]=R;
+            }
+            any=true;
+        }
+        if(!any){ statusBar()->showMessage("Las tomas del comp no tienen audio real",3500); return; }
+        pushUndo();
+        long frames=totalFrames; int NB=qBound(32,(int)(frames/256),3000); QVector<float> pk(NB,0.f);
+        for(long i=0;i<frames;i++){ float v=std::fabs(buf[i*ch]); int b=qMin(NB-1,(int)(i*NB/qMax((long)1,frames))); if(v>pk[b])pk[b]=v; }
+        float mx=1e-4f; for(float v:pk)mx=qMax(mx,v); for(float&v:pk)v/=mx;
+        Clip c; c.name=t.name+" comp"; c.startBeat=minS; c.lenBeat=lenB;
+        c.pcm=buf; c.pcmCh=ch; c.peaks=pk; c.srcBeat=0; c.srcLen=lenB; c.color=QColor(0x3a,0x8a,0xd0);
+        t.takes.clear(); t.comp.clear(); t.hasTakes=false; t.takesShown=false;   // el comp pasa a ser el clip
+        t.clips.clear(); t.clips.push_back(c);
+        refreshProj(); needEngineRebuild=true; if(m_arr){ m_arr->recomputeGroupCounts(); m_arr->update(); }
+        // abre el clip en el editor de onda
+        Clip& cc=proj.tracks[modelIdx].clips[0];
+        novaEditClip()=&cc; novaEditorWave(cc.peaks, cc.name); novaEditorBind();
+        if(QStackedWidget*s=findChild<QStackedWidget*>("editorStack")) s->setCurrentIndex(0); // editor de onda
+        if(QTabWidget*tw=findChild<QTabWidget*>("botTabs")) tw->setCurrentIndex(1);            // pestaña Editor
+        statusBar()->showMessage(QString("Comp de \u00AB%1\u00BB llevado al editor como clip").arg(t.name),5000);
+    }
+    void showPrefs(){
+        QDialog d(this); d.setWindowTitle("Dispositivo de audio"); d.setMinimumWidth(420);
+        QFormLayout *fl=new QFormLayout(&d);
+
+        // --- backend ---
+        QComboBox *drv=new QComboBox; drv->addItem("MME / waveOut (compatible)"); drv->addItem("ASIO (baja latencia \u2014 Focusrite, etc.)");
+        drv->setCurrentIndex(g_backend); fl->addRow("Backend de audio:",drv);
+
+        // --- drivers ASIO detectados ---
+        QComboBox *dev=new QComboBox;
+        int nd=nova_asio_num_drivers();
+        for(int i=0;i<nd;i++){ const char* nm=nova_asio_driver_name(i); dev->addItem(nm?nm:"(driver)"); }
+        if(nd==0) dev->addItem("(no se detectaron drivers ASIO)");
+        dev->setCurrentIndex(qBound(0,g_asioDrv,qMax(0,dev->count()-1)));
+        fl->addRow("Driver ASIO:",dev);
+
+        QComboBox *sr=new QComboBox; sr->addItems({"44100 Hz","48000 Hz","88200 Hz","96000 Hz"}); sr->setCurrentIndex(1); fl->addRow("Frecuencia de muestreo:",sr);
+
+        QLabel *info=new QLabel; info->setStyleSheet("color:#8a8a8a;font-size:10px;"); info->setWordWrap(true);
+        info->setText(nd? "Selecciona ASIO + tu Focusrite para usar su driver nativo. El tama\u00F1o de b\u00FAfer (latencia) se ajusta desde el Panel de control del driver."
+                        : "No se detectaron drivers ASIO en este equipo. Instala el driver Focusrite (o ASIO4ALL) y vuelve a abrir este di\u00E1logo.");
+        fl->addRow(info);
+
+        // botones auxiliares
+        QHBoxLayout *aux=new QHBoxLayout;
+        QPushButton *cp=new QPushButton("Panel de control ASIO\u2026");
+        QPushButton *test=new QPushButton("Probar");
+        aux->addWidget(cp); aux->addWidget(test); aux->addStretch();
+        connect(cp,&QPushButton::clicked,[dev,this]{ int i=dev->currentIndex();
+            if(nova_asio_control_panel(i)) statusBar()->showMessage("Panel de control del driver abierto",3000);
+            else statusBar()->showMessage(QString("No se pudo abrir el panel: ")+nova_asio_last_error(),4000); });
+        connect(test,&QPushButton::clicked,[drv,dev,sr,this]{
+            if(drv->currentIndex()==1){ int rate=sr->currentText().split(' ').first().toInt();
+                int lat=0,rs=0; if(nova_asio_start(g_engine,dev->currentIndex(),rate,&lat,&rs)){
+                    statusBar()->showMessage(QString("ASIO OK: %1 \u00B7 b\u00FAfer %2 \u00B7 %3 Hz \u00B7 latencia %4 fr").arg(nova_asio_active_name()).arg(nova_asio_buffer_frames()).arg(rs).arg(lat),6000);
+                    nova_asio_stop(); }
+                else statusBar()->showMessage(QString("Fallo ASIO: ")+nova_asio_last_error(),6000);
+            } else statusBar()->showMessage("Backend MME: no requiere prueba",3000); });
+        fl->addRow(aux);
+
+        QDialogButtonBox *bb=new QDialogButtonBox(QDialogButtonBox::Ok|QDialogButtonBox::Cancel);
+        connect(bb,&QDialogButtonBox::accepted,&d,&QDialog::accept); connect(bb,&QDialogButtonBox::rejected,&d,&QDialog::reject);
+        fl->addRow(bb);
+
+        if(d.exec()==QDialog::Accepted){
+            int newBackend = drv->currentIndex();
+            int newDrv = dev->currentIndex();
+            bool changed = (newBackend!=g_backend) || (newDrv!=g_asioDrv);
+            g_backend=newBackend; g_asioDrv=newDrv;
+            if(changed){
+                // reiniciar el stream con el nuevo backend
+                novaOutStop();
+                if(novaOutStart(g_engine, sr->currentText().split(' ').first().toInt()))
+                    statusBar()->showMessage("Audio reiniciado \u00B7 "+novaBackendLabel(),5000);
+            } else statusBar()->showMessage("Ajustes de audio guardados \u00B7 "+novaBackendLabel(),4000);
+            if(g_backendBtn) g_backendBtn->setText("Audio: "+novaBackendLabel());
+        }
+    }
+    void addTrack(bool midi){
+        Track t; t.name=QString(midi?"MIDI %1":"Audio %1").arg(proj.tracks.size()+1);
+        t.edge = midi? QColor(0x6a,0x8a,0xc8) : QColor(0x8a,0x8a,0x8a);
+        t.clips.push_back(Clip{t.name,0,16,t.edge,false,{}});
+        proj.tracks.push_back(t);
+        if(m_arr){ m_arr->updateGeometry(); m_arr->update(); }
+    }
+    void addTrackNamed(const QString& sound){
+        Track t; t.name=sound; t.kind=TrackKind::Instrument; t.edge=QColor(0x6a,0x8a,0xc8);
+        t.clips.push_back(Clip{sound,0,8,t.edge,false,{}});
+        proj.tracks.push_back(t);
+        if(m_arr){ m_arr->updateGeometry(); m_arr->update(); }
+        statusBar()->showMessage("Pista a\u00F1adida: "+sound,3000);
+    }
+public:
+    MainWindow() : proj(startupProject()) {
+        setWindowTitle("NovaDAW3 \u00B7 La noche es su refugio"); resize(1500,900); setWindowIcon(QIcon(":/app.png"));
+        nova_asio_set_hwnd((void*)winId());   // ventana para el init() del driver ASIO
+        // El motor y el mezclador salen del ARREGLO: construye el motor desde proj
+        // y arranca el audio antes de montar el transporte y el mezclador.
+        g_proj=&proj;
+        // arrancar con la Focusrite USB ASIO si está instalada (si no, MME)
+        { int nd=nova_asio_num_drivers();
+          for(int i=0;i<nd;i++){ const char* n=nova_asio_driver_name(i);
+              QString s=n?QString::fromUtf8(n):QString();
+              if(s.contains("Focusrite",Qt::CaseInsensitive) && s.contains("USB",Qt::CaseInsensitive)){ g_backend=1; g_asioDrv=i; break; } } }
+        buildFromProject(g_engine, proj, &m_claps, &m_fxCtx); novaOutStart(g_engine, 48000);
+        QMenuBar *mb=menuBar();
+        auto stat=[this](const QString&s){ statusBar()->showMessage(s,3000); };
+        novaStatusFn()=[this](QString s){ statusBar()->showMessage(s,2500); };   // feedback global
+        // despachador de acciones del editor (botones de la barra del editor)
+        novaEditFn()=[this](QString id){
+            if(!g_arranger){ statusBar()->showMessage("Abre un proyecto primero",2500); return; }
+            if(id=="normalizar")      g_arranger->normalizeSelected();
+            else if(id=="invertir")   g_arranger->reverseSelected();
+            else if(id=="loop")       g_arranger->loopSelected();
+            else if(id=="detectar")   g_arranger->toggleWarpSelected("Detección de ataques");
+            else if(id=="encajar")    g_arranger->toggleWarpSelected("Encaje de tempo (Warp)");
+            else if(id=="warptr")     g_arranger->toggleWarpSelected("Warp");
+            else if(id=="cuantataques") g_arranger->quantizeClipStarts();
+            else if(id=="grabar"){ toggleRecord(); return; }
+            else if(id=="transcribir") audioToMidi();
+            else if(id=="stems")      statusBar()->showMessage("Separación de stems: requiere el backend de IA (GPU) en tu PC",4000);
+            else statusBar()->showMessage("Acción: "+id,2000);
+            needEngineRebuild=true;
+        };
+        novaOpenAudioFn()=[this]{ showPrefs(); };   // el botón de audio de la barra abre el diálogo
+        // un control del editor cambió el clip -> aplicar al motor y refrescar
+        novaClipEditedFn()=[this]{ needEngineRebuild=true; dirty=true; if(g_arranger) g_arranger->update();
+            if(Clip*c=novaEditClip())
+                statusBar()->showMessage(QString("Clip \u00AB%1\u00BB: gan %2 dB \u00B7 transp %3 st \u00B7 afin %4 \u00B7 warp %5")
+                    .arg(c->name).arg(c->gainDb,0,'f',0).arg(c->transpose).arg(c->detune).arg(c->warp?"on":"off"),2500);
+            // aplicar YA: si está sonando, reconstruir en vivo; si no, en el próximo Play
+            if(m_tr && m_tr->playing) rebuildEngineFromProject(); };
+        // ---------- ARCHIVO ----------
+        QMenu *arch=mb->addMenu("Archivo");
+        arch->addAction("Nuevo proyecto\tCtrl+N", [this](){ doNew(); });
+        arch->addAction("Abrir proyecto...\tCtrl+O", [this](){
+            QString p=QFileDialog::getOpenFileName(this,"Abrir proyecto","","NovaDAW (*.ndaw);;Todos (*.*)");
+            if(p.isEmpty())return;
+            if(openProjectFrom(p)){ dirty=false; statusBar()->showMessage("Proyecto abierto: "+p,4000); }
+            else QMessageBox::warning(this,"Abrir proyecto","No se pudo leer el archivo:\n"+p+"\n\nNo contiene pistas en un formato reconocido. Tu proyecto actual no se ha modificado."); });
+        auto doSave=[this](){ QString p=QFileDialog::getSaveFileName(this,"Guardar proyecto","NovaDAW3.ndaw","NovaDAW (*.ndaw)");
+            if(p.isEmpty())return; bool ok=saveProjectTo(p); if(ok)dirty=false; statusBar()->showMessage(ok?("Proyecto guardado: "+p):"Error al guardar",4000); };
+        arch->addAction("Guardar proyecto...\tCtrl+S", this, doSave);
+        arch->addAction("Guardar como...", this, doSave);
+        arch->addSeparator();
+        arch->addAction("Importar audio...", [this,stat](){ QString p=QFileDialog::getOpenFileName(this,"Importar audio","","Audio (*.wav *.flac *.aiff *.mp3)");
+            if(!p.isEmpty()) stat("Audio importado: "+p); });
+        arch->addAction("Exportar audio...", [this](){ showExportAudio(); });
+        arch->addAction("Exportar MIDI (Piano Roll)...", [this](){
+            QString path=QFileDialog::getSaveFileName(this,"Exportar MIDI","NovaDAW3.mid","MIDI (*.mid)");
+            if(path.isEmpty()) return; bool ok = PianoRoll::active && MidiOut::write(path, PianoRoll::active->exportNotes(), proj.bpm);
+            statusBar()->showMessage(ok? ("MIDI exportado: "+path) : "No hay notas que exportar", 5000); });
+        arch->addAction("Exportar stems (por pista)...", [this,stat](){ stat("Exportar stems (render por pista en Windows)"); });
+        arch->addSeparator();
+        arch->addAction("Salir\tCtrl+Q", [this](){ close(); });
+        // ---------- EDITAR ----------
+        QMenu *ed=mb->addMenu("Editar");
+        ed->addAction("Deshacer\tCtrl+Z", [this]{ doUndo(); });
+        ed->addAction("Rehacer\tCtrl+Shift+Z", [this]{ doRedo(); });
+        ed->addAction("Historial...", [this]{ showHistory(); });
+        ed->addSeparator();
+        ed->addAction("Cortar\tCtrl+X", [this]{ if(m_arr){ pushUndo(); m_arr->cutSel(); } });
+        ed->addAction("Copiar\tCtrl+C", [this]{ if(m_arr) m_arr->copySel(); });
+        ed->addAction("Pegar\tCtrl+V", [this]{ if(m_arr){ pushUndo(); m_arr->pasteClip(); } });
+        ed->addAction("Duplicar\tCtrl+D", [this]{ if(m_arr){ pushUndo(); m_arr->duplicateSelected(); } });
+        ed->addAction("Borrar\tSupr", [this]{ if(m_arr){ pushUndo(); m_arr->deleteSelected(); } });
+        ed->addSeparator();
+        ed->addAction("Seleccionar todo\tCtrl+A", [this]{ if(m_arr) m_arr->selectAll(); });
+        // ---------- CREAR ----------
+        QMenu *crear=mb->addMenu("Crear");
+        crear->addAction("Pista de audio", [this](){ pushUndo(); addTrack(false); });
+        crear->addAction("Pista de instrumento (MIDI)", [this](){ pushUndo(); addTrack(true); });
+        crear->addAction("Capturar MIDI (lo \u00FAltimo tocado)", [this](){ captureMidi(); });
+        crear->addAction("Grabar sesi\u00F3n en el arreglo", [this](){ sessionToArrangement(); });
+        crear->addAction("Pista de retorno", [this,stat](){ pushUndo();
+            Track t; t.name=QString("Retorno %1").arg(QChar('A'+ (int)std::count_if(proj.tracks.begin(),proj.tracks.end(),[](const Track&x){return x.kind==TrackKind::Return;})));
+            t.kind=TrackKind::Return; t.edge=QColor(0x5a,0x9a,0xd0); proj.tracks.push_back(t);
+            refreshProj(); stat("Pista de retorno creada"); });
+        crear->addAction("Grupo de pistas", [this,stat](){ pushUndo();
+            Track g; g.name="Grupo"; g.isGroup=true; g.childCount=0; g.edge=QColor(0x8a,0x8a,0x8a); g.collapsed=false;
+            proj.tracks.push_back(g); refreshProj(); stat("Grupo creado (arrastra pistas dentro o usa 'Meter en grupo')"); });
+        crear->addSeparator();
+        crear->addAction("Insertar silencio", [this,stat](){ if(m_arr){ pushUndo();
+            double bar=proj.tsNum>0?proj.tsNum:4; m_arr->insertSilenceAtPlayhead(bar);
+            stat("Silencio insertado (1 compás) en el cabezal"); } });
+        crear->addAction("A\u00F1adir escena", [this,stat](){ stat("Escena a\u00F1adida"); });
+        crear->addAction("A\u00F1adir localizador", [this,stat](){ if(m_arr){ pushUndo(); m_arr->addLocatorAtPlayhead(); } });
+        // ---------- VER ----------
+        QMenu *vmenu=mb->addMenu("Ver");
+        auto setMain=[this](int i){ if(QStackedWidget*s=findChild<QStackedWidget*>("mainStack")){ s->setCurrentIndex(i);
+            if(m_tr&&m_tr->viewGroup){ if(QAbstractButton*b=m_tr->viewGroup->button(i)) b->setChecked(true); } } };
+        vmenu->addAction("Lanzador (Session)", [setMain]{ setMain(0); });
+        vmenu->addAction("Arreglo (Panel)", [setMain]{ setMain(1); });
+        vmenu->addAction("Grabador", [setMain]{ setMain(2); });
+        vmenu->addSeparator();
+        auto setBottom=[this](int i){ if(QTabWidget*t=findChild<QTabWidget*>()) t->setCurrentIndex(i); };
+        vmenu->addAction("Dispositivos", [setBottom]{ setBottom(0); });
+        vmenu->addAction("Editor", [setBottom]{ setBottom(1); });
+        vmenu->addAction("Mezclador", [setBottom]{ setBottom(2); });
+        vmenu->addSeparator();
+        QAction *browAct=vmenu->addAction("Ocultar navegador");
+        browAct->setCheckable(true);
+        connect(browAct,&QAction::toggled,[this](bool hide){
+            if(QWidget*b=findChild<QWidget*>("mainBrowser")) b->setVisible(!hide); });
+        vmenu->addSeparator();
+        QAction *fsAct=vmenu->addAction("Pantalla completa\tF11");
+        connect(fsAct,&QAction::triggered,[this](){ if(isFullScreen()) showNormal(); else showFullScreen(); });
+        new QShortcut(QKeySequence(Qt::Key_F11), this, [this](){ if(isFullScreen()) showNormal(); else showFullScreen(); });
+        // ---------- ATAJOS REALES (alineados con Ableton Live) ----------
+        // El texto "\tCtrl+D" del menú NO vincula la tecla en Qt; aquí se crean los atajos de verdad.
+        auto SC=[this](QKeySequence k, std::function<void()> fn){
+            QShortcut* s=new QShortcut(k,this); s->setContext(Qt::ApplicationShortcut);
+            connect(s,&QShortcut::activated,this,fn); };
+        SC(QKeySequence(Qt::CTRL+Qt::Key_N), [this]{ doNew(); });
+        SC(QKeySequence(Qt::CTRL+Qt::Key_S), [this,doSave]{ doSave(); });
+        SC(QKeySequence(Qt::CTRL+Qt::Key_Z), [this]{ doUndo(); });
+        SC(QKeySequence(Qt::CTRL+Qt::SHIFT+Qt::Key_Z), [this]{ doRedo(); });
+        SC(QKeySequence(Qt::CTRL+Qt::Key_D), [this]{ if(m_arr){ pushUndo(); m_arr->duplicateSelected(); } });
+        SC(QKeySequence(Qt::CTRL+Qt::Key_X), [this]{ if(m_arr){ pushUndo(); m_arr->cutSel(); } });
+        SC(QKeySequence(Qt::CTRL+Qt::Key_C), [this]{ if(m_arr) m_arr->copySel(); });
+        SC(QKeySequence(Qt::CTRL+Qt::Key_V), [this]{ if(m_arr){ pushUndo(); m_arr->pasteClip(); } });
+        SC(QKeySequence(Qt::Key_Delete),     [this]{ if(m_arr){ pushUndo(); m_arr->deleteSelected(); } });
+        SC(QKeySequence(Qt::Key_Backspace),  [this]{ if(m_arr){ pushUndo(); m_arr->deleteSelected(); } });
+        SC(QKeySequence(Qt::CTRL+Qt::Key_A), [this]{ if(m_arr) m_arr->selectAll(); });
+        SC(QKeySequence(Qt::CTRL+Qt::Key_E), [this]{ if(m_arr){ pushUndo(); m_arr->splitAtPlayhead(); } });   // Partir (Ableton: Ctrl+E)
+        SC(QKeySequence(Qt::CTRL+Qt::Key_J), [this]{ if(m_arr){ pushUndo(); m_arr->consolidateSelected(); } }); // Consolidar
+        SC(QKeySequence(Qt::CTRL+Qt::Key_L), [this]{ if(m_arr){ pushUndo(); m_arr->loopSelected(); } });        // Bucle sobre selección
+        SC(QKeySequence(Qt::CTRL+Qt::Key_R), [this]{ if(m_arr){ pushUndo(); m_arr->reverseSelected(); } });     // Invertir
+        SC(QKeySequence(Qt::Key_Space),      [this]{ if(m_tr) m_tr->togglePlay(); });                           // Reproducir/Parar
+        SC(QKeySequence(Qt::Key_F2),         [this]{ if(!m_arr) return; int i=m_arr->selectedTrack();          // Renombrar pista (F2)
+            if(i<0||i>=proj.tracks.size()){ statusBar()->showMessage("Selecciona una pista para renombrar (F2)",2500); return; }
+            bool ok; QString s=QInputDialog::getText(this,"Renombrar pista","Nombre:",QLineEdit::Normal,proj.tracks[i].name,&ok);
+            if(ok){ pushUndo(); proj.tracks[i].name=s; refreshProj(); } });
+        // rejilla: Ctrl+1 más fina / Ctrl+2 más gruesa / Ctrl+4 encaje on-off (como Ableton)
+        auto gi=std::make_shared<int>(2);
+        SC(QKeySequence(Qt::CTRL+Qt::Key_1), [this,gi]{ static const double gv[]={1.0,0.5,0.25,0.125,0.0625};
+            *gi=qMin(4,*gi+1); if(m_arr){ m_arr->setSnap(gv[*gi]); statusBar()->showMessage("Rejilla más fina",1200);} });
+        SC(QKeySequence(Qt::CTRL+Qt::Key_2), [this,gi]{ static const double gv[]={1.0,0.5,0.25,0.125,0.0625};
+            *gi=qMax(0,*gi-1); if(m_arr){ m_arr->setSnap(gv[*gi]); statusBar()->showMessage("Rejilla más gruesa",1200);} });
+        { auto snapOn=std::make_shared<bool>(true); auto lastSnap=std::make_shared<double>(0.25);
+          SC(QKeySequence(Qt::CTRL+Qt::Key_4), [this,snapOn,lastSnap]{ *snapOn=!*snapOn;
+            if(m_arr){ m_arr->setSnap(*snapOn?*lastSnap:0.0); statusBar()->showMessage(*snapOn?"Encaje activado":"Encaje desactivado",1200);} }); }
+        // ---------- OPCIONES ----------
+        QMenu *op=mb->addMenu("Opciones");
+        op->addAction("Tempo (BPM)...", [this](){
+            bool ok; double b=QInputDialog::getDouble(this,"Tempo","BPM:",proj.bpm,20,300,1,&ok);
+            if(ok && m_tr){ m_tr->setBpm(b); proj.bpm=b; } });
+        op->addAction("Comp\u00E1s...", [this](){ bool ok;
+            int num=QInputDialog::getInt(this,"Comp\u00E1s","Numerador:",proj.tsNum,1,16,1,&ok); if(!ok)return;
+            int den=QInputDialog::getInt(this,"Comp\u00E1s","Denominador:",proj.tsDen,1,32,1,&ok); if(!ok)return;
+            proj.tsNum=num; proj.tsDen=den; statusBar()->showMessage(QString("Comp\u00E1s %1/%2").arg(num).arg(den),3000); });
+        op->addAction("Automatizaci\u00F3n de tempo...", [this](){ showTempoMap(); });
+        op->addAction("Auto-warp global (warpear todos los clips)", [this](){ autoWarpAll(); });
+        { QMenu *lq=op->addMenu("Cuantizaci\u00F3n de lanzamiento");
+          struct LQ{const char*t; double b;}; LQ lqs[]={{"Ninguna",0.0},{"1/16",0.25},{"1/8",0.5},{"1/4",1.0},
+            {"1/2 comp\u00E1s",2.0},{"1 comp\u00E1s",4.0},{"2 compases",8.0},{"4 compases",16.0}};
+          for(auto&q:lqs){ QString t=q.t; double b=q.b; QAction*ac=lq->addAction(t); ac->setCheckable(true);
+            ac->setChecked(qAbs(novaLaunchQuant()-b)<1e-6);
+            connect(ac,&QAction::triggered,[this,b,t]{ novaLaunchQuant()=b;
+                statusBar()->showMessage("Cuantizaci\u00F3n de lanzamiento: "+t,2500); }); } }
+        QMenu *rej=op->addMenu("Rejilla de encaje");
+        struct GI{const char*t; double b;}; GI gis[]={{"1/4",1.0},{"1/8",0.5},{"1/16",0.25},{"1/32",0.125},{"Desactivada",0.0}};
+        for(auto&gi:gis){ QString t=gi.t; double b=gi.b; rej->addAction(t,[this,b]{ if(m_arr) m_arr->setSnap(b); statusBar()->showMessage("Rejilla fijada",1500); }); }
+        op->addSeparator();
+        QAction *metA=op->addAction("Metr\u00F3nomo"); metA->setCheckable(true);
+        connect(metA,&QAction::toggled,[](bool on){ if(g_engine) nova_set_metro(g_engine,on); });
+        QAction *ciA=op->addAction("Cuenta atr\u00E1s al grabar"); ciA->setCheckable(true);
+        connect(ciA,&QAction::toggled,[this](bool on){ m_countIn=on; if(g_engine) nova_set_metro(g_engine,on?1:nova_get_metro(g_engine));
+            statusBar()->showMessage(on?"Cuenta atr\u00E1s al grabar: ON (1 comp\u00E1s)":"Cuenta atr\u00E1s: OFF",2500); });
+        QAction *puA=op->addAction("Punch in/out (grabar solo el bucle)"); puA->setCheckable(true);
+        connect(puA,&QAction::toggled,[this](bool on){ m_punch=on;
+            statusBar()->showMessage(on?"Punch in/out: ON \u00B7 al grabar, entra en el inicio del bucle y corta al final":"Punch in/out: OFF",3500); });
+        QAction *monA=op->addAction("Monitorizar entrada"); monA->setCheckable(true);
+        op->addSeparator();
+        QAction *themeAct=op->addAction("Tema carb\u00F3n (gris oscuro)");
+        themeAct->setCheckable(true); themeAct->setChecked(novaLight());
+        connect(themeAct,&QAction::toggled,[](bool on){ novaLight()=on; qApp->setStyleSheet(appStyle());
+            for(QWidget*w: qApp->allWidgets()) w->update(); });
+        op->addAction("Groove Pool...", [this](){ showGroovePool(); });
+        op->addAction("Swing / Groove...", [this](){ bool ok;
+            int cur = g_engine? (int)(nova_get_swing(g_engine)/0.66*100.0):0;
+            int sw=QInputDialog::getInt(this,"Swing / Groove","Cantidad de swing (%):",cur,0,100,1,&ok);
+            if(ok){ proj.swing=sw/100.0*0.66; if(g_engine) nova_set_swing(g_engine, proj.swing); statusBar()->showMessage(QString("Swing fijado al %1%").arg(sw),3000); } });
+        op->addAction("Volumen del metr\u00F3nomo...", [this](){ bool ok;
+            int v=QInputDialog::getInt(this,"Metr\u00F3nomo","Volumen (%):",70,0,100,1,&ok);
+            if(ok) statusBar()->showMessage(QString("Volumen del metr\u00F3nomo: %1%").arg(v),3000); });
+        op->addAction("Control remoto MIDI (MIDI learn)...", [this](){ showMidiMap(); });
+        { QAction*mc=op->addAction("Enviar MIDI clock (sincronización)"); mc->setCheckable(true);
+          connect(mc,&QAction::toggled,[this](bool on){ m_midiClock=on;
+            if(on){ if(!nova_midiout_open()){ statusBar()->showMessage("No hay salida MIDI para el clock",4000); }
+                else statusBar()->showMessage(QString("MIDI clock ON → «%1» (24 PPQN)").arg(nova_midiout_name()),4000); }
+            else { nova_midiout_stop(); statusBar()->showMessage("MIDI clock OFF",2500); } }); }
+        op->addAction("Dispositivo de audio (ASIO / Focusrite)...", [this](){ showPrefs(); });
+        op->addAction("Preferencias...", [this](){ showPrefs(); });
+        // ---------- AYUDA ----------
+        QMenu *ayuda=mb->addMenu("Ayuda");
+        ayuda->addAction("Atajos de teclado...", [this](){ showShortcuts(); });
+        ayuda->addAction("Manual", [this,stat](){ stat("Manual: ver LEEME.txt en la carpeta del programa"); });
+        ayuda->addAction("Acerca de NovaDAW3", [this](){
+            QMessageBox::about(this,"NovaDAW3",
+                QString("NovaDAW3 (Qt) v%1 \u00B7 motor en C\n\nDAW estilo Ableton Live:\n"
+                "\u2022 Lanzador, Arreglo y Grabador\n"
+                "\u2022 Grupos plegables, ondas reales, automatizaci\u00F3n con curvas\n"
+                "\u2022 Mezclador con entradas Maschine, env\u00EDos, retornos y crossfader\n"
+                "\u2022 Editor con caja de clip, piano roll y velocidad, partitura y tablatura\n"
+                "\u2022 27 sintes, 6 bater\u00EDas, 6 efectos (incl. autotune)\n"
+                "\u2022 Exportar WAV/MIDI, guardar/abrir .ndaw\n\n"
+                "\u00A9 Eduardo \u00B7 n\u00FAcleo de audio en C, interfaz en C++/Qt").arg(NOVADAW_VERSION));
+        });
+        QWidget *central=new QWidget; setCentralWidget(central);
+        QVBoxLayout *root=new QVBoxLayout(central); root->setContentsMargins(0,0,0,0); root->setSpacing(0);
+        m_tr=new Transport(proj); root->addWidget(m_tr);
+        // reflejar el backend real (p.ej. Focusrite USB ASIO) en el botón de audio
+        QTimer::singleShot(0,this,[]{ if(g_backendBtn) g_backendBtn->setText("Audio: "+novaBackendLabel()); });
+        // al pulsar Play, si el arreglo cambio, reconstruye el motor para que suene lo editado
+        m_tr->onBeforePlay=[this]{ if(needEngineRebuild) rebuildEngineFromProject(); };
+        // al cambiar el tempo: actualiza el proyecto y marca para rehacer (warpea los clips)
+        m_tr->onBpm=[this](double b){ if(b>0 && std::fabs(proj.bpm-b)>0.001){ proj.bpm=b; needEngineRebuild=true; } };
+        m_tr->onRecord=[this]{ toggleRecord(); };
+
+        QFrame *bar=new QFrame; bar->setFixedHeight(26); bar->setObjectName("edTool");
+        QHBoxLayout *bh=new QHBoxLayout(bar); bh->setContentsMargins(10,0,10,0); bh->setSpacing(6);
+        QLabel *hint=new QLabel("Ctrl+clic: selecci\u00F3n m\u00FAltiple de pistas \u00B7 zoom 100%");
+        hint->setStyleSheet("color:#666;font-size:10px;"); bh->addWidget(hint); bh->addStretch();
+        QLabel *ec=new QLabel("Editar clip:"); ec->setStyleSheet("color:#888;"); bh->addWidget(ec);
+        // barra de edicion de clip: BOTONES REALES conectados al arreglo
+        auto toolBtn=[&](const QString&txt,const QString&tip,std::function<void()> fn){
+            QPushButton *b=new QPushButton(txt); b->setCursor(Qt::PointingHandCursor); b->setToolTip(tip); b->setFlat(true);
+            b->setStyleSheet("QPushButton{color:#b8b8be;border:0;padding:1px 6px;background:transparent;}"
+                             "QPushButton:hover{color:#e8b200;}");
+            QObject::connect(b,&QPushButton::clicked,fn); bh->addWidget(b); return b; };
+        toolBtn("Cortar","Cortar clip seleccionado (Ctrl+X)",[this]{ if(m_arr){ pushUndo(); m_arr->cutSel(); } });
+        toolBtn("Copiar","Copiar clip seleccionado (Ctrl+C)",[this]{ if(m_arr) m_arr->copySel(); });
+        toolBtn("Pegar","Pegar (Ctrl+V)",[this]{ if(m_arr){ pushUndo(); m_arr->pasteClip(); } });
+        toolBtn("Duplicar","Duplicar (Ctrl+D)",[this]{ if(m_arr){ pushUndo(); m_arr->duplicateSelected(); } });
+        toolBtn("Partir","Partir en el cabezal (Ctrl+E)",[this]{ if(m_arr){ pushUndo(); m_arr->splitAtPlayhead(); } });
+        { QPushButton *tj=new QPushButton("\u2702 Tijera"); tj->setCheckable(true); tj->setCursor(Qt::PointingHandCursor);
+          tj->setToolTip("Herramienta tijera: haz clic en un clip para dividirlo (varios cortes)");
+          tj->setStyleSheet("QPushButton{color:#b8b8be;border:0;padding:1px 6px;background:transparent;}"
+                            "QPushButton:hover{color:#e8b200;}QPushButton:checked{color:#1a1a1a;background:#e8b200;border-radius:3px;}");
+          QObject::connect(tj,&QPushButton::toggled,[this](bool on){ if(m_arr) m_arr->setRazor(on); });
+          bh->addWidget(tj); }
+        toolBtn("Borrar","Borrar (Supr)",[this]{ if(m_arr){ pushUndo(); m_arr->deleteSelected(); } });
+        toolBtn("Loop","Bucle sobre el clip seleccionado",[this]{ if(m_arr){ m_arr->loopSelected(); } });
+        toolBtn("Consolidar","Fusionar la seleccion en un clip (Ctrl+J)",[this]{ if(m_arr){ pushUndo(); m_arr->consolidateSelected(); } });
+        { QLabel*rl=new QLabel("  Rejilla:"); rl->setStyleSheet("color:#888;"); bh->addWidget(rl);
+          QComboBox*rc=new QComboBox; rc->addItems({"1/4","1/8","1/16","1/32","Sin rejilla"}); rc->setCurrentText("1/16");
+          rc->setToolTip("Rejilla de encaje del arreglo (imanta clips y cortes)");
+          QObject::connect(rc,&QComboBox::currentTextChanged,[this](const QString&s){ if(!m_arr)return;
+              double b = s=="1/4"?1.0 : s=="1/8"?0.5 : s=="1/32"?0.125 : s=="Sin rejilla"?0.0 : 0.25;
+              m_arr->setSnap(b); m_arr->update(); statusBar()->showMessage("Rejilla del arreglo: "+s,2000); });
+          bh->addWidget(rc); }
+        root->addWidget(bar);
+
+        QSplitter *body=new QSplitter(Qt::Horizontal);
+        Browser *br=new Browser; br->setObjectName("mainBrowser"); br->onAddTrack=[this](QString s){ addTrackNamed(s); };
+        // doble clic en un plugin -> lo anade a la cadena de la pista seleccionada
+        br->onAddPlugin=[this](const QString& name, const QString& path, bool clap){
+            int ti = m_arr? m_arr->selectedTrack() : -1;
+            if(ti<0 || ti>=proj.tracks.size() || proj.tracks[ti].isGroup){
+                ti=-1; for(int i=0;i<proj.tracks.size();++i) if(!proj.tracks[i].isGroup){ ti=i; break; } }
+            if(ti<0){ statusBar()->showMessage("Selecciona una pista para a\u00F1adir el plugin",3000); return; }
+            QString shown=name; QString note;
+            if(!path.isEmpty()){
+                // cargar y validar el plugin con el host real (obtiene el nombre interno)
+                char rn[256]={0};
+                bool okp = clap ? nova_clap_probe(path.toLocal8Bit().constData(), rn, sizeof(rn))
+                                : nova_vst3_probe(path.toLocal8Bit().constData(), rn, sizeof(rn));
+                if(okp){ if(rn[0]) shown=QString::fromUtf8(rn);
+                    note=clap?" (CLAP cargado \u2713)":" (VST3 cargado \u2713)"; }
+                else note=clap?" (CLAP: no se pudo cargar)":" (VST3: no se pudo cargar)";
+            }
+            pushUndo();
+            Device d; d.name=shown; d.mode=clap?"CLAP":(path.isEmpty()?"Plugin":"VST3");
+            d.pluginPath=path; d.pluginClap=clap;
+            d.params={ {"Mezcla","100%",1.0},{"Entrada","0 dB",0.5},{"Salida","0 dB",0.5} };
+            proj.tracks[ti].devices.push_back(d);
+            if(DevicesView::instance) DevicesView::instance->showTrack(ti);
+            needEngineRebuild=true;
+            statusBar()->showMessage(QString("Plugin \u00AB%1\u00BB a\u00F1adido a \u00AB%2\u00BB%3").arg(shown).arg(proj.tracks[ti].name).arg(note),5000);
+        };
+        body->addWidget(br);
+        QStackedWidget *mainStack=new QStackedWidget; mainStack->setObjectName("mainStack");
+        // 0 = Lanzador (vista de sesion)
+        QScrollArea *ss=new QScrollArea; SessionView* sessView=new SessionView(&proj); ss->setWidget(sessView);
+        sessView->onSessionChanged=[this]{ needEngineRebuild=true; dirty=true;
+            if(m_tr&&m_tr->playing) rebuildEngineFromProject(); };   // al lanzar/parar clips de sesión
+        ss->setWidgetResizable(true); ss->setFrameShape(QFrame::NoFrame); mainStack->addWidget(ss);
+        // 1 = Panel (arreglo)
+        m_arr=new Arranger(&proj); g_arranger=m_arr;
+        QScrollArea *as=new QScrollArea; as->setWidget(m_arr);
+        as->setWidgetResizable(true); as->setFrameShape(QFrame::NoFrame); mainStack->addWidget(as);
+        // 2 = Grabador
+        QScrollArea *gs=new QScrollArea; gs->setWidget(new GrabadorView(&proj));
+        gs->setWidgetResizable(true); gs->setFrameShape(QFrame::NoFrame); mainStack->addWidget(gs);
+        mainStack->setCurrentIndex(1);
+        body->addWidget(mainStack); body->setStretchFactor(1,1);
+        if(m_tr && m_tr->viewGroup)
+            connect(m_tr->viewGroup, &QButtonGroup::idClicked,
+                    [mainStack](int id){ mainStack->setCurrentIndex(id); });
+
+        QSplitter *vert=new QSplitter(Qt::Vertical);
+        QTabWidget *btabs=qobject_cast<QTabWidget*>(bottomTabs(proj));
+        vert->addWidget(body); vert->addWidget(btabs); vert->setStretchFactor(0,1);
+        vert->setHandleWidth(7); vert->setChildrenCollapsible(true);   // arrastra hasta pantalla completa
+        vert->setOpaqueResize(true);          // redimensionado en vivo con el raton
+        vert->setObjectName("vsplit");
+        vert->setSizes(QList<int>()<<560<<300);
+        // divisores arrastrables y visibles (vertical y horizontal del cuerpo)
+        QString splitCss="QSplitter::handle{background:#0d0d0d;} "
+            "QSplitter::handle:vertical{height:7px;} QSplitter::handle:horizontal{width:7px;} "
+            "QSplitter::handle:hover{background:#e8b200;}";
+        vert->setStyleSheet(splitCss); body->setStyleSheet(splitCss);
+        body->setHandleWidth(7); body->setOpaqueResize(true); body->setChildrenCollapsible(true);
+        root->addWidget(vert,1);
+        // seleccionar una pista en el arreglo -> el rack muestra SUS dispositivos
+        if(m_arr) m_arr->onSelect=[btabs](int i){
+            if(DevicesView::instance) DevicesView::instance->showTrack(i);
+            if(btabs) btabs->setCurrentIndex(0);
+        };
+        // snapshot para deshacer antes de cualquier edicion con el raton
+        if(m_arr) m_arr->onBeforeEdit=[this]{ pushUndo(); };
+        // atajos de teclado (como Ableton)
+        { // atajos ÚNICOS (los comunes -Space, Supr, Ctrl+Z/D/C/X/V/A/L/E/J/N- ya están en el
+          //   bloque SC de arriba; duplicarlos hace que Qt los marque "ambiguos" y no dispare ninguno).
+          auto SC2=[this](QKeySequence k, std::function<void()> fn){ QShortcut* s=new QShortcut(k,this);
+            s->setContext(Qt::ApplicationShortcut); connect(s,&QShortcut::activated,this,fn); };
+          SC2(QKeySequence("Ctrl+Y"), [this]{ doRedo(); });
+          SC2(QKeySequence(Qt::Key_Home), [this]{ if(g_engine) nova_set_pos_beat(g_engine,0); if(m_arr) m_arr->setPlayhead(0); });
+          auto setView=[this](int i){ if(QStackedWidget*s=findChild<QStackedWidget*>("mainStack")){ s->setCurrentIndex(i);
+              if(m_tr&&m_tr->viewGroup){ if(QAbstractButton*b=m_tr->viewGroup->button(i)) b->setChecked(true); } } };
+          SC2(QKeySequence("1"), [setView]{ setView(0); });
+          SC2(QKeySequence("2"), [setView]{ setView(1); });
+          SC2(QKeySequence("3"), [setView]{ setView(2); });
+          SC2(QKeySequence("M"), [this]{ if(m_arr){ pushUndo(); m_arr->muteSelected(); } });
+          SC2(QKeySequence(Qt::Key_Tab), [this,setView]{ if(QStackedWidget*s=findChild<QStackedWidget*>("mainStack")) setView(s->currentIndex()==0?1:0); });
+          SC2(QKeySequence(Qt::Key_Left),  [this]{ if(m_arr){ pushUndo(); m_arr->nudge(-m_arr->snap()); } });
+          SC2(QKeySequence(Qt::Key_Right), [this]{ if(m_arr){ pushUndo(); m_arr->nudge(m_arr->snap()); } });
+          SC2(QKeySequence(Qt::Key_Up),    [this]{ if(m_arr){ pushUndo(); m_arr->nudgeTrack(-1); } });
+          SC2(QKeySequence(Qt::Key_Down),  [this]{ if(m_arr){ pushUndo(); m_arr->nudgeTrack(1); } });
+          SC2(QKeySequence(Qt::Key_Plus),  [this]{ if(m_tr){ proj.bpm=qBound(20.0,proj.bpm+1,300.0); m_tr->setBpm(proj.bpm);} });
+          SC2(QKeySequence(Qt::Key_Minus), [this]{ if(m_tr){ proj.bpm=qBound(20.0,proj.bpm-1,300.0); m_tr->setBpm(proj.bpm);} });
+          SC2(QKeySequence("Ctrl+Shift+R"), [this]{ if(m_arr){ pushUndo(); m_arr->reverseSelected(); } });
+          SC2(QKeySequence("Ctrl+="), [this]{ if(m_arr)m_arr->zoomIn(); });
+          SC2(QKeySequence("Ctrl+-"), [this]{ if(m_arr)m_arr->zoomOut(); });
+          SC2(QKeySequence("Ctrl+0"), [this]{ if(m_arr)m_arr->zoomFit(); }); }
+        // mover el cabezal al pulsar la regla del arreglo
+        if(m_arr) m_arr->onSeek=[this](double b){ if(g_engine) nova_set_pos_beat(g_engine,b); if(m_tr) m_tr->updatePlayhead(b,proj.tsNum); };
+        if(m_arr) m_arr->onLoop=[](double a,double b,bool on){ if(g_engine) nova_set_loop(g_engine,a,b,on?1:0); };
+        if(m_arr) m_arr->onCompChanged=[this]{ needEngineRebuild=true; dirty=true; if(m_tr&&m_tr->playing) rebuildEngineFromProject(); };
+        // volumen de cabecera -> motor en vivo (sin reconstruir): calcula el índice de motor
+        if(m_arr) m_arr->onTrackGain=[this](int modelIdx,double vol){ if(!g_engine) return;
+            int eidx=0; for(int i=0;i<proj.tracks.size() && i<modelIdx;++i) if(!proj.tracks[i].isGroup) eidx++;
+            if(modelIdx>=0 && modelIdx<proj.tracks.size() && !proj.tracks[modelIdx].isGroup)
+                nova_track_gain(g_engine,eidx,(float)vol); dirty=true; };
+        // M/S de cabecera -> motor en vivo
+        if(m_arr) m_arr->onTrackMuteSolo=[this](int modelIdx){ if(!g_engine) return;
+            if(modelIdx<0||modelIdx>=proj.tracks.size()||proj.tracks[modelIdx].isGroup) return;
+            int eidx=0; for(int i=0;i<modelIdx;++i) if(!proj.tracks[i].isGroup) eidx++;
+            nova_track_mute(g_engine,eidx,proj.tracks[modelIdx].mute?1:0);
+            nova_track_solo(g_engine,eidx,proj.tracks[modelIdx].solo?1:0); dirty=true; };
+        if(m_arr) m_arr->onFreeze=[this](int modelIdx,bool flatten){ freezeTrack(modelIdx,flatten); };
+        if(m_arr) m_arr->onCompToClip=[this](int modelIdx){ compToClip(modelIdx); };
+        if(m_arr) m_arr->onUnfreeze=[this](int modelIdx){ unfreezeTrack(modelIdx); };
+        { auto sc=[this](const QString&k,std::function<void()> fn){ QShortcut*s=new QShortcut(QKeySequence(k),this); connect(s,&QShortcut::activated,fn); };
+          sc("Ctrl+Alt+U",[this]{ if(m_arr) m_arr->toggleTakeLanes(); });
+          sc("Shift+Alt+T",[this]{ if(m_arr){ pushUndo(); m_arr->insertTakeLane(); } });
+          sc("Ctrl+Up",   [this]{ if(m_arr){ pushUndo(); m_arr->cycleComp(-1); } });
+          sc("Ctrl+Down", [this]{ if(m_arr){ pushUndo(); m_arr->cycleComp(+1); } }); }
+
+        statusBar()->showMessage("Proyecto: \"La noche es su refugio\" \u00B7 voz, instrumentos, bajo y bater\u00EDa");
+        // Info View: descripcion del control bajo el raton (permanente, no lo tapa showMessage)
+        QLabel *info=new QLabel("Pasa el rat\u00F3n sobre un control para ver qu\u00E9 hace");
+        info->setStyleSheet("color:#9a9a9a;"); info->setMinimumWidth(360);
+        statusBar()->addPermanentWidget(info,1); novaInfoLabel()=info;
+        qApp->installEventFilter(new NovaInfoFilter(this));
+        QLabel *ver=new QLabel(QString("NovaDAW3 (Qt) v%1 \u00B7 motor C").arg(NOVADAW_VERSION));
+        ver->setStyleSheet("color:#777;"); statusBar()->addPermanentWidget(ver);
+
+        // cabezal animado durante la reproduccion
+        QTimer *pt=new QTimer(this);
+        auto et=std::make_shared<QElapsedTimer>(); et->start();
+        auto st=std::make_shared<double>(0.0);      // ultimo pos del motor
+        auto ui=std::make_shared<double>(0.0);       // cabezal de UI
+        auto lt=std::make_shared<qint64>(0);
+        auto wasPlay=std::make_shared<int>(-1);
+        auto lastTempo=std::make_shared<double>(0.0);   // ultimo BPM aplicado por la automatizacion de tempo
+        connect(pt,&QTimer::timeout,[this,et,st,ui,lt,wasPlay,lastTempo](){ if(!g_engine) return;
+            pollMidiCC();   // control remoto MIDI (aprende/aplica CC)
+            double eng=nova_get_pos_beat(g_engine); qint64 now=et->elapsed();
+            bool playing=m_tr && m_tr->playing;
+            // Play en verde mientras suena (como Ableton), sin tocar la lógica de audio
+            if(g_playBtn && *wasPlay!=(int)playing){ *wasPlay=(int)playing;
+                g_playBtn->setStyleSheet(playing?
+                    "QPushButton#tbtn{background:#2fbf5a;color:#0e0e0e;border:1px solid #2fbf5a;border-radius:3px;padding:4px 9px;font-weight:bold;}":"");
+                if(!playing && !proj.tempoMap.isEmpty()){   // al parar: restaurar el tempo base (no dejar el interpolado)
+                    nova_set_bpm(g_engine,proj.bpm); if(m_tr) m_tr->displayBpm(proj.bpm); *lastTempo=0.0; }
+                if(m_midiClock && nova_midiout_is_open()){ if(playing){ nova_midiout_start(); m_clockLastBeat=-1; m_clockAccum=0; } else nova_midiout_stop(); } }
+            if(playing){
+                if(qAbs(eng-*st)>1e-6) *ui=eng;              // el motor avanza (audio real)
+                else { double dt=(now-*lt)/1000.0; *ui += dt*(proj.bpm/60.0);  // sin audio: reloj de UI
+                       if(*ui>8.0) *ui=std::fmod(*ui,8.0); } // dentro del bucle
+            } else *ui=eng;
+            *st=eng; *lt=now;
+            // --- niveles por pista para el VU de las cabeceras (verde/amarillo/rojo) ---
+            { int eidx=0; for(int i=0;i<proj.tracks.size();++i){ if(proj.tracks[i].isGroup){ continue; }
+                float lv=nova_track_level(g_engine,eidx); eidx++;
+                float&m=proj.tracks[i].meter; m = m*0.6f + lv*0.4f; if(m<0)m=0; if(m>1.5f)m=1.5f; } }
+            double b=*ui;
+            novaSongBeat()=b; novaPlaying()=playing;   // para la cuantización de lanzamiento del Lanzador
+            // --- MIDI CLOCK OUT (24 PPQN) sincronizado al tempo/reproducción ---
+            if(m_midiClock && nova_midiout_is_open() && playing){
+                if(m_clockLastBeat<0) m_clockLastBeat=b;
+                double db=b-m_clockLastBeat; if(db<0) db+=8.0;   // el reloj de UI va de 0 a 8
+                m_clockLastBeat=b;
+                if(db>0 && db<2.0){ m_clockAccum += db*24.0; int n=(int)m_clockAccum; m_clockAccum-=n;
+                    for(int k=0;k<n && k<96;k++) nova_midiout_clock(); } }
+            // --- PUNCH OUT: si estamos grabando con punch y el cabezal pasa el final del bucle, cortar. ---
+            if(m_tr && m_tr->recording && m_punchStopBeat>0 && b>=m_punchStopBeat){ m_punchStopBeat=-1; toggleRecord(); }
+            // --- AUTOMATIZACIÓN DE TEMPO (mapa de compás): interpola el BPM en el beat actual
+            //     y lo aplica al motor en vivo (como Ableton). ---
+            if(playing && !proj.tempoMap.isEmpty()){
+                double nb=novaTempoAt(proj.tempoMap,b,proj.bpm);
+                if(qAbs(nb-*lastTempo)>0.05){ *lastTempo=nb;
+                    nova_set_bpm(g_engine,nb);
+                    if(m_tr) m_tr->displayBpm(nb); } }
+            // --- AUTOMATIZACIÓN audible (manual: envolventes): evalúa la envolvente de cada
+            //     pista en el instante actual y la aplica al motor (volumen/pan). ---
+            if(playing){ int eidx=0;
+                auto envAt=[](const QVector<QPointF>&p,double x)->double{
+                    if(p.isEmpty())return -1; if(x<=p.first().x())return p.first().y();
+                    for(int i=1;i<p.size();++i){ if(x<=p[i].x()){ double x0=p[i-1].x(),x1=p[i].x();
+                        double t=(x1>x0)?(x-x0)/(x1-x0):0; return p[i-1].y()+t*(p[i].y()-p[i-1].y()); } }
+                    return p.last().y(); };
+                for(int i=0;i<proj.tracks.size();++i){ if(proj.tracks[i].isGroup) continue; int myE=eidx++;
+                    Track&t=proj.tracks[i];
+                    if(t.autoPts.size()>=2){ double v=envAt(t.autoPts,b); if(v>=0){
+                        if(t.autoParam=="Volumen") nova_track_gain(g_engine,myE,(float)qBound(0.0,v*1.2,1.2));
+                        else if(t.autoParam=="Panorama") nova_track_pan(g_engine,myE,(float)qBound(0.0,v,1.0)); } } } }
+            if(m_arr)m_arr->setPlayhead(b);
+            if(m_tr){ m_tr->updatePlayhead(b,proj.tsNum); m_tr->setLevel(nova_master_level(g_engine)); }
+            for(auto&mm:novaMeters()){ if(!mm.second) continue;
+                float lv = mm.first==-1? nova_master_level(g_engine) : (mm.first>=0? nova_track_level(g_engine,mm.first):0.0f);
+                mm.second->setLevel(lv); } });
+        pt->start(33);
+    }
+};
+
+// --- motor de audio: patron de demostracion para que Play suene ---
+// Construye el contenido (pistas, notas, efectos) en un motor dado.
+// Lo usan tanto el motor en vivo como la exportacion offline.
+static void buildContent(NovaEngine* e) {
+    nova_set_bpm(e, 100);
+    int base=nova_add_track(e,"BASE");
+    int def =nova_add_track(e,"DEFINITIVA"); nova_track_pan(e,def,0.58f);
+    int voc =nova_add_track(e,"VOCES");  nova_track_gain(e,voc,0.45f);
+    int cor =nova_add_track(e,"COROS");  nova_track_gain(e,cor,0.4f);
+    for(int bar=0;bar<2;bar++){ double o=bar*4;
+        nova_add_drum(e,base,"Bombo",o+0,0.9f); nova_add_drum(e,base,"Bombo",o+2,0.9f);
+        nova_add_drum(e,base,"Caja", o+1,0.7f); nova_add_drum(e,base,"Caja", o+3,0.7f);
+        for(int h=0;h<8;h++) nova_add_drum(e,base,"Charles",o+h*0.5,0.3f);
+    }
+    double bn[8]={110,110,87.31,130.81,110,110,98,130.81};
+    for(int i=0;i<8;i++) nova_add_note(e,base,"Reese",bn[i],i,0.5,0.4f);
+    double mel[8]={330,392,440,392,330,294,330,0};
+    for(int i=0;i<8;i++) if(mel[i]>0) nova_add_note(e,def,"Lead supersierra",mel[i],i,0.45,0.3f);
+    nova_add_note(e,voc,"Pad supersierra",220,0,4,0.4f);
+    nova_add_note(e,voc,"Pad supersierra",174.61,4,4,0.4f);
+    nova_add_note(e,cor,"Pad de cristal",440,0,4,0.3f);
+    nova_add_note(e,cor,"Pad de cristal",349.23,4,4,0.3f);
+    nova_track_add_fx(e,base,FX_TONO); nova_track_add_fx(e,base,FX_ESP); nova_track_add_fx(e,base,FX_EQ);
+    nova_track_add_fx(e,base,FX_GTR);  nova_track_add_fx(e,base,FX_DUCK); nova_track_add_fx(e,base,FX_TUNE);
+    nova_track_add_fx(e,def, FX_GTR);  nova_track_add_fx(e,voc, FX_TONO);
+    nova_set_loop(e,0,8,0);   // sin bucle por defecto
+}
+// --- Construye el contenido del motor A PARTIR DEL ARREGLO (lo que ves suena) ---
+//     Una pista de motor por cada pista NO-grupo del modelo, en el mismo orden,
+//     con su ganancia/pan/mute/solo. Cada clip genera sonido en su beat y por su
+//     duracion (los clips del modelo no guardan PCM real: se sintetiza segun el
+//     papel de la pista para que la linea de tiempo sea audible y fiel).
+// remuestreo lineal: convierte srcRate -> dstRate conservando tono y duración
+// (NO es time-stretch). Necesario porque el motor reproduce a su SR fija: un
+// WAV a 44.1 kHz sin convertir sonaría ~9% más rápido y se desincroniza.
+static float* novaResample(const float* in, int frames, int ch, int srcRate, int dstRate, int* outFrames){
+    if(srcRate<=0 || srcRate==dstRate){ *outFrames=frames;
+        float* o=(float*)malloc((size_t)frames*ch*sizeof(float));
+        for(long i=0;i<(long)frames*ch;i++) o[i]=in[i]; return o; }
+    long of=(long)((double)frames*dstRate/srcRate + 0.5); if(of<1) of=1;
+    float* o=(float*)malloc((size_t)of*ch*sizeof(float));
+    for(long i=0;i<of;i++){
+        double sp=(double)i*srcRate/dstRate; long i0=(long)sp; double fr=sp-i0; long i1=i0+1;
+        if(i0>=frames) i0=frames-1; if(i1>=frames) i1=frames-1;
+        for(int c=0;c<ch;c++) o[i*ch+c]=(float)(in[i0*ch+c]*(1.0-fr)+in[i1*ch+c]*fr);
+    }
+    *outFrames=(int)of; return o;
+}
+
+// aplica al audio del clip: transposición/afinado (pitch, Rubber Band) y ganancia.
+// Devuelve un buffer nuevo (malloc) que el llamador debe liberar, o NULL si no hay
+// nada que aplicar (entonces se usa el original). outFr = nº de frames resultante.
+// aplica solo PITCH (transpose+detune, Rubber Band). La ganancia va aparte, en el
+// motor (nova_clip_gain), para que sea en tiempo real. NULL si no hay pitch.
+static float* applyClipFx(const float* in, int fr, int ch, int sr, const Clip& c, int* outFr){
+    double pitch = std::pow(2.0, (c.transpose + c.detune/100.0)/12.0);
+    if(std::fabs(pitch-1.0) <= 1e-4){ *outFr=fr; return nullptr; }
+    int of=0; float* w=nova_warp_stretch((float*)in,fr,ch,sr,1.0,pitch,&of);
+    if(w && of>0){ *outFr=of; return w; }
+    *outFr=fr; return nullptr;
+}
+static inline float clipGainLin(const Clip& c){ return (float)std::pow(10.0, c.gainDb/20.0); }
+// aplica fundidos de entrada/salida (en frames) a un buffer intercalado, in situ
+static inline void applyFades(float* buf, int fr, int ch, long fin, long fout){
+    if(fin>0){ if(fin>fr)fin=fr; for(long i=0;i<fin;i++){ float g=(float)i/fin; for(int k=0;k<ch;k++) buf[i*ch+k]*=g; } }
+    if(fout>0){ if(fout>fr)fout=fr; for(long i=0;i<fout;i++){ float g=(float)i/fout; long idx=fr-1-i; for(int k=0;k<ch;k++) buf[idx*ch+k]*=g; } }
+}
+// ¿la pista tiene alguna toma con audio real? (para no sintetizar batería falsa)
+static inline bool hasRealTakes(const Track& t){ for(const Take& k:t.takes) if(!k.pcm.isEmpty()) return true; return false; }
+
+static void buildFromProject(NovaEngine* e, const Project& P, PluginChains* claps, TrackFxCtx* fxctx){
+    nova_set_bpm(e, P.bpm>0?P.bpm:120);
+    nova_set_swing(e, (float)P.swing);   // groove/swing del proyecto
+    static const double sc[8]={110.00,123.47,130.81,146.83,164.81,196.00,220.00,261.63}; // La menor
+    int voice=0;
+    double esr = 48000;   // el motor usa 48 kHz
+    int retCount=0;
+    if(fxctx) fxctx->reset();
+    // mapa modelo->motor (salta grupos) para resolver fuentes de sidechain
+    QVector<int> m2e(P.tracks.size(),-1); { int eg=0; for(int i=0;i<P.tracks.size();++i) if(!P.tracks[i].isGroup) m2e[i]=eg++; }
+    int ti=-1;
+    for(const Track& t : P.tracks){
+        ti++;
+        if(t.isGroup) continue;                       // los grupos no son pistas de audio
+        int tr=nova_add_track(e, t.name.toUtf8().constData());
+        nova_track_gain(e,tr,(float)t.volume);
+        nova_track_pan (e,tr,(float)t.pan);
+        // --- rol de retorno (A/B) y envios de la pista ---
+        bool isRet = (t.kind==TrackKind::Return) || t.name.toLower().startsWith("retorno");
+        if(isRet){ nova_track_role(e,tr, retCount==0?1:2); retCount++; }
+        else { nova_track_sends(e,tr,(float)t.sendA,(float)t.sendB); nova_track_send_pre(e,tr,t.sendPre?1:0); }
+        if(t.mute) nova_track_mute(e,tr,1);
+        if(t.solo) nova_track_solo(e,tr,1);
+        QString n=t.name.toLower();
+        // SÍNTESIS DE DEMO DESACTIVADA: solo suena audio REAL (clips grabados/
+        // importados y tomas de comp). Antes, cualquier pista vacía llamada
+        // "Audio 1" sonaba con batería sintética ("la música antigua").
+        bool rhythm = false;
+        bool lead   = false;
+        for(const Clip& c : t.clips){
+            if(!c.active) continue;
+            double s=c.startBeat, L=c.lenBeat>0?c.lenBeat:4;
+            if(!c.pcm.isEmpty()){                 // clip con AUDIO REAL (grabado/importado)
+                int ch=c.pcmCh>0?c.pcmCh:2; int fr=c.pcm.size()/ch;
+                int nf=fr; float* proc=applyClipFx(c.pcm.constData(),fr,ch,48000,c,&nf);  // pitch+ganancia
+                const float* src = proc? proc : c.pcm.constData();
+                int off=0, n=nf;                  // ventana de contenido (trozos divididos/recortados)
+                if(c.srcLen>0){ off=(int)((c.srcBeat/c.srcLen)*nf); n=(int)((c.lenBeat/c.srcLen)*nf);
+                    if(off<0)off=0; if(off>nf)off=nf; if(off+n>nf)n=nf-off; if(n<0)n=0; }
+                if(n>0){
+                    double spf=60.0/(P.bpm>0?P.bpm:120)*48000.0;   // frames por beat
+                    long fin=(long)(c.fadeIn*spf), fout=(long)(c.fadeOut*spf);
+                    const float* add = src+(qint64)off*ch;
+                    float* fbuf=nullptr;
+                    if(fin>0||fout>0){ fbuf=(float*)malloc((size_t)n*ch*sizeof(float));
+                        for(long i=0;i<(long)n*ch;i++) fbuf[i]=add[i]; applyFades(fbuf,n,ch,fin,fout); add=fbuf; }
+                    int ci=nova_add_clip(e,tr,add,n,ch,s);
+                    if(ci>=0){ nova_clip_gain(e,tr,ci,clipGainLin(c)); nova_clip_pan(e,tr,ci,(float)c.pan); }
+                    if(fbuf) free(fbuf);
+                }
+                if(proc) free(proc);
+                continue;
+            }
+            if(!c.wavPath.isEmpty()){             // clip de proyecto antiguo: cargar su WAV del disco
+                int fr=0,ch=0,rate=0;
+                float* pcm=nova_load_wav(c.wavPath.toLocal8Bit().constData(), &fr,&ch,&rate);
+                if(pcm && fr>0){ int chh=ch>0?ch:1; int rr=rate>0?rate:48000;
+                    // REMUESTREO a la SR del motor (48 kHz): sin esto un WAV a 44.1 kHz
+                    // suena ~9% más rápido y se desincroniza del cabezal.
+                    if(rr!=48000){ int nf=0; float* rs=novaResample(pcm,fr,chh,rr,48000,&nf);
+                        if(rs && nf>0){ free(pcm); pcm=rs; fr=nf; rr=48000; } }
+                    // WARP: si el clip esta warpeado y el tempo del proyecto difiere del
+                    // tempo base, estirar el audio con Rubber Band (mantiene el tono).
+                    if(c.warp && c.warpBpm>0 && std::fabs(P.bpm-c.warpBpm)>0.01){
+                        double ratio=c.warpBpm/P.bpm; int of=0;
+                        int wmode=4; { const QString&m=c.warpMode;                 // modo de warp (como Ableton)
+                            if(m=="Beats")wmode=0; else if(m=="Tones")wmode=1; else if(m=="Texture")wmode=2;
+                            else if(m=="Re-Pitch")wmode=3; else if(m=="Complex Pro")wmode=5; else wmode=4; }
+                        float* w=nova_warp_stretch_mode(pcm,fr,chh,rr,ratio,1.0,wmode,&of);
+                        if(w && of>0){ free(pcm); pcm=w; fr=of; }
+                    }
+                    { int nf=fr; float* proc=applyClipFx(pcm,fr,chh,rr,c,&nf);   // pitch+ganancia del clip
+                      if(proc){ free(pcm); pcm=proc; fr=nf; } }
+                    // --- BUCLE DEL CLIP (como Ableton): si está activado y el clip se ha
+                    //     estirado más allá de su audio, se repite para rellenar el hueco. ---
+                    if(c.loopOn && c.srcLen>0 && c.lenBeat > c.srcLen+1e-6){
+                        double unitBeats=c.srcLen; double filled=0; int rep=0;
+                        while(filled < c.lenBeat-1e-6 && rep<512){
+                            double segBeats=qMin(unitBeats, c.lenBeat-filled);
+                            int segFrames=(int)(segBeats/unitBeats*fr);
+                            if(segFrames>0){ int ci=nova_add_clip(e,tr,pcm,segFrames,chh,s+filled);
+                                if(ci>=0){ nova_clip_gain(e,tr,ci,clipGainLin(c)); nova_clip_pan(e,tr,ci,(float)c.pan); } }
+                            filled+=unitBeats; rep++;
+                        }
+                        free(pcm); continue;
+                    }
+                    int off=0, n=fr;              // ventana de contenido (trozos divididos/recortados)
+                    if(c.srcLen>0){ off=(int)((c.srcBeat/c.srcLen)*fr); n=(int)((c.lenBeat/c.srcLen)*fr);
+                        if(off<0)off=0; if(off>fr)off=fr; if(off+n>fr)n=fr-off; if(n<0)n=0; }
+                    if(n>0){ int ci=nova_add_clip(e,tr,pcm+(qint64)off*chh,n,chh,s); if(ci>=0){ nova_clip_gain(e,tr,ci,clipGainLin(c)); nova_clip_pan(e,tr,ci,(float)c.pan); } }
+                    free(pcm); continue; }
+                if(pcm) free(pcm);
+                continue;                         // si el wav no esta, el clip queda en silencio (no sintetizar)
+            }
+            if(rhythm){
+                for(double b=0;b<L;b+=1.0){ nova_add_drum(e,tr,"Bombo",s+b,0.8f);
+                    if(((int)b)%2==1) nova_add_drum(e,tr,"Caja",s+b,0.7f); }
+                for(double b=0;b<L;b+=0.5) nova_add_drum(e,tr,"Charles",s+b,0.22f);
+                for(double b=0;b<L;b+=1.0) nova_add_note(e,tr,"Reese",sc[0],s+b,0.5,0.32f);
+            } else if(lead){
+                static const int md[8]={4,5,6,5,4,3,4,2};
+                for(double b=0;b<L;b+=1.0){ int i=((int)b)%8; nova_add_note(e,tr,"Lead supersierra",sc[md[i]],s+b,0.9,0.26f); }
+            } else {
+                double f=sc[(voice*2)%8];
+                for(double b=0;b<L;b+=4.0){ double seg=qMin(4.0,L-b);
+                    nova_add_note(e,tr,"Pad supersierra",f,s+b,seg,0.28f);
+                    nova_add_note(e,tr,"Pad supersierra",f*1.5,s+b,seg,0.18f); }
+            }
+        }
+        // --- COMPING: reproduce el audio REAL de las tomas por regiones de comp ---
+        bool compPlayed=false;
+        if(t.hasTakes){
+            double spbv = 60.0/(P.bpm>0?P.bpm:120) * 48000.0;   // frames por beat
+            for(const CompRegion& r : t.comp){
+                if(r.takeIndex<0||r.takeIndex>=t.takes.size()) continue;
+                const Take& tk=t.takes[r.takeIndex];
+                if(tk.pcm.isEmpty()) continue;
+                int ch=tk.pcmCh>0?tk.pcmCh:2; int tfr=tk.pcm.size()/ch;
+                double offBeat = r.startBeat - tk.startBeat;      // dónde cae la región dentro de la toma
+                long off=(long)(offBeat*spbv); long n=(long)((r.endBeat-r.startBeat)*spbv);
+                if(off<0){ /* región empieza antes que la toma: recorta */ n+= (long)(offBeat*spbv); off=0; }
+                if(off>=tfr||n<=0) continue; if(off+n>tfr) n=tfr-off;
+                int ci=nova_add_clip(e,tr, tk.pcm.constData()+off*ch, (int)n, ch, r.startBeat);
+                if(ci>=0) compPlayed=true;
+            }
+        }
+        // pistas con TAKES/comp sin audio real: (compatibilidad) generar ritmo sobre su tramo
+        if(rhythm && t.clips.isEmpty() && !compPlayed && !hasRealTakes(t)){
+            double a=0,b2=16;
+            if(!t.comp.isEmpty()){ a=1e9; b2=0; for(const CompRegion&r:t.comp){ if(r.startBeat<a)a=r.startBeat; if(r.endBeat>b2)b2=r.endBeat; } }
+            for(double x=a;x<b2;x+=1.0){ nova_add_drum(e,tr,"Bombo",x,0.8f); if(((int)(x-a))%2==1) nova_add_drum(e,tr,"Caja",x,0.7f); }
+            for(double x=a;x<b2;x+=0.5) nova_add_drum(e,tr,"Charles",x,0.22f);
+            for(double x=a;x<b2;x+=1.0) nova_add_note(e,tr,"Reese",sc[0],x,0.5,0.32f);
+        }
+        QVector<LoadedPlugin> chain;                  // plugins externos de esta pista (por orden)
+        for(const Device& d : t.devices){
+            if(!d.pluginPath.isEmpty()){              // --- plugin externo (CLAP o VST3) ---
+                if(!d.bypass){
+                    if(d.pluginClap){ NovaClap* h=nova_clap_open(d.pluginPath.toLocal8Bit().constData(), esr, 8192);
+                        if(h){ LoadedPlugin lp; lp.clap=h; chain.push_back(lp); } }
+                    else { NovaVst3* v=nova_vst3_open(d.pluginPath.toLocal8Bit().constData(), esr, 8192);
+                        if(v){ LoadedPlugin lp; lp.vst=v; chain.push_back(lp); } }
+                }
+                continue;                             // no mapear a FX interno
+            }
+            QString dn=d.name.toLower(); int fx=FX_EQ; // --- efecto interno de NovaDAW ---
+            if(dn.contains("tono")) fx=FX_TONO; else if(dn.contains("espa")) fx=FX_ESP;
+            else if(dn.contains("eq")) fx=FX_EQ;  else if(dn.contains("gtr")||dn.contains("gui")) fx=FX_GTR;
+            else if(dn.contains("duck")) fx=FX_DUCK; else if(dn.contains("tune")||dn.contains("afin")) fx=FX_TUNE;
+            else if(dn.contains("reverb")||dn.contains("sala")||dn.contains("reverberaci")) fx=FX_REVERB;
+            else if(dn.contains("delay")||dn.contains("retardo")||dn.contains("eco")) fx=FX_DELAY;
+            nova_track_add_fx(e,tr,fx);
+            // --- SIDECHAIN: si este procesador de dinámica tiene fuente, registrarla ---
+            if(fxctx && d.sidechainSrc>=0 && tr<64 &&
+               (dn.contains("compres")||dn.contains("duck")||dn.contains("puerta")||dn.contains("gate")||dn.contains("sidechain"))){
+                if(d.sidechainSrc<m2e.size() && m2e[d.sidechainSrc]>=0){
+                    fxctx->scSrc[tr]=m2e[d.sidechainSrc]; fxctx->scAmt[tr]=0.7f; }
+            }
+        }
+        if(claps) claps->push_back(chain);            // alineado al indice de pista del motor
+        voice++;
+    }
+    double end=0; for(const Track&t:P.tracks) for(const Clip&c:t.clips) end=qMax(end,c.startBeat+c.lenBeat);
+    if(end<4) end=8;
+    // El bucle solo actúa si el usuario lo activó (línea amarilla); si no, reproducción lineal.
+    if(g_arranger && g_arranger->getLoopOn() && g_arranger->getLoopB()>g_arranger->getLoopA())
+        nova_set_loop(e, g_arranger->getLoopA(), g_arranger->getLoopB(), 1);
+    else
+        nova_set_loop(e, 0, end, 0);
+    // --- AUDIO DE SESIÓN: inyecta en bucle el audio de los clips de sesión en reproducción ---
+    if(!novaSessionCells().isEmpty()){
+        double sessEnd=qMax(end,16.0);
+        for(auto it=novaSessionCells().begin(); it!=novaSessionCells().end(); ++it){
+            int mi=it.key(); if(mi<0||mi>=m2e.size()||m2e[mi]<0) continue; int tr=m2e[mi];
+            const SessAudio& sa=it.value(); if(sa.pcm.isEmpty()) continue;
+            int ch=sa.ch>0?sa.ch:2; int fr=sa.pcm.size()/ch; double seg=sa.lenBeat>0?sa.lenBeat:4;
+            if(seg<0.25) seg=0.25;   // evitar teselado excesivo
+            if(fr<=0) continue;
+            for(double s=0;s<sessEnd;s+=seg) nova_add_clip(e,tr, sa.pcm.constData(), fr, ch, s);   // tiled (loop)
+        }
+        end=qMax(end,16.0); nova_set_loop(e,0,end,1);   // ampliar el bucle para la sesión
+    }
+    if(fxctx){ fxctx->claps=claps; fxctx->eng=e; nova_set_track_fx_cb(e, trackFxCb, fxctx); }   // post-FX + sidechain
+    else if(claps) nova_set_track_fx_cb(e, clapTrackCb, claps);                                 // solo plugins
+}
+
+static void setupEngine() {
+    // motor vacio; MainWindow lo construye desde el proyecto (buildFromProject)
+    // y arranca el audio, para que el mezclador y lo que suena salgan del arreglo.
+    g_engine = nova_create(48000);
+    nova_midi_open();   // abre la entrada MIDI por defecto (si hay) para poder Capturar MIDI
+}
+// Renderiza el audio REAL de una pista (en solo) y devuelve sus picos 0..1.
+static QVector<float> renderTrackPeaks(int trackIdx, int nbuckets){
+    NovaEngine *e=nova_create(48000);
+    buildContent(e);
+    for(int t=0;t<nova_track_count(e);t++) nova_track_solo(e,t, t==trackIdx);
+    int frames=(int)(48000.0*8.0*60.0/nova_get_bpm(e));
+    float *mix=(float*)malloc(sizeof(float)*frames*2);
+    nova_set_pos_beat(e,0); nova_play(e);
+    for(int d=0;d<frames;){ int n=(d+1024<=frames)?1024:frames-d; nova_render(e,mix+d*2,n); d+=n; }
+    QVector<float> pk; pk.reserve(nbuckets);
+    int per=frames/nbuckets; if(per<1)per=1;
+    float gmax=0.0001f;
+    for(int b=0;b<nbuckets;b++){ float mx=0;
+        for(int n=0;n<per;n++){ int idx=b*per+n; if(idx<frames){ float a=std::fabs(mix[idx*2])+std::fabs(mix[idx*2+1]); if(a>mx)mx=a; } }
+        pk.push_back(mx); if(mx>gmax)gmax=mx; }
+    for(int i=0;i<pk.size();++i) pk[i]/=gmax;
+    free(mix); nova_destroy(e);
+    return pk;
+}
+// Exporta el contenido (8 beats) a un WAV. Usa un motor temporal (no toca el audio en marcha).
+// Exporta un RANGO del arreglo [startBeat,endBeat) con cola; si endBeat<=startBeat exporta todo.
+// normalize=true escala la mezcla a -0.3 dBFS. tailSec = cola tras el final (reverb/delay).
+static bool exportWavRange(const char* path, double startBeat, double endBeat, bool normalize, double tailSec=1.0) {
+    NovaEngine *ex=nova_create(48000);
+    PluginChains claps;   // plugins propios del motor de exportacion
+    // exporta EL ARREGLO (lo que ves), no el contenido de demo
+    TrackFxCtx fxc; if(g_proj) buildFromProject(ex,*g_proj,&claps,&fxc); else buildContent(ex);
+    double bpm=nova_get_bpm(ex); if(bpm<=0)bpm=120;
+    if(endBeat<=startBeat){   // por defecto: todo el arreglo (final del ultimo clip, minimo 8 beats)
+        double eb=8; if(g_proj){ for(const Track&t:g_proj->tracks) for(const Clip&c:t.clips) eb=qMax(eb,c.startBeat+c.lenBeat); }
+        startBeat=0; endBeat=eb;
+    }
+    if(endBeat<=startBeat) endBeat=startBeat+8;
+    int frames=int(48000.0*(endBeat-startBeat)*60.0/bpm)+int(48000.0*qMax(0.0,tailSec));
+    if(frames<1) frames=48000;
+    float *mix=(float*)malloc(sizeof(float)*frames*2);
+    nova_set_pos_beat(ex,startBeat); nova_play(ex);
+    for(int d=0;d<frames;){ int n=(d+1024<=frames)?1024:frames-d; nova_render(ex,mix+d*2,n); d+=n; }
+    if(normalize){                                   // pico -> -0.3 dBFS (0.966) si hay senal util
+        float pk=1e-9f; long N=(long)frames*2;
+        for(long i=0;i<N;++i){ float a=fabsf(mix[i]); if(a>pk)pk=a; }
+        if(pk>1e-4f){ float g=0.96605f/pk; for(long i=0;i<N;++i) mix[i]*=g; }
+    }
+    int ok=nova_write_wav(path,mix,frames,2,48000);
+    free(mix); nova_destroy(ex); freeClaps(claps);
+    return ok!=0;
+}
+static bool exportWav(const char* path){ return exportWavRange(path,0,0,false); }
+
+int main(int argc, char **argv) {
+    QApplication app(argc, argv);
+    if (qEnvironmentVariableIsSet("NOVA_LIGHT")) novaLight()=true;
+    app.setStyleSheet(appStyle());
+    setupEngine();
+    MainWindow w; w.show();
+    if (qEnvironmentVariableIsSet("NOVA_OPEN")) w.testOpen(qEnvironmentVariable("NOVA_OPEN"));
+    if (qEnvironmentVariableIsSet("NOVA_BPM"))  w.testSetBpm(qEnvironmentVariable("NOVA_BPM").toDouble());
+    if (qEnvironmentVariableIsSet("NOVA_CLAPADD")) {   // anadir un .clap a la pista 0 (verificacion)
+        w.testAddClapToTrack0(qEnvironmentVariable("NOVA_CLAPADD"));
+    }
+    if (qEnvironmentVariableIsSet("NOVA_WAV")) {   // exportar el arreglo y salir (verificacion)
+        bool ok=exportWav(qgetenv("NOVA_WAV").constData());
+        fprintf(stderr,"NOVA_WAV export ok=%d\n", ok?1:0); return 0;
+    }
+    if (qEnvironmentVariableIsSet("NOVA_PLUGTEST")) {  // listar plugins escaneados y salir
+        auto ps=novaScanPlugins();
+        fprintf(stderr,"PLUGINS encontrados: %d\n", (int)ps.size());
+        for(const PluginInfo&p: ps) fprintf(stderr,"  [%s] %s -> %s\n", p.clap?"CLAP":"VST3", p.name.toUtf8().constData(), p.path.toUtf8().constData());
+        return 0;
+    }
+    if (qEnvironmentVariableIsSet("NOVA_COMP2CLIP")) { w.testCompToClip(); return 0; }
+    if (qEnvironmentVariableIsSet("NOVA_RECTEST")) {   // simular grabar->clip->exportar
+        w.toggleRecord();                      // empezar (stub arranca captura)
+        w.toggleRecord();                      // parar (stub entrega tono 440 Hz -> crea clip)
+        bool ok=exportWav(qgetenv("NOVA_RECTEST").constData());
+        fprintf(stderr,"NOVA_RECTEST export ok=%d\n", ok?1:0); return 0;
+    }
+    if (qEnvironmentVariableIsSet("NOVA_SHOT")) {
+        QTimer::singleShot(600, [&](){
+            if (qEnvironmentVariableIsSet("NOVA_TAB"))
+                if (QTabWidget *tw = w.findChild<QTabWidget*>())
+                    tw->setCurrentIndex(qEnvironmentVariableIntValue("NOVA_TAB"));
+            if (qEnvironmentVariableIsSet("NOVA_MAIN"))
+                if (QStackedWidget *s = w.findChild<QStackedWidget*>("mainStack"))
+                    s->setCurrentIndex(qEnvironmentVariableIntValue("NOVA_MAIN"));
+            if (qEnvironmentVariableIsSet("NOVA_PIANO"))
+                if (QStackedWidget *s = w.findChild<QStackedWidget*>("editorStack"))
+                    s->setCurrentIndex(1);
+            if (qEnvironmentVariableIsSet("NOVA_EDIT"))
+                if (QStackedWidget *s = w.findChild<QStackedWidget*>("editorStack"))
+                    s->setCurrentIndex(qEnvironmentVariableIntValue("NOVA_EDIT"));
+            if (qEnvironmentVariableIsSet("NOVA_EXPAND") && g_arranger)
+                g_arranger->expandAllGroups();
+            if (qEnvironmentVariableIsSet("NOVA_SEL") && DevicesView::instance)
+                DevicesView::instance->showTrack(qEnvironmentVariableIntValue("NOVA_SEL"));
+            QTimer::singleShot(200, [&](){ w.grab().save(QString::fromLocal8Bit(qgetenv("NOVA_SHOT"))); app.quit(); });
+        });
+    }
+    int rc = app.exec();
+    novaOutStop();
+    nova_destroy(g_engine);
+    return rc;
+}

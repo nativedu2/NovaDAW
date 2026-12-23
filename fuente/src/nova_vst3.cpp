@@ -1,0 +1,179 @@
+/* NovaDAW3 - host VST3 minimo (SDK pluginterfaces de Steinberg). */
+#include "nova_vst3.h"
+#include "pluginterfaces/base/ipluginbase.h"
+#include "pluginterfaces/base/funknown.h"
+#include "pluginterfaces/vst/ivstcomponent.h"
+#include "pluginterfaces/vst/ivstaudioprocessor.h"
+#include "pluginterfaces/vst/ivsthostapplication.h"
+#include "pluginterfaces/vst/vstspeaker.h"
+#include <string.h>
+#include <string>
+#include <vector>
+
+using namespace Steinberg;
+using namespace Steinberg::Vst;
+
+#ifdef _WIN32
+  #include <windows.h>
+  typedef HMODULE dso_t;
+  static dso_t dso_open(const char* p){ return LoadLibraryA(p); }
+  static void* dso_sym(dso_t d, const char* s){ return (void*)GetProcAddress(d, s); }
+  static void  dso_close(dso_t d){ if(d) FreeLibrary(d); }
+  #define ARCH_SUBDIR "x86_64-win"
+  #define BIN_EXT ".vst3"
+#else
+  #include <dlfcn.h>
+  #include <dirent.h>
+  typedef void* dso_t;
+  static dso_t dso_open(const char* p){ return dlopen(p, RTLD_NOW|RTLD_LOCAL); }
+  static void* dso_sym(dso_t d, const char* s){ return dlsym(d, s); }
+  static void  dso_close(dso_t d){ if(d) dlclose(d); }
+  #define ARCH_SUBDIR "x86_64-linux"
+  #define BIN_EXT ".so"
+#endif
+
+typedef IPluginFactory* (PLUGIN_API *GetFactoryProc)();
+
+/* Resuelve el binario real dentro de un bundle .vst3 (carpeta) o usa la ruta tal cual. */
+static std::string resolveBinary(const char* path){
+    std::string p(path?path:"");
+    if(p.empty()) return p;
+    /* si ya es un fichero cargable, usalo */
+    dso_t t=dso_open(p.c_str()); if(t){ dso_close(t); return p; }
+    /* bundle: <path>/Contents/<arch>/<algo><ext> */
+    std::string dir = p + "/Contents/" + ARCH_SUBDIR;
+#ifdef _WIN32
+    WIN32_FIND_DATAA fd; std::string pat=dir+"/*"+BIN_EXT;
+    HANDLE hf=FindFirstFileA(pat.c_str(), &fd);
+    if(hf!=INVALID_HANDLE_VALUE){ std::string r=dir+"/"+fd.cFileName; FindClose(hf); return r; }
+#else
+    DIR* d=opendir(dir.c_str());
+    if(d){ struct dirent* e; std::string ext=BIN_EXT;
+        while((e=readdir(d))){ std::string n=e->d_name; if(n.size()>ext.size() && n.substr(n.size()-ext.size())==ext){ closedir(d); return dir+"/"+n; } }
+        closedir(d); }
+#endif
+    return p;
+}
+
+/* IHostApplication minimo (algunos plugins lo piden en initialize). */
+class NovaHost : public IHostApplication {
+public:
+    tresult PLUGIN_API getName(String128 name) SMTG_OVERRIDE {
+        static const char16 nm[]={'N','o','v','a','D','A','W','3',0};
+        int i=0; for(; nm[i] && i<127; i++) name[i]=nm[i]; name[i]=0; return kResultTrue;
+    }
+    tresult PLUGIN_API createInstance(TUID, TUID, void** obj) SMTG_OVERRIDE { if(obj)*obj=nullptr; return kResultFalse; }
+    tresult PLUGIN_API queryInterface(const TUID _iid, void** obj) SMTG_OVERRIDE {
+        if(FUnknownPrivate::iidEqual(_iid, FUnknown::iid) || FUnknownPrivate::iidEqual(_iid, IHostApplication::iid)){
+            *obj=this; return kResultTrue; }
+        if(obj)*obj=nullptr; return kResultFalse;
+    }
+    uint32 PLUGIN_API addRef() SMTG_OVERRIDE { return 1000; }
+    uint32 PLUGIN_API release() SMTG_OVERRIDE { return 1000; }
+};
+
+struct NovaVst3 {
+    dso_t dso=nullptr;
+    IComponent* comp=nullptr;
+    IAudioProcessor* proc=nullptr;
+    NovaHost host;
+    std::string name;
+    int maxBlock=2048; double sr=48000;
+    bool active=false, processing=false;
+};
+
+static IPluginFactory* getFactory(dso_t d){
+    GetFactoryProc gf=(GetFactoryProc)dso_sym(d,"GetPluginFactory");
+    return gf? gf() : nullptr;
+}
+
+/* Abre el primer componente de audio (categoria kVstAudioEffectClass). */
+extern "C" NovaVst3* nova_vst3_open(const char* path, double sampleRate, int maxBlock){
+    std::string bin=resolveBinary(path);
+    dso_t d=dso_open(bin.c_str());
+    if(!d) return nullptr;
+    IPluginFactory* fac=getFactory(d);
+    if(!fac){ dso_close(d); return nullptr; }
+
+    IComponent* comp=nullptr; PClassInfo ci; std::string nm;
+    int32 nc=fac->countClasses();
+    for(int32 i=0;i<nc;i++){
+        if(fac->getClassInfo(i,&ci)!=kResultOk) continue;
+        if(strcmp(ci.category, kVstAudioEffectClass)!=0) continue;
+        if(fac->createInstance(ci.cid, IComponent::iid, (void**)&comp)==kResultOk && comp){ nm=ci.name; break; }
+        comp=nullptr;
+    }
+    fac->release();
+    if(!comp){ dso_close(d); return nullptr; }
+
+    NovaVst3* h=new NovaVst3();
+    h->dso=d; h->comp=comp; h->name=nm.empty()?"VST3":nm;
+    h->sr=sampleRate>0?sampleRate:48000; h->maxBlock=maxBlock>0?maxBlock:2048;
+
+    if(comp->initialize(&h->host)!=kResultOk){ comp->release(); dso_close(d); delete h; return nullptr; }
+    if(comp->queryInterface(IAudioProcessor::iid,(void**)&h->proc)!=kResultOk || !h->proc){
+        comp->terminate(); comp->release(); dso_close(d); delete h; return nullptr; }
+
+    /* estereo in/out */
+    SpeakerArrangement in=SpeakerArr::kStereo, out=SpeakerArr::kStereo;
+    h->proc->setBusArrangements(&in,1,&out,1);
+    if(h->proc->canProcessSampleSize(kSample32)!=kResultOk){
+        h->proc->release(); comp->terminate(); comp->release(); dso_close(d); delete h; return nullptr; }
+
+    ProcessSetup setup; setup.processMode=kRealtime; setup.symbolicSampleSize=kSample32;
+    setup.maxSamplesPerBlock=h->maxBlock; setup.sampleRate=h->sr;
+    h->proc->setupProcessing(setup);
+
+    comp->setActive(true); h->active=true;
+    h->proc->setProcessing(true); h->processing=true;
+    return h;
+}
+
+extern "C" void nova_vst3_process(NovaVst3* h, const float* inL, const float* inR,
+                                  float* outL, float* outR, int n){
+    if(n<=0) return;
+    if(!h || !h->proc){ if(outL&&inL)memcpy(outL,inL,n*sizeof(float)); if(outR&&inR)memcpy(outR,inR,n*sizeof(float)); return; }
+    if(n>h->maxBlock) n=h->maxBlock;
+    static thread_local std::vector<float> L,R,OL,OR;
+    if((int)L.size()<n){ L.resize(n); R.resize(n); OL.resize(n); OR.resize(n); }
+    for(int i=0;i<n;i++){ L[i]=inL?inL[i]:0.f; R[i]=inR?inR[i]:0.f; }
+    float* ic[2]={L.data(),R.data()};
+    float* oc[2]={OL.data(),OR.data()};
+    AudioBusBuffers ib; ib.numChannels=2; ib.silenceFlags=0; ib.channelBuffers32=ic;
+    AudioBusBuffers ob; ob.numChannels=2; ob.silenceFlags=0; ob.channelBuffers32=oc;
+    ProcessData pd;
+    pd.processMode=kRealtime; pd.symbolicSampleSize=kSample32; pd.numSamples=n;
+    pd.numInputs=1; pd.numOutputs=1; pd.inputs=&ib; pd.outputs=&ob;
+    pd.inputParameterChanges=nullptr; pd.outputParameterChanges=nullptr;
+    pd.inputEvents=nullptr; pd.outputEvents=nullptr; pd.processContext=nullptr;
+    h->proc->process(pd);
+    for(int i=0;i<n;i++){ if(outL)outL[i]=OL[i]; if(outR)outR[i]=OR[i]; }
+}
+
+extern "C" const char* nova_vst3_name(NovaVst3* h){ return h? h->name.c_str():""; }
+
+extern "C" void nova_vst3_close(NovaVst3* h){
+    if(!h) return;
+    if(h->proc){ if(h->processing) h->proc->setProcessing(false); }
+    if(h->comp && h->active) h->comp->setActive(false);
+    if(h->proc) h->proc->release();
+    if(h->comp){ h->comp->terminate(); h->comp->release(); }
+    dso_close(h->dso);
+    delete h;
+}
+
+extern "C" int nova_vst3_probe(const char* path, char* nameOut, int cap){
+    std::string bin=resolveBinary(path);
+    dso_t d=dso_open(bin.c_str());
+    if(!d) return 0;
+    IPluginFactory* fac=getFactory(d);
+    int ok=0;
+    if(fac){ PClassInfo ci; int32 nc=fac->countClasses();
+        for(int32 i=0;i<nc;i++){ if(fac->getClassInfo(i,&ci)!=kResultOk) continue;
+            if(strcmp(ci.category, kVstAudioEffectClass)==0){
+                if(nameOut&&cap>0){ strncpy(nameOut,ci.name,cap-1); nameOut[cap-1]=0; } ok=1; break; } }
+        fac->release();
+    }
+    dso_close(d);
+    return ok;
+}

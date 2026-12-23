@@ -1,0 +1,82 @@
+/* NovaDAW3 — motor de audio en C (API para la interfaz Qt via extern "C") */
+#ifndef NOVA_CORE_H
+#define NOVA_CORE_H
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+typedef struct NovaEngine NovaEngine;
+
+/* ciclo de vida */
+NovaEngine* nova_create(int sampleRate);
+void        nova_destroy(NovaEngine*);
+
+/* transporte */
+void   nova_play(NovaEngine*);
+void   nova_stop(NovaEngine*);
+int    nova_is_playing(NovaEngine*);
+void   nova_set_bpm(NovaEngine*, double bpm);
+double nova_get_bpm(NovaEngine*);
+void   nova_set_pos_beat(NovaEngine*, double beat);
+double nova_get_pos_beat(NovaEngine*);
+void   nova_set_loop(NovaEngine*, double startBeat, double endBeat, int on);
+void   nova_set_metro(NovaEngine*, int on);
+void   nova_set_swing(NovaEngine*, double);
+double nova_get_swing(NovaEngine*);
+int    nova_get_metro(NovaEngine*);
+void   nova_set_ts_num(NovaEngine*, int n);
+
+/* pistas */
+int  nova_add_track(NovaEngine*, const char* name);
+void nova_track_gain(NovaEngine*, int track, float gain01);   /* 0..1 */
+void nova_track_pan (NovaEngine*, int track, float pan01);    /* 0=izq .5=centro 1=der */
+void nova_track_sends(NovaEngine*, int track, float a01, float b01);  /* envios a retornos A/B */
+void nova_track_send_pre(NovaEngine*, int track, int pre);            /* 1=envios pre-fader, 0=post */
+void nova_track_role (NovaEngine*, int track, int role);      /* 0=normal 1=retorno A 2=retorno B */
+void nova_track_mute(NovaEngine*, int track, int mute);
+void nova_track_solo(NovaEngine*, int track, int solo);
+int  nova_track_count(NovaEngine*);
+const char* nova_track_name(NovaEngine*, int track);
+float nova_track_get_gain(NovaEngine*, int track);
+float nova_track_get_pan(NovaEngine*, int track);
+void  nova_set_master_gain(NovaEngine*, float gain);
+void  nova_set_limiter(NovaEngine*, int on);
+
+/* clips de audio (PCM float intercalado L/R o mono) */
+int  nova_add_clip(NovaEngine*, int track, const float* pcm, int frames, int channels, double startBeat);
+void nova_clip_gain(NovaEngine*, int track, int clip, float gainLinear);   /* ganancia de clip en tiempo real */
+void nova_clip_pan(NovaEngine*, int track, int clip, float pan01);         /* panorama de clip en tiempo real */
+/* tono de prueba (seno) */
+int  nova_add_tone(NovaEngine*, int track, double freq, double startBeat, double lenBeats, float amp);
+/* nota de instrumento: sintetiza el preset del navegador y la coloca como clip */
+int  nova_add_note(NovaEngine*, int track, const char* preset, double freq, double startBeat, double lenBeats, float amp);
+/* golpe de bateria: sintetiza la percusion y la coloca como clip */
+int  nova_add_drum(NovaEngine*, int track, const char* drum, double startBeat, float amp);
+
+/* efectos de pista (tipos en nova_fx.h: FX_EQ, FX_TONO, FX_ESP, FX_GTR, FX_DUCK) */
+int  nova_track_add_fx(NovaEngine*, int track, int fxType);
+void nova_track_fx_amount(NovaEngine*, int track, int fxIndex, float amount01);
+
+/* medicion de nivel (para vumetros) 0..1 */
+float nova_track_level(NovaEngine*, int track);
+float nova_master_level(NovaEngine*);
+
+/* Hook de post-procesado por pista: tras los FX internos y ANTES de ganancia/pan,
+   el motor llama a cb con el buffer estereo intercalado de esa pista. Lo usa la
+   capa C++ para pasar el audio de la pista por sus plugins CLAP. */
+typedef void (*nova_track_fx_cb)(void* ud, int track, float* stereo, int nframes, int sr);
+void nova_set_track_fx_cb(NovaEngine*, nova_track_fx_cb cb, void* ud);
+
+/* render: escribe nframes estereo intercalado (L R L R...) en out.
+   Lo llama el backend de audio (WASAPI en Windows) o el render offline. */
+void nova_render(NovaEngine*, float* out, int nframes);
+
+/* utilidades WAV (16-bit PCM o float32). Devuelve buffer malloc() intercalado;
+   el llamador hace free(). *rate puede ser NULL. */
+float* nova_load_wav(const char* path, int* outFrames, int* outChannels, int* outRate);
+int    nova_write_wav(const char* path, const float* pcm, int frames, int channels, int rate);
+
+#ifdef __cplusplus
+}
+#endif
+#endif

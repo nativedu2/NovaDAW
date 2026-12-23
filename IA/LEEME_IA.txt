@@ -1,0 +1,46 @@
+NovaDAW3 — Backend de IA (separación de stems + audio→MIDI)
+===========================================================
+
+QUÉ ES
+------
+Dos funciones de IA que NovaDAW3 referencia (botones "Separar stems (IA)"
+y "Transcribir → MIDI") apoyadas en herramientas open-source probadas:
+- DEMUCS  (Meta/Facebook Research): separa una mezcla en pistas
+  (batería, bajo, voz, otros). Usa tu GPU NVIDIA (RTX) si la tienes.
+- BASIC-PITCH (Spotify): transcribe audio a MIDI POLIFÓNICO (mejor que
+  el audio→MIDI monofónico interno de NovaDAW3 para acordes).
+
+POR QUÉ NO VA TODO "DENTRO" DEL .EXE
+------------------------------------
+PyTorch + los modelos ocupan varios GB y conviene instalarlos en tu PC
+(además, la versión con CUDA depende de tu GPU). Por eso esto es un
+instalador que baja e instala todo en tu máquina, una sola vez.
+
+REQUISITOS
+----------
+- Python 3.9–3.11 (https://www.python.org, marca "Add Python to PATH").
+- Para GPU: drivers NVIDIA actualizados (el .bat detecta la GPU solo).
+- Conexión a internet (la primera vez descarga PyTorch y los modelos).
+
+INSTALACIÓN (una vez)
+---------------------
+1) Copia esta carpeta donde quieras (p. ej. Documentos\NovaDAW3-IA).
+2) Doble clic en  instalar_IA.bat
+   Crea un entorno "venv_ia" e instala PyTorch (CUDA si hay RTX),
+   Demucs y basic-pitch.
+
+USO
+---
+Separar stems:
+  venv_ia\Scripts\python separar_stems.py "C:\ruta\cancion.wav"
+  -> crea una carpeta "stems" con drums/bass/vocals/other.
+
+Audio a MIDI (polifónico):
+  venv_ia\Scripts\python transcribir_a_midi.py "C:\ruta\audio.wav"
+  -> crea un .mid junto al audio; impórtalo en NovaDAW3.
+
+NOTA
+----
+La primera ejecución de cada herramienta descarga su modelo (unos cientos
+de MB). Después ya funciona sin internet. Si Demucs no ve la GPU, usa CPU
+(más lento pero funciona).

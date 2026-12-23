@@ -30,6 +30,29 @@
 ---
 
 <p align="center">
+  <img alt="Lo más nuevo" src="https://img.shields.io/badge/%E2%AD%90%20NUEVO-NovaDAW3%20v4.82-f5c400">
+  <img alt="Estable" src="https://img.shields.io/badge/la%20build%20m%C3%A1s%20estable%20hasta%20ahora-brightgreen">
+</p>
+
+<h2 align="center">⭐ NovaDAW3 v4.82 — la build más estable hasta ahora</h2>
+
+<p align="center">
+  La versión más pulida de NovaDAW: DAW completa en Qt con <b>10 plugins VST3 propios</b>
+  (compresor, EQ, reverb, delay, saturación, gate, limitador, de-esser, chorus, flanger),
+  <b>comping → clip</b> en un clic, grooves por estilo, e <b>IA opcional</b>
+  (separación de stems y audio→MIDI). Instalador único que incluye el programa y los plugins.
+</p>
+
+<p align="center">
+  <a href="https://github.com/nativedu2/NovaDAW/releases/latest"><b>⬇️ Descargar NovaDAW3 (instalador + portátil)</b></a> &nbsp;·&nbsp;
+  <a href="docs/NovaDAW3/"><b>📖 Documentación de NovaDAW3</b></a> &nbsp;·&nbsp;
+  <a href="fuente/"><b>💻 Código fuente</b></a> &nbsp;·&nbsp;
+  <a href="IA/"><b>🤖 Instalador de IA</b></a>
+</p>
+
+---
+
+<p align="center">
   <a href="docs/novadaw2/"><img src="docs/novadaw2/img/01-vista-principal.png" alt="NovaDAW2 — nueva interfaz Qt" width="100%"></a>
 </p>
 <h2 align="center">🆕 Conoce <b>NovaDAW2</b> &nbsp;·&nbsp; <img alt="En desarrollo" src="https://img.shields.io/badge/EN%20DESARROLLO-ff8c00"> <img alt="RTX 5060" src="https://img.shields.io/badge/IA%20probada%20en-RTX%205060-76b900"></h2>

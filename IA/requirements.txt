@@ -1,0 +1,6 @@
+# Backend de IA de NovaDAW3
+# PyTorch se instala aparte (con CUDA) desde instalar_IA.bat
+demucs
+basic-pitch
+soundfile
+numpy
