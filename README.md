@@ -12,13 +12,13 @@
 
 <p align="center">
   <a href="descargas/NovaDAW3/NovaDAW3-Instalador.exe"><b>⬇️ Descargar NovaDAW3 (instalador)</b></a> &nbsp;·&nbsp;
-  <a href="descargas/NovaDAW3/NovaDAW3-v4.89.zip"><b>📦 Portátil (.zip)</b></a> &nbsp;·&nbsp;
+  <a href="descargas/NovaDAW3/NovaDAW3-v4.91.zip"><b>📦 Portátil (.zip)</b></a> &nbsp;·&nbsp;
   <a href="docs/NovaDAW3/MANUAL.md"><b>📖 Manual ilustrado</b></a> &nbsp;·&nbsp;
   <a href="fuente/"><b>💻 Código fuente</b></a>
 </p>
 
 <p align="center">
-  <img alt="Versión" src="https://img.shields.io/badge/NovaDAW3-v4.89-f5c400">
+  <img alt="Versión" src="https://img.shields.io/badge/NovaDAW3-v4.91-f5c400">
   <img alt="Estable" src="https://img.shields.io/badge/la%20build%20m%C3%A1s%20estable-brightgreen">
   <img alt="Plataforma" src="https://img.shields.io/badge/Windows-x64-2d2d2d">
   <img alt="Formatos" src="https://img.shields.io/badge/VST3%20%C2%B7%20CLAP-gold">
@@ -75,7 +75,7 @@ Diseños 100 % propios de NovaDAW, no copias de productos comerciales. Se cargan
 
 - **Instalador (recomendado):** [`NovaDAW3-Instalador.exe`](descargas/NovaDAW3/NovaDAW3-Instalador.exe)
   — instala el programa **y** los 10 plugins (para todos los DAW), con accesos directos y desinstalador.
-- **Portátil:** [`NovaDAW3-v4.89.zip`](descargas/NovaDAW3/NovaDAW3-v4.89.zip) — descomprime y ejecuta
+- **Portátil:** [`NovaDAW3-v4.91.zip`](descargas/NovaDAW3/NovaDAW3-v4.91.zip) — descomprime y ejecuta
   `NovaDAW3.exe` (deja los `.dll`, `platforms\` y `VST3\` al lado).
 - **Solo plugins (instalador):** [`NovaDAW3-Plugins-Instalador.zip`](descargas/NovaDAW3/NovaDAW3-Plugins-Instalador.zip)
   — instala los 10 plugins VST3 en el sistema (a prueba de bloqueos).
@@ -86,6 +86,19 @@ Diseños 100 % propios de NovaDAW, no copias de productos comerciales. Se cargan
 > primera vez → *Más información → Ejecutar de todas formas*.
 
 ---
+
+## 📝 Novedades de v4.91 — grabación, warp y editor
+
+- **Compensación de latencia al grabar:** lo que tocas cae en la rejilla (no desfasado).
+  Ajustable en *Opciones → Compensación de grabación (ms)*.
+- **Warp con marcadores estilo Ableton** en el editor: doble clic crea un marcador,
+  lo arrastras a la rejilla y el audio se estira con **Rubber Band (Complex)**. Botón
+  *Warp → rejilla* para hacerlo de una vez; pseudomarcador gris sobre los transitorios.
+- **Warp por toma** y **volcado del comp a una pista de audio** (clic derecho en un carril).
+- **La línea de tiempo pasa por el editor** (cursor de reproducción).
+- **Guardado estilo Ableton:** cada proyecto en su carpeta y con su nombre.
+- **Editor con zoom por todos los lados** (rueda = horizontal, Ctrl+rueda = vertical).
+- Comping sin pasadas mudas.
 
 ## 📝 Novedades de v4.89 — rendimiento en proyectos grandes
 

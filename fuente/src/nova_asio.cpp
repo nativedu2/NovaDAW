@@ -113,6 +113,7 @@ static int         g_active = -1;
 static void*       g_hwnd = NULL;
 static NovaEngine* g_eng = NULL;
 static long        g_bufFrames = 0;
+static long        g_latIn = 0, g_latOut = 0;   /* latencia ASIO (frames) entrada/salida */
 static long        g_nIn=0, g_nOut=0;
 static int         g_useIn=0, g_useOut=0;           /* canales realmente abiertos */
 static ASIOBufferInfo g_bi[8];
@@ -211,6 +212,7 @@ extern "C" void nova_asio_set_hwnd(void* h){ g_hwnd=h; }
 extern "C" int nova_asio_is_running(void){ return g_iasio!=NULL; }
 extern "C" const char* nova_asio_active_name(void){ return (g_active>=0&&g_active<g_ndrv)?g_drv[g_active].name:""; }
 extern "C" int nova_asio_buffer_frames(void){ return (int)g_bufFrames; }
+extern "C" int nova_asio_total_latency_frames(void){ return (int)(g_latIn+g_latOut); }  /* round-trip entrada+salida */
 extern "C" int nova_asio_rec_active(void){ return g_recArm; }
 extern "C" int nova_asio_inputs(void){ return g_useIn; }
 extern "C" float nova_asio_rec_level(void){ return g_recLevel; }
@@ -291,6 +293,7 @@ extern "C" int nova_asio_start(NovaEngine* eng, int index, int sampleRate,
     free(g_mix); g_mix=(float*)calloc((size_t)g_bufFrames*2,sizeof(float));
 
     long li=0,lo=0; drv->getLatencies(&li,&lo); if(outLat) *outLat=(int)lo;
+    g_latIn=li; g_latOut=lo;   /* guardadas para compensar la latencia al grabar */
 
     if(drv->start()!=ASE_OK){ seterr("start() del driver ASIO falló"); drv->disposeBuffers(); drv->Release(); free(g_mix); g_mix=NULL; return 0; }
 
@@ -338,6 +341,7 @@ extern "C" void nova_asio_stop(void){}
 extern "C" int  nova_asio_is_running(void){ return 0; }
 extern "C" const char* nova_asio_active_name(void){ return ""; }
 extern "C" int  nova_asio_buffer_frames(void){ return 0; }
+extern "C" int  nova_asio_total_latency_frames(void){ return 0; }
 extern "C" int  nova_asio_control_panel(int){ return 0; }
 extern "C" int  nova_asio_rec_start(void){ return 0; }
 extern "C" int  nova_asio_rec_stop(float** pcm,int* frames,int* ch){ if(pcm)*pcm=NULL; if(frames)*frames=0; if(ch)*ch=2; return 0; }

@@ -177,6 +177,7 @@ struct Track {
     // Inserta/recorta regiones para que [a,b) suene la toma `tk`, dejando
     // intactas las demas. El tramo queda en [a,b) reales (no salta a 0).
     void setComp(double a, double b, int tk) {
+        if (a < 0) a = 0;                 // nunca antes del origen (evita comp en beats negativos)
         if (b <= a || tk < 0) return;
         QVector<CompRegion> out;
         for (const CompRegion &r : comp) {
@@ -209,7 +210,7 @@ struct Track {
 
 struct Locator { double beat=0; QString name; };   // marcador en la línea de tiempo (como Ableton)
 struct Project {
-    QString name = "La noche es su refugio";
+    QString name = "Proyecto sin t\u00EDtulo";
     double  bpm = 147.9;
     int     tsNum = 4, tsDen = 4;
     QVector<Track> tracks;

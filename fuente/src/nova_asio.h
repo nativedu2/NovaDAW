@@ -26,6 +26,7 @@ int  nova_asio_inputs(void);                    /* nº de canales de entrada abi
 const char* nova_asio_last_error(void);
 const char* nova_asio_active_name(void);        /* nombre del driver activo */
 int  nova_asio_buffer_frames(void);             /* tamaño de búfer en uso */
+int  nova_asio_total_latency_frames(void);      /* latencia round-trip (entrada+salida) en frames */
 
 /* abre el panel de control del driver `index` (ajustes de latencia, etc.) */
 int  nova_asio_control_panel(int index);

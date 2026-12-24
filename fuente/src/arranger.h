@@ -143,6 +143,8 @@ public:
     std::function<void(int)> onTrackMuteSolo;      // al cambiar M/S en la cabecera (aplicar al motor en vivo)
     std::function<void(int,bool)> onFreeze;        // congelar(false) / aplanar(true) una pista: lo hace MainWindow (render)
     std::function<void(int)> onCompToClip;         // fusiona el comp en un clip y lo abre en el editor (lo hace MainWindow)
+    std::function<void(int,int)> onWarpTake;       // warpea una toma (pista, toma) a la rejilla
+    std::function<void(int)> onBounceComp;         // vuelca el comp a una pista de audio nueva
     std::function<void(int)> onUnfreeze;           // descongelar una pista
     void normalizeSelected(){ Clip*c=selClipPtr(); if(!c){ novaStatus("Selecciona un clip para normalizar"); return; }
         if(c->pcm.isEmpty()){ novaStatus("El clip no tiene audio real que normalizar"); return; }
@@ -890,6 +892,14 @@ protected:
             if (e->x()>=HDR && e->y()>=ay && e->y()<ay+AUTOH){ handleAuto(i,ay,e); return; }
         }
         int tr; int k=takeLaneAt(e->pos(), tr);
+        if (k>=0 && e->button()==Qt::RightButton){           // clic derecho en un carril de toma
+            QMenu m; QAction*wa=m.addAction(QString("Warpear toma %1 a la rejilla").arg(k+1));
+            QAction*ba=m.addAction("Volcar comp a una pista de audio");
+            QAction*a=m.exec(e->globalPos());
+            if(a==wa){ if(onWarpTake) onWarpTake(tr,k); }
+            else if(a==ba){ if(onBounceComp) onBounceComp(tr); }
+            return;
+        }
         if (k>=0) { dragging=true; dragTrack=tr; dragTake=k;
                     dragA=dragB=xToBeat(e->x()); update(); return; }
         // zona vacia + boton izq -> caja de seleccion (marquesina)

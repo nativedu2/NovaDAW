@@ -5,6 +5,23 @@ Historial de cambios del proyecto. La descarga está siempre en
 
 ---
 
+## v4.91 — Warp con marcadores (Ableton) y cursor en el editor
+
+- **Warp con marcadores** en el editor de onda: franja superior con marcadores; doble clic crea uno, arrástralo a la rejilla y el audio se estira con Rubber Band (modo Complex). Pseudomarcador gris sobre los transitorios. Botones *Warp → rejilla* y *Deshacer warp*.
+- **La línea de tiempo pasa por el editor**: cursor de reproducción (línea roja) que recorre la onda.
+
+## v4.90 — Grabación en la rejilla, warp por toma y guardado Ableton
+
+- **Compensación de latencia al grabar** (entrada+salida del ASIO) + ajuste manual en ms: lo grabado cae en la rejilla, no desfasado.
+- **Comping** sin pasadas mudas; comp sin posiciones negativas.
+- **Warp por toma** y **volcado del comp a una pista de audio** (clic derecho en un carril de toma), ajustando a la rejilla con Rubber Band Complex.
+- **Guardado estilo Ableton**: cada proyecto en su carpeta y con su nombre (no más "La noche es su refugio"); el título muestra el nombre real.
+- **Editor con zoom por todos los lados**: rueda = horizontal, Ctrl+rueda = vertical (amplitud), Shift+rueda/botón central = desplazar.
+
+---
+
+---
+
 ## v4.89 — Streaming de audio desde disco (proyectos grandes)
 
 - **Streaming de clips desde disco.** Los clips grandes se leen del WAV por bloques mientras suenan, con un **hilo lector** dedicado y un **búfer circular** por clip, en vez de cargar todo el audio en RAM. El callback de audio nunca toca el disco (lee solo del búfer, con *trylock*). Muchísima menos memoria en proyectos grandes.
