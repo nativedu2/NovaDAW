@@ -8,6 +8,7 @@
 #include <QRandomGenerator>
 #include "model.h"
 #include "nova_core.h"
+#include "nova_warp.h"
 #include "midi_out.h"
 #include <functional>
 extern NovaEngine* g_engine;          // motor (definido en main.cpp)
@@ -20,31 +21,34 @@ class Knob : public QWidget {
     QString cap, val; double norm; int lastY=0;
 public:
     std::function<void(float)> onChange;   // llamado al arrastrar (0..1)
+    QColor accent=QColor(0xe8,0xb2,0x00);  // color del plugin
+    int rad=14;                            // radio (se puede agrandar)
     Knob(const QString &c, const QString &v, double n=0.5, QWidget *p=nullptr)
         : QWidget(p), cap(c), val(v), norm(n) { setFixedSize(66,58); setCursor(Qt::SizeVerCursor); }
+    void setVal(const QString&v){ val=v; update(); }
+    void setAccent(const QColor&c){ accent=c; update(); }
+    void setNorm(double n){ norm=qBound(0.0,n,1.0); update(); }
+    double value() const { return norm; }
     void mousePressEvent(QMouseEvent*e) override { lastY=e->y(); }
+    void mouseDoubleClickEvent(QMouseEvent*) override { norm=0.5; update(); if(onChange)onChange((float)norm); }
     void mouseMoveEvent(QMouseEvent*e) override {
-        if(e->buttons()&Qt::LeftButton){ norm=qBound(0.0, norm-(e->y()-lastY)/150.0, 1.0); lastY=e->y();
+        if(e->buttons()&Qt::LeftButton){ double sp=(e->modifiers()&Qt::ShiftModifier)?600.0:150.0;
+            norm=qBound(0.0, norm-(e->y()-lastY)/sp, 1.0); lastY=e->y();
             update(); if(onChange) onChange((float)norm); }
     }
     void paintEvent(QPaintEvent*) override {
         QPainter g(this); g.setRenderHint(QPainter::Antialiasing);
-        int cx=width()/2, cy=24, r=14;
-        // etiqueta arriba
+        int cx=width()/2, cy=height()/2-4, r=rad;
         g.setPen(T_TEXTDIM()); QFont f=g.font(); f.setPointSize(6); g.setFont(f);
         g.drawText(QRect(0,0,width(),9), Qt::AlignCenter, cap);
-        // circulo
-        g.setPen(QPen(QColor(0x3a,0x3a,0x3a),2)); g.setBrush(QColor(0x20,0x20,0x20));
+        g.setPen(QPen(QColor(0x3a,0x3a,0x3a),2)); g.setBrush(QColor(0x1b,0x1b,0x1e));
         g.drawEllipse(QPoint(cx,cy+2), r, r);
-        // arco de valor
         double a0=-220, a1=a0 - 260*norm;
-        g.setPen(QPen(QColor(0xe8,0xb2,0x00),2));
+        g.setPen(QPen(accent,2));
         g.drawArc(cx-r,cy+2-r,2*r,2*r, int(a0*16), int((a1-a0)*16));
-        // aguja
         double ang=qDegreesToRadians(a1);
         g.setPen(QPen(QColor(0xe8,0xe8,0xe8),2));
         g.drawLine(cx,cy+2, cx+int(r*0.8*qCos(ang)), cy+2-int(r*0.8*qSin(ang)));
-        // valor abajo
         g.setPen(T_TEXT()); f.setPointSize(6); g.setFont(f);
         g.drawText(QRect(0,height()-11,width(),10), Qt::AlignCenter, val);
     }
@@ -59,8 +63,9 @@ public:
     int myIndex=-1;                               // posición en la cadena (para arrastrar)
     bool isRack=false;                            // es un rack de instrumentos (tiene zonas)
     std::function<void(int,int)> onReorder;       // arrastrar: mover de -> a
-    std::function<void()> onRemove, onBypass, onMoveLeft, onMoveRight, onSavePreset, onLoadPreset, onZones;
+    std::function<void()> onRemove, onBypass, onMoveLeft, onMoveRight, onSavePreset, onLoadPreset, onZones, onOpenUI;
     std::function<void(int)> onSidechain;         // seleccionar fuente de sidechain (índice de pista, -1=ninguna)
+    void mouseDoubleClickEvent(QMouseEvent*) override { if(onOpenUI) onOpenUI(); }
     void mousePressEvent(QMouseEvent*e) override { if(e->button()==Qt::LeftButton){ dragStart=e->pos(); mayDrag=true; } QFrame::mousePressEvent(e); }
     void mouseMoveEvent(QMouseEvent*e) override {
         if(mayDrag && (e->buttons()&Qt::LeftButton) && (e->pos()-dragStart).manhattanLength()>QApplication::startDragDistance()){
@@ -72,7 +77,9 @@ public:
         QFrame::mouseMoveEvent(e);
     }
     void contextMenuEvent(QContextMenuEvent*e) override {
-        QMenu m; QAction*byp=m.addAction("Desactivar (bypass)");
+        QMenu m;
+        QAction*ui = onOpenUI? m.addAction("Abrir pantalla del plugin") : nullptr;
+        QAction*byp=m.addAction("Desactivar (bypass)");
         QAction*zn = isRack? m.addAction("Editar zonas de instrumento...") : nullptr;
         m.addSeparator();
         QAction*ml=m.addAction("Mover a la izquierda"); QAction*mr=m.addAction("Mover a la derecha");
@@ -81,7 +88,8 @@ public:
         m.addSeparator();
         QAction*rem=m.addAction("Quitar dispositivo");
         QAction*a=m.exec(e->globalPos());
-        if(a==rem && onRemove) onRemove();
+        if(ui && a==ui && onOpenUI) onOpenUI();
+        else if(a==rem && onRemove) onRemove();
         else if(a==byp && onBypass) onBypass();
         else if(zn && a==zn && onZones) onZones();
         else if(a==ml && onMoveLeft) onMoveLeft();
@@ -309,7 +317,12 @@ public:
                         P->tracks[ti].devices[di].sidechainSrc=src;
                         novaStatus(src<0?"Sidechain: ninguno":QString("Sidechain desde: %1").arg(src<P->tracks.size()?P->tracks[src].name:QString::number(src))); } };
                     pb->onZones=[this,ti,di]{ if(ti<P->tracks.size()&&di<P->tracks[ti].devices.size()){
-                        novaEditZones(P->tracks[ti].devices[di], this); } }; }
+                        novaEditZones(P->tracks[ti].devices[di], this); } };
+                    if(!d.pluginPath.isEmpty() && !d.pluginClap){
+                        pb->onOpenUI=[this,ti,di]{ if(ti<P->tracks.size()&&di<P->tracks[ti].devices.size()){
+                            Device&dd=P->tracks[ti].devices[di];
+                            if(!dd.pluginPath.isEmpty()&&!dd.pluginClap) novaOpenPluginUI(ti,di,dd.name); } };
+                    } }
                 h->addWidget(pb); ++j; } }
         ClickAddLabel *plus=new ClickAddLabel; plus->setText("+"); plus->setAlignment(Qt::AlignCenter);
         plus->setFixedSize(40,120); plus->setCursor(Qt::PointingHandCursor);
@@ -337,85 +350,203 @@ public:
 // Onda del editor
 // ---------------------------------------------------------------------------
 class Waveform : public QWidget {
-    QVector<float> pk;            // onda REAL del clip seleccionado
+    QVector<float> pk;            // envolvente de picos (respaldo si no hay PCM)
+    QVector<float> pcm;           // AUDIO REAL del clip (intercalado) para analizar y dibujar
+    int    pcmCh=1;
     QString clipName;
-    QVector<double> onsets;       // marcadores de onset/warp (posición 0..1)
-    int   dragM=-1;               // marcador en arrastre
-    bool  snap=true;              // imantar onsets a la rejilla de beats
-    int   gridBeats=16;           // nº de beats mostrados (para la rejilla/imán)
-    double sens=0.5;              // sensibilidad de detección de onsets (0..1)
+    double clipBeats=4.0;         // longitud del clip en beats (para la rejilla musical)
+    QVector<double> onsets;       // marcadores de onset/warp en tiempo del clip (0..1)
+    int    dragM=-1;              // marcador en arrastre
+    bool   snap=true;             // imantar onsets a la rejilla
+    int    gridDenom=16;          // rejilla: 4=1/4, 8=1/8, 16=1/16, 32=1/32
+    double sens=0.5;              // sensibilidad de detección (0..1)
+    int    warpMode=0;            // 0=Beats 1=Tones 2=Texture 3=Re-Pitch 4=Complex 5=Complex Pro
+    // --- zoom / desplazamiento horizontal ---
+    double zoom=1.0;              // 1 = clip entero; >1 = ampliado
+    double scroll=0.0;            // inicio de la vista (0..1-1/zoom)
+    bool   panning=false; int panX0=0; double panScroll0=0;
+    static constexpr int SR=48000;
+
+    double viewSpan() const { return 1.0/zoom; }
+    void   clampScroll(){ double sp=viewSpan(); if(scroll>1.0-sp)scroll=1.0-sp; if(scroll<0)scroll=0; }
+    int    uToX(double u) const { double v0=scroll,v1=scroll+viewSpan(); return (int)((u-v0)/(v1-v0)*width()); }
+    double xToU(int x) const { double v0=scroll,v1=scroll+viewSpan(); return v0 + (double)x/qMax(1,width())*(v1-v0); }
+    double gridStepU() const { double b=qMax(0.25,clipBeats); return (4.0/gridDenom)/b; }  // paso de rejilla en 0..1
 public:
-    void setSensitivity(double s){ sens=qBound(0.0,s,1.0); if(!pk.isEmpty()) detectOnsets(); }
+    void setSensitivity(double s){ sens=qBound(0.0,s,1.0); if(!pcm.isEmpty()||!pk.isEmpty()) detectOnsets(); }
     Waveform(QWidget *p=nullptr) : QWidget(p) {
-        setMinimumHeight(220); setMouseTracking(true); setCursor(Qt::PointingHandCursor);
-        // recibe la onda del clip seleccionado en el arreglo
+        setMinimumHeight(220); setMouseTracking(true); setCursor(Qt::PointingHandCursor); setFocusPolicy(Qt::WheelFocus);
         novaEditorWaveFn()=[this](QVector<float> p, QString nm){ setClip(p,nm); };
     }
-    void setClip(const QVector<float>& p, const QString& nm){ pk=p; clipName=nm; onsets.clear(); update(); }
-    void setSnap(bool s){ snap=s; }
-    void setGrid(int cols){ gridBeats=qMax(1,cols); update(); }
-    double snapPos(double u) const {
-        if(!snap||gridBeats<1) return qBound(0.0,u,1.0);
-        double step=1.0/gridBeats; return qBound(0.0, qRound(u/step)*step, 1.0);
+    void setClip(const QVector<float>& p, const QString& nm){
+        pk=p; clipName=nm; onsets.clear(); zoom=1.0; scroll=0.0;
+        pcm.clear(); pcmCh=1; clipBeats=4.0;
+        if(Clip* c=novaEditClip()){ pcm=c->pcm; pcmCh=c->pcmCh>0?c->pcmCh:1; clipBeats=qMax(0.25,c->lenBeat); }
+        update();
     }
-    // detección automática de ataques a partir de la envolvente de picos
+    void setSnap(bool s){ snap=s; }
+    void setWarpMode(int m){ warpMode=qBound(0,m,5); }
+    // --- WARP real: estira el audio para que cada transitorio caiga en la rejilla ---
+    // (modelo Ableton: cada marcador ancla un punto del audio a un sitio del compás).
+    void warpToGrid(){
+        Clip* c=novaEditClip();
+        if(!c || c->pcm.isEmpty()){ novaStatus("Selecciona un clip con audio para warpear"); return; }
+        if(onsets.isEmpty()) detectOnsets();
+        if(onsets.isEmpty()){ novaStatus("No hay transitorios: pulsa 'Detectar ataques' primero"); return; }
+        int ch=c->pcmCh>0?c->pcmCh:1; long frames=c->pcm.size()/ch;
+        double gBeat=4.0/gridDenom;                    // paso de rejilla en beats
+        double cb=qMax(0.25,c->lenBeat);
+        // puntos de warp: (muestra origen, muestra destino) con 0 y fin fijos
+        QVector<QPair<long,long>> wp; wp.push_back(qMakePair((long)0,(long)0));
+        for(double u:onsets){ long src=(long)(u*frames);
+            double beat=u*cb; double tb=qRound(beat/gBeat)*gBeat; if(tb<0)tb=0; if(tb>cb)tb=cb;
+            long tgt=(long)(tb/cb*frames);
+            if(src>wp.last().first+128 && tgt>wp.last().second+128) wp.push_back(qMakePair(src,tgt)); }
+        wp.push_back(qMakePair(frames,frames));
+        // estira cada segmento y concatena
+        QVector<float> out; out.reserve(frames*ch);
+        for(int i=0;i+1<wp.size();i++){ long s0=wp[i].first,s1=wp[i+1].first,t0=wp[i].second,t1=wp[i+1].second;
+            long sn=s1-s0; if(sn<=0) continue; double ratio=(double)(t1-t0)/(double)sn;
+            if(ratio<0.1)ratio=0.1; if(ratio>10)ratio=10;
+            int of=0; float* seg=nova_warp_stretch_mode(c->pcm.constData()+s0*ch,(int)sn,ch,SR,ratio,1.0,warpMode,&of);
+            if(seg && of>0){ int base=out.size(); out.resize(base+of*ch); for(long k=0;k<(long)of*ch;k++) out[base+k]=seg[k]; }
+            if(seg) free(seg); }
+        if(out.isEmpty()){ novaStatus("No se pudo warpear"); return; }
+        c->pcm=out; c->pcmCh=ch; c->warp=true;
+        // recalcula los picos del clip (para el arreglo) desde el audio warpeado
+        { long nf=out.size()/ch; int NB=qBound(32,(int)(nf/256),2000); QVector<float> pk2(NB,0.f);
+          for(long i=0;i<nf;i++){ float v=std::fabs(out[i*ch]); int b=(int)qMin((qint64)NB-1,(qint64)i*NB/qMax((long)1,nf)); if(v>pk2[b])pk2[b]=v; }
+          float mx=1e-4f; for(float v:pk2)mx=qMax(mx,v); for(float&v:pk2)v/=mx; c->peaks=pk2; }
+        // recarga la onda nueva y marca el clip para reconstruir el motor
+        setClip(c->peaks, clipName);                   // recarga PCM nuevo
+        detectOnsets();
+        novaClipEdited();
+        novaStatus(QString("Audio warpeado a la rejilla (%1 transitorios anclados)").arg(wp.size()-2));
+    }
+    int  onsetCount() const { return onsets.size(); }          // (inspección / pruebas)
+    double onsetAt(int i) const { return (i>=0&&i<onsets.size())?onsets[i]:-1.0; }
+    void setGrid(int denom){ gridDenom=qBound(1,denom,64); update(); }
+    double snapPos(double u) const {
+        if(!snap) return qBound(0.0,u,1.0);
+        double step=gridStepU(); if(step<=0) return qBound(0.0,u,1.0);
+        return qBound(0.0, qRound(u/step)*step, 1.0);
+    }
+    // --- Detección de transitorios REALES por energía (esquema de Bello et al.):
+    //     energía RMS por trama -> función de detección (subida de energía) -> picos adaptativos. ---
     void detectOnsets(){
-        onsets.clear(); int n=pk.size();
-        if(n<4){ novaStatus("No hay onda que analizar (selecciona un clip de audio)"); update(); return; }
-        float mx=0; for(float v:pk) mx=qMax(mx,v); if(mx<=0){ update(); return; }
-        // sensibilidad: a más sensibilidad, umbral más bajo -> más onsets
-        float thr=float((0.42-0.38*sens)*mx), rise=float((0.22-0.18*sens)*mx);
-        for(int i=2;i<n-1;i++){
-            float d=pk[i]-pk[i-2];
-            if(pk[i]>thr && d>rise && pk[i]>=pk[i-1] && pk[i]>=pk[i+1]){
-                double pos=(double)i/n;
-                if(onsets.isEmpty()||pos-onsets.last()>0.012) onsets.push_back(pos);
+        onsets.clear();
+        int ch=pcmCh>0?pcmCh:1; long frames = pcm.isEmpty()?0:pcm.size()/ch;
+        if(frames < 256){
+            // RESPALDO: sin PCM real, detecta sobre la envolvente de picos
+            int n=pk.size();
+            if(n>=8){ float mx=0; for(float v:pk) mx=qMax(mx,v);
+                if(mx>0){ float thr=(0.30f-0.26f*(float)sens)*mx, rise=(0.16f-0.13f*(float)sens)*mx;
+                    for(int i=2;i<n-1;i++){ float d=pk[i]-pk[i-2];
+                        if(pk[i]>thr && d>rise && pk[i]>=pk[i-1] && pk[i]>=pk[i+1]){ double p=(double)i/n;
+                            if(onsets.isEmpty()||p-onsets.last()>0.01) onsets.push_back(p); } }
+                    novaStatus(QString("Detectados %1 ataques (sobre la envolvente; para precisión real usa un clip con audio)").arg(onsets.size())); update(); return; } }
+            novaStatus("No hay audio que analizar (selecciona un clip de audio)"); update(); return; }
+        int win=SR/100, hop=win/2; if(win<64){win=64;hop=32;}         // 10 ms / 5 ms
+        int m=(int)((frames-win)/hop)+1; if(m<4){ update(); return; }
+        QVector<double> en(m);
+        for(int i=0;i<m;i++){ long p=(long)i*hop; double e=0; for(int j=0;j<win;j++){ float s=pcm[(p+j)*ch]; e+=(double)s*s; } en[i]=sqrt(e/win); }
+        QVector<double> odf(m,0.0);                                   // función de detección = subida de energía
+        for(int i=1;i<m;i++){ double d=en[i]-en[i-1]; odf[i]= d>0?d:0.0; }
+        double mx=1e-12; for(double v:odf) mx=qMax(mx,v); if(mx<=1e-9){ novaStatus("Señal demasiado plana para detectar transitorios"); update(); return; }
+        for(double&v:odf) v/=mx;
+        int Wn=qBound(3,(int)(0.05*SR/hop),24);                       // ventana ~50 ms (look-back/ahead)
+        double mult=1.3 + 2.6*(1.0-sens), delta=0.02 + 0.12*(1.0-sens);
+        int minGap=qMax(1,(int)(0.04*SR/hop));                        // 40 ms mínimo entre onsets
+        int last=-minGap;
+        for(int i=1;i<m-1;i++){
+            if(odf[i]<odf[i-1] || odf[i]<odf[i+1]) continue;          // máximo local
+            int a=qMax(0,i-Wn), b=qMin(m-1,i+Wn); double mean=0; for(int j=a;j<=b;j++) mean+=odf[j]; mean/=(b-a+1);
+            if(odf[i] >= mean*mult+delta && i-last>=minGap){
+                long fr=(long)i*hop+win/2; onsets.push_back((double)fr/frames); last=i;
             }
         }
-        novaStatus(QString("Detectados %1 ataques (arrástralos; clic para añadir, der. para quitar)").arg(onsets.size()));
+        novaStatus(QString("Detectados %1 transitorios reales (energía) \u00B7 arrastra para ajustar \u00B7 clic a\u00F1ade, der. quita").arg(onsets.size()));
         update();
     }
     int nearestOnset(int x, int tol=6) const {
-        for(int i=0;i<onsets.size();++i){ int ox=int(onsets[i]*width()); if(qAbs(ox-x)<=tol) return i; }
+        for(int i=0;i<onsets.size();++i){ int ox=uToX(onsets[i]); if(qAbs(ox-x)<=tol) return i; }
         return -1;
     }
+    void wheelEvent(QWheelEvent*e) override {
+        if(pcm.isEmpty()&&pk.isEmpty()) return;
+        int cx=(int)e->position().x();
+        if(e->modifiers()&Qt::ShiftModifier){                        // Shift+rueda = desplazar
+            scroll += (e->angleDelta().y()>0?-0.08:0.08)*viewSpan(); clampScroll(); update(); return;
+        }
+        double uc=xToU(cx);                                          // tiempo bajo el cursor
+        double f=(e->angleDelta().y()>0)?1.3:1.0/1.3;
+        zoom=qBound(1.0, zoom*f, 4000.0);
+        double sp=viewSpan(); scroll = uc - ((double)cx/qMax(1,width()))*sp; clampScroll();
+        novaStatus(QString("Zoom \u00D7%1 \u00B7 rueda: zoom \u00B7 Shift+rueda o arrastre medio: desplazar").arg(zoom,0,'f',1));
+        update();
+    }
     void mousePressEvent(QMouseEvent*e) override {
-        if(pk.isEmpty()) return;
+        if(pcm.isEmpty()&&pk.isEmpty()) return;
+        if(e->button()==Qt::MiddleButton){ panning=true; panX0=e->x(); panScroll0=scroll; setCursor(Qt::ClosedHandCursor); return; }
         if(e->button()==Qt::RightButton){ int i=nearestOnset(e->x(),7); if(i>=0){ onsets.remove(i); update(); } return; }
         int i=nearestOnset(e->x(),7);
-        if(i>=0){ dragM=i; return; }                      // agarrar marcador existente
-        double u=snapPos((double)e->x()/width());          // añadir nuevo onset (imantado al beat)
+        if(i>=0){ dragM=i; return; }                                 // agarrar marcador existente
+        double u=snapPos(xToU(e->x()));                              // añadir onset (imantado)
         onsets.push_back(u); std::sort(onsets.begin(),onsets.end()); dragM=onsets.indexOf(u);
         novaStatus("Onset a\u00F1adido"); update();
     }
     void mouseMoveEvent(QMouseEvent*e) override {
-        if(dragM>=0 && dragM<onsets.size()){ onsets[dragM]=snapPos((double)e->x()/width()); update(); }
+        if(panning){ double dU=(double)(panX0-e->x())/qMax(1,width())*viewSpan(); scroll=panScroll0+dU; clampScroll(); update(); return; }
+        if(dragM>=0 && dragM<onsets.size()){ onsets[dragM]=snapPos(xToU(e->x())); update(); }
     }
-    void mouseReleaseEvent(QMouseEvent*) override { dragM=-1; }
+    void mouseReleaseEvent(QMouseEvent*) override { dragM=-1; if(panning){ panning=false; setCursor(Qt::PointingHandCursor); } }
+    void mouseDoubleClickEvent(QMouseEvent*) override { zoom=1.0; scroll=0.0; update(); }   // doble clic = ver todo
     void paintEvent(QPaintEvent*) override {
         QPainter g(this); g.fillRect(rect(), T_BG());
         int W=width(), H=height(), mid=H/2;
-        // rejilla de beats (imán de onsets)
-        for(int b=0;b<=gridBeats;b++){ int x=b*W/gridBeats;
-            g.setPen(QColor(0x30,0x30,0x34)); g.drawLine(x,12,x,H);
-            g.setPen(QColor(0x60,0x60,0x66)); g.drawText(x+2,10,QString::number(b+1)); }
-        // onda REAL del clip
-        if(pk.isEmpty()){
+        bool hasAudio = !pcm.isEmpty() || !pk.isEmpty();
+        if(!hasAudio){
             g.setPen(QColor(0x66,0x66,0x66)); g.drawText(rect(),Qt::AlignCenter,
                 "Selecciona un clip de audio para ver y editar su onda");
             return;
         }
-        g.setPen(QColor(0x4a,0xa8,0x9a));
-        for(int x=0;x<W;++x){ float e=pk[qMin((int)(x*(qint64)pk.size()/W),pk.size()-1)];
-            int a=int((H/2-16)*e); g.drawLine(x,mid-a,x,mid+a); }
-        // marcadores de onset / warp (arrastrables)
-        for(int i=0;i<onsets.size();++i){ int x=int(onsets[i]*W);
-            bool hot=(i==dragM);
+        // --- rejilla musical (líneas finas = subdivisión, gruesas = beat) ---
+        double stepU=gridStepU();
+        if(stepU>0){
+            double v0=scroll, v1=scroll+viewSpan();
+            long i0=(long)floor(v0/stepU), i1=(long)ceil(v1/stepU);
+            if(i1-i0 < 4000){   // no dibujar si hay demasiadas líneas (muy alejado)
+                for(long k=i0;k<=i1;k++){ double u=k*stepU; if(u<0||u>1) continue; int x=uToX(u);
+                    double beat=u*clipBeats; bool onBeat=qAbs(beat-qRound(beat))<1e-6;
+                    g.setPen(onBeat?QColor(0x3a,0x3a,0x40):QColor(0x26,0x26,0x2a)); g.drawLine(x,12,x,H);
+                    if(onBeat){ g.setPen(QColor(0x60,0x60,0x66)); g.drawText(x+2,10,QString::number((int)qRound(beat)+1)); } }
+            }
+        }
+        // --- onda: min/max por píxel desde el PCM real (respeta zoom/scroll) ---
+        double v0=scroll, v1=scroll+viewSpan(); int amp=H/2-16;
+        if(!pcm.isEmpty()){
+            int ch=pcmCh>0?pcmCh:1; long frames=pcm.size()/ch;
+            g.setPen(QColor(0x4a,0xa8,0x9a));
+            for(int x=0;x<W;x++){
+                double ua=v0+(double)x/W*(v1-v0), ub=v0+(double)(x+1)/W*(v1-v0);
+                long fa=(long)(ua*frames), fb=(long)(ub*frames); if(fb<=fa)fb=fa+1; if(fa<0)fa=0; if(fb>frames)fb=frames;
+                long step=qMax((long)1,(fb-fa)/48); float mn=0,mx=0; bool any=false;
+                for(long f=fa;f<fb;f+=step){ float s=pcm[f*ch]; if(!any){mn=mx=s;any=true;} else { if(s<mn)mn=s; if(s>mx)mx=s; } }
+                if(any) g.drawLine(x, mid-(int)(amp*mx), x, mid-(int)(amp*mn));
+            }
+        } else {
+            g.setPen(QColor(0x4a,0xa8,0x9a));
+            for(int x=0;x<W;x++){ double u=v0+(double)x/W*(v1-v0); int idx=qBound(0,(int)(u*pk.size()),pk.size()-1);
+                int a=(int)(amp*pk[idx]); g.drawLine(x,mid-a,x,mid+a); }
+        }
+        // --- marcadores de onset (solo los visibles) ---
+        for(int i=0;i<onsets.size();++i){ double u=onsets[i]; if(u<v0||u>v1) continue; int x=uToX(u); bool hot=(i==dragM);
             g.setPen(QPen(QColor(0xe8,0xb2,0x00), hot?2:1)); g.drawLine(x,12,x,H);
             g.fillRect(x-3,0,7,11, QColor(0xe8,0xb2,0x00)); }
-        // nombre del clip
-        g.setPen(QColor(0xcf,0xcf,0xcf)); g.setFont(QFont("",9,QFont::Bold));
-        g.drawText(6,H-8, clipName);
+        // --- info: nombre + zoom ---
+        g.setPen(QColor(0xcf,0xcf,0xcf)); g.setFont(QFont("",9,QFont::Bold)); g.drawText(6,H-8, clipName);
+        if(zoom>1.001){ g.setPen(QColor(0x80,0x80,0x88)); g.setFont(QFont("",8));
+            g.drawText(W-90,H-8, QString("zoom \u00D7%1").arg(zoom,0,'f',1)); }
     }
 };
 
@@ -590,8 +721,10 @@ public:
         QPushButton *audioB=ebtn("audio",true); QPushButton *pianoB=ebtn("Piano");
         QPushButton *scoreB=ebtn("Partitura"); QPushButton *tabB=ebtn("Tablatura");
         th->addWidget(audioB); th->addWidget(pianoB); th->addWidget(scoreB); th->addWidget(tabB);
-        {QPushButton*w=ebtn("Detectar ataques (Warp)", true); w->setToolTip("Detecta los ataques (onsets) sobre la onda del clip"); th->addWidget(w);
+        {QPushButton*w=ebtn("Detectar ataques (Warp)", true); w->setToolTip("Detecta los transitorios reales sobre el audio del clip"); th->addWidget(w);
          QObject::connect(w,&QPushButton::clicked,[wave]{ wave->detectOnsets(); });}
+        {QPushButton*w=ebtn("Warp \u2192 rejilla"); w->setToolTip("Estira el audio para que cada transitorio caiga en la rejilla (cuantización de audio)"); th->addWidget(w);
+         QObject::connect(w,&QPushButton::clicked,[wave]{ wave->warpToGrid(); });}
         {QLabel*sl=new QLabel("Sensib.:"); sl->setStyleSheet("color:#8a8a8a;"); th->addWidget(sl);
          QSlider*ss=new QSlider(Qt::Horizontal); ss->setRange(0,100); ss->setValue(50); ss->setFixedWidth(90);
          ss->setToolTip("Sensibilidad: más = más onsets por golpe");
@@ -606,6 +739,8 @@ public:
         QLabel *modoL=new QLabel("Modo:"); modoL->setStyleSheet("color:#8a8a8a;"); th->addWidget(modoL);
         QComboBox *modo=new QComboBox; modo->addItems({"Beats","Tones","Texture","Re-Pitch","Complex","Complex Pro"});
         modo->setCurrentText("Complex"); modo->setToolTip("Modo de warp (estiramiento temporal)");
+        QObject::connect(modo,QOverload<int>::of(&QComboBox::currentIndexChanged),[wave](int idx){ wave->setWarpMode(idx); });
+        wave->setWarpMode(modo->currentIndex());
         QObject::connect(modo,&QComboBox::currentTextChanged,[](const QString&s){ novaStatus("Modo de warp: "+s); });
         th->addWidget(modo);
         {QPushButton*hq=ebtn("HiQ"); hq->setCheckable(true); hq->setToolTip("Procesado de warp en alta calidad");
@@ -632,7 +767,7 @@ public:
         QSplitter *audioPage=new QSplitter(Qt::Horizontal);
         audioPage->setHandleWidth(6); audioPage->setChildrenCollapsible(true); audioPage->setOpaqueResize(true);
         audioPage->setStyleSheet("QSplitter::handle{background:#0d0d0d;} QSplitter::handle:hover{background:#e8b200;}");
-        audioPage->addWidget(new ClipBox()); audioPage->addWidget(new Waveform());
+        audioPage->addWidget(new ClipBox()); audioPage->addWidget(wave);   // MISMO wave que cablean los botones
         audioPage->setStretchFactor(1,1);
         stack->addWidget(audioPage);
         // pagina piano roll: barra de herramientas + rejilla

@@ -11,16 +11,126 @@
 #define M_PI 3.14159265358979323846
 #endif
 
+/* ---- shim de hilos/mutex (Win32 nativo o pthread) ---- */
+#ifdef _WIN32
+  #include <windows.h>
+  typedef CRITICAL_SECTION nmutex;
+  static void nm_init(nmutex*m){ InitializeCriticalSection(m); }
+  static void nm_destroy(nmutex*m){ DeleteCriticalSection(m); }
+  static void nm_lock(nmutex*m){ EnterCriticalSection(m); }
+  static int  nm_trylock(nmutex*m){ return TryEnterCriticalSection(m)!=0; }
+  static void nm_unlock(nmutex*m){ LeaveCriticalSection(m); }
+  static void nm_sleep_ms(int ms){ Sleep(ms); }
+  typedef HANDLE nthread;
+#else
+  #include <pthread.h>
+  #include <unistd.h>
+  typedef pthread_mutex_t nmutex;
+  static void nm_init(nmutex*m){ pthread_mutex_init(m,0); }
+  static void nm_destroy(nmutex*m){ pthread_mutex_destroy(m); }
+  static void nm_lock(nmutex*m){ pthread_mutex_lock(m); }
+  static int  nm_trylock(nmutex*m){ return pthread_mutex_trylock(m)==0; }
+  static void nm_unlock(nmutex*m){ pthread_mutex_unlock(m); }
+  static void nm_sleep_ms(int ms){ usleep(ms*1000); }
+  typedef pthread_t nthread;
+#endif
+
+/* ---- lector de WAV por bloques (para streaming desde disco) ---- */
+#pragma pack(push,1)
+typedef struct { char id[4]; uint32_t sz; } Chunk;
+#pragma pack(pop)
+typedef struct {
+    FILE* f;
+    long  dataPos;        /* offset de bytes al primer sample */
+    int   frames, channels, rate, bits, fmt;
+    int   bytesPerSample; /* por muestra (no por frame) */
+    int   srcCh;          /* canales reales en el archivo (antes de limitar a 2) */
+} NovaWav;
+
+static int nova_wav_open(NovaWav* w, const char* path){
+    memset(w,0,sizeof(*w));
+    w->f=fopen(path,"rb"); if(!w->f) return 0;
+    char riff[12];
+    if(fread(riff,1,12,w->f)!=12 || memcmp(riff,"RIFF",4) || memcmp(riff+8,"WAVE",4)){ fclose(w->f); w->f=0; return 0; }
+    int ch=2,rate=48000,bits=16,fmt=1; long dataPos=0; uint32_t dataSz=0;
+    Chunk c;
+    while(fread(&c,1,8,w->f)==8){
+        if(!memcmp(c.id,"fmt ",4)){
+            unsigned char b[40]; uint32_t n=c.sz>40?40:c.sz; fread(b,1,n,w->f);
+            fmt=b[0]|(b[1]<<8); ch=b[2]|(b[3]<<8);
+            rate=b[4]|(b[5]<<8)|(b[6]<<16)|(b[7]<<24);
+            bits=b[14]|(b[15]<<8);
+            if(c.sz>n) fseek(w->f,c.sz-n,SEEK_CUR);
+        } else if(!memcmp(c.id,"data",4)){
+            dataPos=ftell(w->f); dataSz=c.sz; fseek(w->f,c.sz,SEEK_CUR);
+        } else fseek(w->f,c.sz,SEEK_CUR);
+        if(c.sz&1) fseek(w->f,1,SEEK_CUR);
+    }
+    if(!dataPos){ fclose(w->f); w->f=0; return 0; }
+    w->srcCh = ch<1?1:ch;
+    w->channels = ch<1?1:(ch>2?2:ch);
+    w->rate=rate; w->bits=bits; w->fmt=fmt;
+    w->bytesPerSample = bits/8; if(w->bytesPerSample<1) w->bytesPerSample=2;
+    w->dataPos=dataPos;
+    w->frames = (int)(dataSz/((uint32_t)w->bytesPerSample*w->srcCh));
+    return 1;
+}
+/* lee nFrames desde startFrame -> out intercalado (w->channels canales, max 2).
+   Devuelve frames leidos (0 si EOF o error). Rellena de ceros lo que falte. */
+static int nova_wav_read(NovaWav* w, long startFrame, int nFrames, float* out){
+    if(!w->f || nFrames<=0) return 0;
+    int oc=w->channels, sc=w->srcCh;
+    if(startFrame<0){ /* zona previa: ceros */ int pad=(int)(-startFrame); if(pad>nFrames)pad=nFrames;
+        memset(out,0,sizeof(float)*pad*oc);
+        if(pad>=nFrames) return nFrames;
+        int got=nova_wav_read(w,0,nFrames-pad,out+(size_t)pad*oc);
+        return pad+got; }
+    if(startFrame>=w->frames){ memset(out,0,sizeof(float)*nFrames*oc); return 0; }
+    int avail=w->frames-(int)startFrame; int rd = nFrames<avail?nFrames:avail;
+    long byteOff = w->dataPos + startFrame*(long)w->bytesPerSample*sc;
+    if(fseek(w->f, byteOff, SEEK_SET)!=0){ memset(out,0,sizeof(float)*nFrames*oc); return 0; }
+    for(int i=0;i<rd;i++){
+        for(int chn=0; chn<sc; chn++){
+            float v=0;
+            if(w->fmt==3 && w->bits==32){ float t; if(fread(&t,4,1,w->f)==1)v=t; }
+            else if(w->bits==16){ int16_t t; if(fread(&t,2,1,w->f)==1)v=t/32768.0f; }
+            else if(w->bits==24){ unsigned char b[3]; if(fread(b,1,3,w->f)==3){ int32_t t=(b[0]<<8)|(b[1]<<16)|(b[2]<<24); v=t/2147483648.0f; } }
+            else if(w->bits==32){ int32_t t; if(fread(&t,4,1,w->f)==1)v=t/2147483648.0f; }
+            if(chn<oc) out[i*oc+chn]=v;            /* vuelca a los canales de salida (<=2) */
+            else if(oc==1) out[i]+=v;              /* downmix extra a mono si hiciera falta */
+        }
+        if(oc==2 && sc==1) out[i*2+1]=out[i*2];    /* mono -> estereo */
+    }
+    if(rd<nFrames) memset(out+(size_t)rd*oc, 0, sizeof(float)*(nFrames-rd)*oc);
+    return rd;
+}
+static void nova_wav_close(NovaWav* w){ if(w && w->f){ fclose(w->f); w->f=0; } }
+
 #define MAX_TRACKS 64
 #define MAX_CLIPS  512
+/* streaming: ventana del buffer circular y margenes (en frames @ SR del motor) */
+#define STREAM_RING_FR   (48000*4)   /* ~4 s por clip en streaming */
+#define STREAM_PREROLL   (48000/4)   /* 0.25 s antes del cabezal */
+#define STREAM_UNDERRUN_FALLBACK 8   /* tras N underruns, vuelve a RAM */
 
 typedef struct {
-    float *pcm;        /* intercalado */
+    float *pcm;        /* intercalado (fuente en RAM; NULL si está en streaming) */
     int    frames;
     int    channels;
     double startSample;
     float  gain;       /* ganancia lineal del clip (1.0 = 0 dB) */
     float  pan;        /* panorama del clip (0=izq,0.5=centro,1=der) */
+    /* --- streaming desde disco --- */
+    int    streamed;   /* 1 = se lee del WAV por bloques en vez de RAM */
+    NovaWav wav;       /* archivo abierto (si streamed) */
+    char   path[1024]; /* ruta del WAV temporal (para la vuelta a RAM) */
+    float *ring, *stage; /* buffer circular vivo + buffer de relleno */
+    int    ringCap;    /* capacidad en frames */
+    long   winStart;   /* primer frame del clip disponible en 'ring' */
+    int    winLen;     /* frames válidos en 'ring' */
+    int    underruns;  /* cuántas veces el disco no llegó a tiempo */
+    nmutex lock;       /* protege ring/winStart/winLen (swap, microsegundos) */
+    int    lockInit;
 } Clip;
 
 typedef struct {
@@ -62,6 +172,12 @@ struct NovaEngine {
     int    lastSub;        /* ultima corchea sonada */
     nova_track_fx_cb trackFxCb;  /* post-FX por pista (plugins CLAP via C++) */
     void*  trackFxUd;
+    /* --- streaming desde disco --- */
+    int    streamingEnabled;     /* el usuario lo activó (solo motor en tiempo real) */
+    int    streamRunning;        /* el hilo lector está vivo */
+    int    streamStop;           /* señal para que el hilo termine */
+    nthread streamThread;
+    int    hasStreamed;          /* hay al menos un clip en streaming */
 };
 
 void nova_set_track_fx_cb(NovaEngine*e, nova_track_fx_cb cb, void* ud){ if(e){ e->trackFxCb=cb; e->trackFxUd=ud; } }
@@ -89,11 +205,17 @@ float nova_track_get_pan(NovaEngine*e,int i){ Track*t=(e&&i>=0&&i<e->ntracks)?&e
 void nova_set_metro(NovaEngine*e,int on){ if(e) e->metro=on; }
 int  nova_get_metro(NovaEngine*e){ return e?e->metro:0; }
 void nova_set_ts_num(NovaEngine*e,int n){ if(e&&n>0) e->tsNum=n; }
+static void nova_stream_stop(NovaEngine*e);
 void nova_destroy(NovaEngine *e){
     if(!e) return;
+    nova_stream_stop(e);                 /* para el hilo lector antes de liberar nada */
     for(int t=0;t<e->ntracks;t++){
-        for(int c=0;c<e->tracks[t].nclips;c++)
-            free(e->tracks[t].clips[c].pcm);
+        for(int c=0;c<e->tracks[t].nclips;c++){
+            Clip*cl=&e->tracks[t].clips[c];
+            free(cl->pcm);
+            if(cl->streamed || cl->ring){ nova_wav_close(&cl->wav); free(cl->ring); free(cl->stage);
+                if(cl->lockInit) nm_destroy(&cl->lock); }
+        }
         for(int k=0;k<e->tracks[t].nfx;k++) nova_fx_free(&e->tracks[t].fx[k]);
     }
     free(e->scratch); free(e->busA); free(e->busB);
@@ -161,6 +283,116 @@ void nova_clip_gain(NovaEngine*e,int i,int c,float g){
 void nova_clip_pan(NovaEngine*e,int i,int c,float p){
     Track*t=tk(e,i); if(!t||c<0||c>=t->nclips) return; t->clips[c].pan=p<0?0:(p>1?1:p);
 }
+
+/* ---------------- STREAMING DE CLIPS DESDE DISCO ---------------- */
+void nova_set_streaming(NovaEngine*e,int on){ if(e) e->streamingEnabled=on?1:0; }
+int  nova_get_streaming(NovaEngine*e){ return e?e->streamingEnabled:0; }
+
+/* Añade un clip que se leerá del WAV 'path' por bloques (sin cargarlo entero en RAM).
+   El WAV ya contiene el audio final del clip (warp/pitch/fundidos aplicados al
+   generarlo). frames/ch son los del archivo (deben coincidir). */
+int nova_add_clip_stream(NovaEngine*e,int i,const char*path,int frames,int ch,double startBeat){
+    Track*t=tk(e,i); if(!t||t->nclips>=MAX_CLIPS||frames<=0||!path) return -1;
+    Clip*c=&t->clips[t->nclips];
+    memset(c,0,sizeof(Clip));
+    if(!nova_wav_open(&c->wav, path)) return -1;         /* si falla, el llamador usa RAM */
+    c->channels = c->wav.channels;
+    c->frames   = c->wav.frames>0? c->wav.frames : frames;
+    c->startSample=startBeat*spb(e);
+    c->gain=1.0f; c->pan=0.5f;
+    c->streamed=1;
+    strncpy(c->path, path, sizeof(c->path)-1);
+    c->ringCap = STREAM_RING_FR;
+    c->ring =(float*)malloc(sizeof(float)*c->ringCap*c->channels);
+    c->stage=(float*)malloc(sizeof(float)*c->ringCap*c->channels);
+    if(!c->ring||!c->stage){ nova_wav_close(&c->wav); free(c->ring); free(c->stage); return -1; }
+    c->winStart=0; c->winLen=0; c->underruns=0;
+    nm_init(&c->lock); c->lockInit=1;
+    e->hasStreamed=1;
+    return t->nclips++;
+}
+
+/* rellena el buffer circular de un clip en streaming segun el cabezal actual.
+   Corre SOLO en el hilo lector (nunca en el callback de audio). */
+static void stream_fill_clip(NovaEngine*e, Clip*c){
+    if(!c->streamed || !c->ring) return;
+    long cur = (long)(e->posSample - c->startSample);     /* frame actual dentro del clip */
+    long target = cur - STREAM_PREROLL; if(target<0) target=0;
+    /* ¿hace falta recargar? si la ventana no cubre [cur, cur+mitad) o se quedó atras */
+    long need = cur + c->ringCap/2;
+    int cover = (c->winLen>0 && target>=c->winStart && need <= c->winStart + c->winLen);
+    if(cover) return;
+    /* leer una ventana nueva a 'stage' (sin cerrojo: el callback no toca 'stage') */
+    int got = nova_wav_read(&c->wav, target, c->ringCap, c->stage);
+    /* publicar: intercambiar ring<->stage bajo cerrojo (solo punteros/enteros) */
+    nm_lock(&c->lock);
+    float* tmp=c->ring; c->ring=c->stage; c->stage=tmp;
+    c->winStart=target; c->winLen = got>0? got : c->ringCap;  /* si got==0 (mas alla del fin) marca ventana de ceros */
+    if(got<=0) c->winLen=c->ringCap;
+    nm_unlock(&c->lock);
+    /* vuelta a RAM si el disco no da abasto */
+    if(c->underruns > STREAM_UNDERRUN_FALLBACK){
+        int fr=0,ch=0,rate=0; float* full=nova_load_wav(c->path,&fr,&ch,&rate);
+        if(full && fr>0){
+            nm_lock(&c->lock);
+            c->pcm=full; c->frames=fr; c->channels=(ch>2?2:(ch<1?1:ch));
+            c->streamed=0;                 /* el callback pasara a leer de RAM */
+            nm_unlock(&c->lock);
+            nova_wav_close(&c->wav);
+        }
+    }
+}
+
+#ifdef _WIN32
+static DWORD WINAPI stream_thread_fn(LPVOID ud){
+#else
+static void* stream_thread_fn(void* ud){
+#endif
+    NovaEngine* e=(NovaEngine*)ud;
+    while(!e->streamStop){
+        if(e->playing){
+            for(int t=0;t<e->ntracks && !e->streamStop;t++){
+                Track*tr=&e->tracks[t];
+                for(int ci=0;ci<tr->nclips && !e->streamStop;ci++)
+                    if(tr->clips[ci].streamed) stream_fill_clip(e,&tr->clips[ci]);
+            }
+        }
+        nm_sleep_ms(4);
+    }
+#ifdef _WIN32
+    return 0;
+#else
+    return NULL;
+#endif
+}
+
+/* prellena todos los clips en streaming y arranca el hilo lector. Lo llama
+   la capa C++ al terminar de construir el motor (solo el de tiempo real). */
+void nova_stream_start(NovaEngine*e){
+    if(!e || !e->hasStreamed || e->streamRunning) return;
+    for(int t=0;t<e->ntracks;t++){ Track*tr=&e->tracks[t];
+        for(int ci=0;ci<tr->nclips;ci++){ Clip*c=&tr->clips[ci];
+            if(c->streamed && c->ring){ int got=nova_wav_read(&c->wav,0,c->ringCap,c->ring);
+                c->winStart=0; c->winLen= got>0?got:c->ringCap; } } }
+    e->streamStop=0;
+#ifdef _WIN32
+    e->streamThread=CreateThread(NULL,0,stream_thread_fn,e,0,NULL);
+    e->streamRunning = e->streamThread!=NULL;
+#else
+    e->streamRunning = (pthread_create(&e->streamThread,NULL,stream_thread_fn,e)==0);
+#endif
+}
+static void nova_stream_stop(NovaEngine*e){
+    if(!e || !e->streamRunning) return;
+    e->streamStop=1;
+#ifdef _WIN32
+    WaitForSingleObject(e->streamThread, INFINITE); CloseHandle(e->streamThread);
+#else
+    pthread_join(e->streamThread,NULL);
+#endif
+    e->streamRunning=0;
+}
+
 int nova_add_tone(NovaEngine*e,int i,double freq,double startBeat,double lenBeats,float amp){
     Track*t=tk(e,i); if(!t) return -1;
     int frames=(int)(lenBeats*spb(e));
@@ -227,23 +459,39 @@ void nova_render(NovaEngine*e,float*out,int nframes){
         memset(sc,0,sizeof(float)*nframes*2);
         float tpk=0;
         /* clips -> scratch (seco, centrado) */
-        for(int c=0;c<tr->nclips;c++){
+        if(e->playing) for(int c=0;c<tr->nclips;c++){
             Clip*cl=&tr->clips[c];
-            for(int n=0;n<nframes;n++){
-                if(!e->playing) break;
-                double sp=e->posSample+n;
-                double rel=sp-cl->startSample;
-                if(rel<0||rel>=cl->frames) continue;
-                int idx=(int)rel;
-                float sl,sr;
-                if(cl->channels==2){ sl=cl->pcm[idx*2]; sr=cl->pcm[idx*2+1]; }
-                else { sl=sr=cl->pcm[idx]; }
-                float cg=cl->gain>0?cl->gain:1.0f;   // ganancia del clip (tiempo real)
-                float cp=cl->pan;                    // panorama del clip
-                float pl=cosf(cp*1.5708f)*1.4142f, pr=sinf(cp*1.5708f)*1.4142f;
-                sl*=cg*pl; sr*=cg*pr;
-                sc[n*2]+=sl; sc[n*2+1]+=sr;
-                float a=fabsf(sl); if(a>tpk)tpk=a;
+            float cg=cl->gain>0?cl->gain:1.0f;   // ganancia del clip (tiempo real)
+            float cp=cl->pan;                    // panorama del clip
+            float pl=cosf(cp*1.5708f)*1.4142f, pr=sinf(cp*1.5708f)*1.4142f;
+            if(cl->streamed){
+                /* lee del buffer circular; trylock para NO bloquear nunca el audio */
+                if(!nm_trylock(&cl->lock)){ cl->underruns++; continue; }
+                const float* ring=cl->ring; long ws=cl->winStart; int wl=cl->winLen; int ch=cl->channels;
+                int missed=0;
+                for(int n=0;n<nframes;n++){
+                    double rel=(e->posSample+n)-cl->startSample;
+                    if(rel<0||rel>=cl->frames) continue;
+                    long ri=(long)rel - ws;
+                    if(ri<0||ri>=wl){ missed=1; continue; }   // fuera de ventana (disco atrasado)
+                    float sl,sr;
+                    if(ch==2){ sl=ring[ri*2]; sr=ring[ri*2+1]; } else { sl=sr=ring[ri]; }
+                    sl*=cg*pl; sr*=cg*pr; sc[n*2]+=sl; sc[n*2+1]+=sr;
+                    float a=fabsf(sl); if(a>tpk)tpk=a;
+                }
+                nm_unlock(&cl->lock);
+                if(missed) cl->underruns++;
+            } else {
+                for(int n=0;n<nframes;n++){
+                    double rel=(e->posSample+n)-cl->startSample;
+                    if(rel<0||rel>=cl->frames) continue;
+                    int idx=(int)rel;
+                    float sl,sr;
+                    if(cl->channels==2){ sl=cl->pcm[idx*2]; sr=cl->pcm[idx*2+1]; }
+                    else { sl=sr=cl->pcm[idx]; }
+                    sl*=cg*pl; sr*=cg*pr; sc[n*2]+=sl; sc[n*2+1]+=sr;
+                    float a=fabsf(sl); if(a>tpk)tpk=a;
+                }
             }
         }
         /* cadena de efectos de la pista */
@@ -313,10 +561,6 @@ void nova_render(NovaEngine*e,float*out,int nframes){
 }
 
 /* ----------------------- WAV ----------------------- */
-#pragma pack(push,1)
-typedef struct { char id[4]; uint32_t sz; } Chunk;
-#pragma pack(pop)
-
 float* nova_load_wav(const char*path,int*outFrames,int*outCh,int*outRate){
     FILE*f=fopen(path,"rb"); if(!f) return NULL;
     char riff[12];
@@ -352,6 +596,19 @@ float* nova_load_wav(const char*path,int*outFrames,int*outCh,int*outRate){
     return pcm;
 }
 
+/* escribe WAV float32 (sin pérdida) — para los temporales de streaming */
+int nova_write_wav_f32(const char*path,const float*pcm,int frames,int ch,int rate){
+    FILE*f=fopen(path,"wb"); if(!f) return 0;
+    int bytes=4; uint32_t dataSz=(uint32_t)frames*ch*bytes;
+    uint32_t riffSz=36+dataSz; uint16_t fmt=3, c16=ch, bits=32;
+    uint32_t byteRate=(uint32_t)rate*ch*bytes; uint16_t blockAlign=ch*bytes; uint32_t r=rate,s16=16;
+    fwrite("RIFF",1,4,f); fwrite(&riffSz,4,1,f); fwrite("WAVE",1,4,f);
+    fwrite("fmt ",1,4,f); fwrite(&s16,4,1,f); fwrite(&fmt,2,1,f); fwrite(&c16,2,1,f);
+    fwrite(&r,4,1,f); fwrite(&byteRate,4,1,f); fwrite(&blockAlign,2,1,f); fwrite(&bits,2,1,f);
+    fwrite("data",1,4,f); fwrite(&dataSz,4,1,f);
+    fwrite(pcm,sizeof(float),(size_t)frames*ch,f);
+    fclose(f); return 1;
+}
 int nova_write_wav(const char*path,const float*pcm,int frames,int ch,int rate){
     FILE*f=fopen(path,"wb"); if(!f) return 0;
     int bytes=2; uint32_t dataSz=frames*ch*bytes;

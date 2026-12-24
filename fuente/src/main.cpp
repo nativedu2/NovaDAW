@@ -10,6 +10,7 @@
 #include "model.h"
 #include "arranger.h"
 #include "views.h"
+#include "nova_plugin_ui.h"
 #include "proj_io.h"
 #include "nova_core.h"
 #include "nova_fx.h"
@@ -49,8 +50,9 @@ static QString novaBackendLabel(void){
     return QString::fromUtf8(nova_audio_backend());
 }
 
-static const char *NOVADAW_VERSION = "4.82";  // NovaDAW3, continua de la perdida v0.67
+static const char *NOVADAW_VERSION = "4.89";  // NovaDAW3, continua de la perdida v0.67
 NovaEngine *g_engine = nullptr;               // motor de audio en C (global, lo usa views.h)
+bool g_streamingOn = true;                    // streaming de clips desde disco (proyectos grandes)
 
 namespace Col {
     const QColor bg(0x19,0x19,0x19), text(0xc8,0xc8,0xc8), textHi(0xe8,0xe8,0xe8),
@@ -436,6 +438,10 @@ static void buildContent(NovaEngine* e);
 // cada pista en *claps (alineado al indice de pista del motor) y engancha el post-FX.
 // un plugin externo cargado: CLAP o VST3 (solo uno de los dos no es NULL)
 struct LoadedPlugin { NovaClap* clap=nullptr; NovaVst3* vst=nullptr; };
+// Registro de handles VST3 VIVOS del motor principal, por (pista modelo, dispositivo),
+// para que la PANTALLA del plugin controle la instancia que suena. Clave=(track<<16)|dev.
+inline QHash<quint32,NovaVst3*>& novaLiveVst3(){ static QHash<quint32,NovaVst3*> m; return m; }
+inline NovaVst3* novaLiveVst3At(int track,int dev){ return novaLiveVst3().value(((quint32)track<<16)|(quint32)(dev&0xffff), nullptr); }
 typedef QVector<QVector<LoadedPlugin>> PluginChains;   // por pista del motor
 struct TrackFxCtx;
 static void buildFromProject(NovaEngine* e, const Project& P, PluginChains* claps=nullptr, TrackFxCtx* fxctx=nullptr);
@@ -816,6 +822,33 @@ public:
         if(QStackedWidget*st=findChild<QStackedWidget*>("mainStack")) st->setCurrentIndex(1);   // ir al Panel
         statusBar()->showMessage(QString("Sesión volcada al arreglo (%1 clips)").arg(added),5000);
     }
+    // Crea UNA toma (carril de comping) a partir de un trozo de PCM capturado (a 48 kHz).
+    // Devuelve el índice de la nueva toma, o -1.
+    int addRecordedTake(int trackIdx, const float* pcm, qint64 nframes, int ch, double startBeat, double lenBeats){
+        if(trackIdx<0||trackIdx>=proj.tracks.size()||!pcm||nframes<=0||ch<=0) return -1;
+        Track& T=proj.tracks[trackIdx];
+        int NB=qBound(32,(int)(nframes/256),2000); QVector<float> pk(NB,0.f);
+        for(qint64 i=0;i<nframes;i++){ float v=std::fabs(pcm[i*ch]); int b=(int)qMin((qint64)NB-1,i*NB/nframes); if(v>pk[b])pk[b]=v; }
+        float mx=1e-4f; for(float v:pk)mx=qMax(mx,v); for(float&v:pk)v/=mx;
+        Take tk; tk.name=QString("%1 toma %2").arg(T.name).arg(T.takes.size()+1);
+        tk.color=QColor(0xd0,0x6a,0x3a); tk.peaks=pk; tk.pcmCh=ch;
+        tk.startBeat=startBeat; tk.lenBeat=qMax(0.25,lenBeats);
+        tk.pcm.resize((int)(nframes*ch)); for(qint64 i=0;i<nframes*ch;i++) tk.pcm[(int)i]=pcm[i];
+        T.takes.push_back(tk);
+        return T.takes.size()-1;
+    }
+    // Crea un CLIP normal de audio (grabación por pista, sin comping) desde PCM capturado.
+    void addRecordedClip(int trackIdx, const float* pcm, qint64 nframes, int ch, double startBeat, double lenBeats){
+        if(trackIdx<0||trackIdx>=proj.tracks.size()||!pcm||nframes<=0||ch<=0) return;
+        Track& T=proj.tracks[trackIdx];
+        int NB=qBound(32,(int)(nframes/256),2000); QVector<float> pk(NB,0.f);
+        for(qint64 i=0;i<nframes;i++){ float v=std::fabs(pcm[i*ch]); int b=(int)qMin((qint64)NB-1,i*NB/nframes); if(v>pk[b])pk[b]=v; }
+        float mx=1e-4f; for(float v:pk)mx=qMax(mx,v); for(float&v:pk)v/=mx;
+        Clip c; c.name=QString("%1 grab").arg(T.name); c.startBeat=startBeat; c.lenBeat=qMax(0.25,lenBeats);
+        c.pcm.resize((int)(nframes*ch)); for(qint64 i=0;i<nframes*ch;i++) c.pcm[(int)i]=pcm[i];
+        c.pcmCh=ch; c.peaks=pk; c.srcBeat=0; c.srcLen=qMax(0.25,lenBeats); c.color=T.edge.isValid()?T.edge:QColor(0x4a,0xa8,0x9a);
+        T.clips.push_back(c);
+    }
     // Alterna grabacion por la entrada de audio. Graba en la pista seleccionada
     // (o la primera no-grupo) desde el cabezal; al parar crea un clip con el audio.
     void toggleRecord(){
@@ -879,11 +912,16 @@ public:
                     statusBar()->showMessage(QString("\u25CF Grabando en \u00AB%1\u00BB%2").arg(proj.tracks[recTarget].name).arg(diag),0);
                 });
             } else {
-                recStartBeat = g_engine? nova_get_pos_beat(g_engine) : 0.0;
+                // COMPING: si hay BUCLE activo, empieza en loopA para que las pasadas cuadren
+                bool loopRec = m_arr && m_arr->getLoopOn() && m_arr->getLoopB()>m_arr->getLoopA();
+                if(loopRec){ recStartBeat=m_arr->getLoopA(); if(g_engine) nova_set_pos_beat(g_engine, recStartBeat); }
+                else recStartBeat = g_engine? nova_get_pos_beat(g_engine) : 0.0;
                 if(!novaRecStart(48000)){ if(g_engine) nova_stop(g_engine); m_tr->playing=false; statusBar()->showMessage("No se pudo abrir la entrada de audio",4000); return; }
                 m_tr->recording=true;
                 if(g_arranger) g_arranger->setRecording(true, recTarget, recStartBeat);   // feedback en vivo en el carril
-                statusBar()->showMessage(QString("\u25CF Grabando en \u00AB%1\u00BB%2 (pulsa Grabar otra vez para parar)").arg(proj.tracks[recTarget].name).arg(diag),0);
+                statusBar()->showMessage(loopRec
+                    ? QString("\u25CF Grabando con BUCLE en \u00AB%1\u00BB%2 \u00B7 cada pasada ser\u00E1 una toma \u00B7 Grabar otra vez para parar").arg(proj.tracks[recTarget].name).arg(diag)
+                    : QString("\u25CF Grabando en \u00AB%1\u00BB%2 (pulsa Grabar otra vez para parar)").arg(proj.tracks[recTarget].name).arg(diag),0);
             }
         } else if(m_midiRecording){
             // --- parar GRABACIÓN MIDI: volcar lo tocado durante la grabación al piano roll ---
@@ -913,24 +951,39 @@ public:
                 if(capSR>0 && capSR!=48000){ int of=0; float* t=novaResample(pcm,frames,ch,capSR,48000,&of);
                     if(t && of>0){ rpcm=t; rframes=of; freeR=true; } }
                 double lenBeats=rframes/48000.0*bpm/60.0;
-                int NB=qBound(32, rframes/256, 2000); QVector<float> pk(NB,0.0f);
-                for(int i=0;i<rframes;i++){ float v=std::fabs(rpcm[(qint64)i*ch]); int b=(int)qMin((qint64)NB-1,(qint64)i*NB/rframes); if(v>pk[b])pk[b]=v; }
-                float mx=0.0001f; for(float v:pk) mx=qMax(mx,v); for(float&v:pk) v/=mx;
-                // --- COMPING estilo Ableton: cada grabación crea un CARRIL DE TOMAS ---
+                double fpb=48000.0*60.0/bpm;   // frames por beat a 48k
+                // --- COMPING estilo Ableton/Live 11 ---
+                // Con BUCLE activo, la grabación se parte en UN CARRIL POR PASADA del bucle
+                // (grabas varias veces sobre la misma sección sin parar). Sin bucle, una sola toma.
                 Track& T = proj.tracks[recTarget];
-                Take tk; tk.name=QString("%1 toma %2").arg(T.name).arg(T.takes.size()+1);
-                tk.color=QColor(0xd0,0x6a,0x3a); tk.peaks=pk; tk.pcmCh=ch;
-                tk.startBeat=recStartBeat; tk.lenBeat=qMax(0.25,lenBeats);
-                tk.pcm.resize((int)((qint64)rframes*ch)); for(int i=0;i<rframes*ch;i++) tk.pcm[i]=rpcm[i];
+                bool loopRec = m_arr && m_arr->getLoopOn() && m_arr->getLoopB()>m_arr->getLoopA();
+                int nTakes=0; double statSecs=lenBeats*60.0/bpm;
+                if(loopRec){
+                    double la=m_arr->getLoopA(), lb=m_arr->getLoopB(), loopLen=lb-la;
+                    qint64 fpp=(qint64)(loopLen*fpb); if(fpp<1) fpp=rframes;   // frames por pasada
+                    qint64 pos=0; int lastFull=-1;
+                    while(pos < rframes){
+                        qint64 n = qMin(fpp, (qint64)rframes-pos);
+                        double passLen = (double)n/48000.0*bpm/60.0;
+                        if(passLen < 0.1) break;                               // descarta cola insignificante
+                        double takeLen = (n>=fpp)? loopLen : passLen;          // pasada completa = longitud del bucle
+                        int ti=addRecordedTake(recTarget, rpcm+pos*ch, n, ch, la, takeLen);
+                        if(ti>=0){ nTakes++; if(n>=fpp) lastFull=ti; }
+                        pos += fpp;
+                    }
+                    // el comp usa la última pasada COMPLETA (no la cola parcial)
+                    if(nTakes>0){ int use=(lastFull>=0)?lastFull:(int)T.takes.size()-1; T.setComp(la, lb, use); }
+                } else {
+                    // SIN bucle: grabación normal POR PISTA -> un clip (no comping)
+                    addRecordedClip(recTarget, rpcm, rframes, ch, recStartBeat, qMax(0.25,lenBeats));
+                }
                 if(freeR) free(rpcm);
-                T.takes.push_back(tk); T.hasTakes=true; T.takesShown=true;
-                int newTake=T.takes.size()-1;
-                // la última toma se copia al carril principal (comp) -> audible de inmediato
-                T.setComp(recStartBeat, recStartBeat+qMax(0.25,lenBeats), newTake);
+                if(loopRec && nTakes>0){ T.hasTakes=true; T.takesShown=true; }
                 if(g_arranger) g_arranger->recomputeGroupCounts();
                 free(pcm); refreshProj(); needEngineRebuild=true;
-                statusBar()->showMessage(QString("Grabada toma %1 en \u00AB%2\u00BB (%3 s) \u00B7 arrastra sobre los carriles para hacer comp")
-                    .arg(T.takes.size()).arg(T.name).arg(lenBeats*60.0/bpm,0,'f',1),5000);
+                statusBar()->showMessage(loopRec
+                    ? QString("Grabadas %1 tomas (comping) en \u00AB%2\u00BB \u00B7 arrastra sobre los carriles para elegir lo mejor de cada una").arg(nTakes).arg(T.name)
+                    : QString("Grabado clip en \u00AB%1\u00BB (%2 s) \u00B7 sin bucle = grabación por pista").arg(T.name).arg(statSecs,0,'f',1),5000);
             } else { if(pcm) free(pcm);
                 QString why = (g_backend==1)
                     ? QString("Grabaci\u00F3n vac\u00EDa \u00B7 ASIO entradas=%1 \u00B7 revisa el Panel de control ASIO y que entra se\u00F1al por Input 1-2").arg(nova_asio_inputs())
@@ -968,6 +1021,9 @@ public:
                 nova_write_wav((mediaDir+"/"+fn).toLocal8Bit().constData(), tk.pcm.constData(), frames, ch, 48000);
                 tk.wavFile=mediaName+"/"+fn;   // ruta relativa al .ndaw
             } }
+        // precalcular los picos de onda que falten, para que el cache del .ndaw
+        // quede completo (clips aun no dibujados) y abrir el proyecto sea instantaneo
+        for(Track&t:proj.tracks) for(Clip&c:t.clips) novaComputeClipPeaks(c);
         return ProjIO::save(proj,path);
     }
     // --- Abrir el proyecto y recargar el audio de las tomas desde los WAVs anexos ---
@@ -994,20 +1050,92 @@ public:
             t.devices.push_back(d); }
         needEngineRebuild=true;
     }
-    void testCompToClip(){   // verificacion headless: toma sintetica + comp -> clip al editor
+    void testCompToClip(){   // verificacion headless: varias tomas + comp con regiones -> clip
         if(proj.tracks.isEmpty()) return;
         int ti=0; Track& t=proj.tracks[ti];
-        Take tk; tk.name="toma test"; tk.pcmCh=2; tk.startBeat=0; tk.lenBeat=4;
-        int fr=96000; tk.pcm.resize(fr*2);
-        for(int i=0;i<fr;i++){ float s=0.5f*std::sin(i*0.05); tk.pcm[i*2]=s; tk.pcm[i*2+1]=s; }
-        tk.peaks.resize(100); for(float&p:tk.peaks)p=0.5f;
-        t.takes.clear(); t.takes.push_back(tk); t.hasTakes=true;
-        t.comp.clear(); t.setComp(0,4,0);
+        t.takes.clear(); t.comp.clear();
+        double bpm=proj.bpm>0?proj.bpm:120, fpb=60.0/bpm*48000.0;
+        // 3 tomas con distinto startBeat y longitud (como grabaciones reales encadenadas)
+        auto mkTake=[&](const char*nm,double start,double lenB){
+            Take tk; tk.name=nm; tk.pcmCh=2; tk.startBeat=start; tk.lenBeat=lenB;
+            long fr=(long)(lenB*fpb); tk.pcm.resize((int)(fr*2));
+            for(long i=0;i<fr;i++){ float s=0.4f*std::sin(i*0.03); tk.pcm[i*2]=s; tk.pcm[i*2+1]=s; }
+            tk.peaks.resize(120); for(float&p:tk.peaks)p=0.4f; t.takes.push_back(tk); };
+        mkTake("t1",0,8); mkTake("t2",0,16); mkTake("t3",4,30);
+        t.hasTakes=true;
+        // comp con regiones que referencian distintas tomas (incluye offset y una que excede)
+        t.setComp(0,4,0); t.setComp(4,10,2); t.setComp(10,16,1); t.setComp(16,40,2);
         compToClip(ti);
         Track& t2=proj.tracks[ti];
         fprintf(stderr,"NOVA_COMP2CLIP: clips=%d pcm_frames=%d hasTakes=%d bound=%d\n",
                 (int)t2.clips.size(), t2.clips.isEmpty()?0:(int)(t2.clips[0].pcm.size()/2),
                 (int)t2.hasTakes, novaEditClip()!=nullptr?1:0);
+        // fuerza la reconstrucción del motor con el clip resultante (aquí es donde podría caer)
+        bool ok=exportWav("/tmp/comp2clip_rebuild.wav");
+        fprintf(stderr,"NOVA_COMP2CLIP rebuild+export ok=%d\n", ok?1:0);
+        // fuerza el REPINTADO del arranger (otra posible fuente de crash)
+        if(m_arr){ m_arr->resize(1600,3000); QPixmap pm(1600,3000); pm.fill(Qt::black); m_arr->render(&pm); }
+        QApplication::processEvents();
+        fprintf(stderr,"NOVA_COMP2CLIP paint ok\n");
+    }
+    void testEditor(){   // verificacion headless: detección + warp a rejilla
+        Clip c; c.name="test"; c.pcmCh=2; c.lenBeat=4; c.startBeat=0;
+        int fr=96000; c.pcm.resize(fr*2);                          // 4 beats a 120bpm (24000 fr/beat)
+        // golpes FUERA de rejilla: beats 0.12, 1.10, 1.95, 3.05
+        double gb[4]={0.12,1.10,1.95,3.05};
+        for(double g:gb){ long s0=(long)(g*24000); for(long k=0;k<2000 && s0+k<fr;k++){ float env=1.0f-k/2000.0f; float s=env*0.6f*std::sin(k*0.25f); c.pcm[(s0+k)*2]+=s; c.pcm[(s0+k)*2+1]+=s; } }
+        int NB=200; c.peaks.resize(NB); for(int b=0;b<NB;b++){ float m=0; for(int k=0;k<fr/NB;k++){ float v=std::fabs(c.pcm[((long)b*fr/NB+k)*2]); if(v>m)m=v; } c.peaks[b]=m; }
+        novaEditClip()=&c;
+        Waveform w; w.setClip(c.peaks,"test"); w.detectOnsets();
+        fprintf(stderr,"NOVA_EDITEST detección: onsets=%d\n", w.onsetCount());
+        for(int i=0;i<w.onsetCount();i++) fprintf(stderr,"  onset %d en beat %.3f\n", i, w.onsetAt(i)*4.0);
+        w.setGrid(4);                                               // rejilla 1/4 (beats enteros)
+        w.warpToGrid();
+        fprintf(stderr,"NOVA_EDITEST warp: pcm_frames=%d (orig 96000)\n", (int)(novaEditClip()?novaEditClip()->pcm.size()/2:0));
+        for(int i=0;i<w.onsetCount();i++) fprintf(stderr,"  tras warp onset %d en beat %.3f (esperado ~entero)\n", i, w.onsetAt(i)*4.0);
+        w.resize(1200,300); QPixmap pm(1200,300); pm.fill(QColor(0x1a,0x1a,0x1a)); w.render(&pm);
+        QString out=qEnvironmentVariable("NOVA_EDITEST"); if(!out.isEmpty()&&out!="1") pm.save(out);
+        novaEditClip()=nullptr;
+    }
+    void testLoopComp(){   // verificacion headless: troceado de una grabación en bucle -> carriles
+        if(proj.tracks.isEmpty()) return;
+        int ti=0; Track& T=proj.tracks[ti]; T.takes.clear(); T.comp.clear();
+        double bpm=proj.bpm>0?proj.bpm:120, fpb=48000.0*60.0/bpm;
+        double la=0, lb=8, loopLen=8;                 // bucle de 8 beats
+        qint64 fpp=(qint64)(loopLen*fpb);
+        qint64 total=fpp*3 + fpp/4;                   // 3 pasadas completas + 1/4 de cola
+        QVector<float> rpcm((int)(total*2));
+        for(qint64 i=0;i<total;i++){ float s=0.3f*std::sin(i*0.02); rpcm[(int)(i*2)]=s; rpcm[(int)(i*2+1)]=s; }
+        int ch=2; qint64 rframes=total; int nTakes=0; qint64 pos=0; int lastFull=-1;
+        while(pos<rframes){ qint64 n=qMin(fpp,rframes-pos); double passLen=(double)n/48000.0*bpm/60.0;
+            if(passLen<0.1)break; double takeLen=(n>=fpp)?loopLen:passLen;
+            int tk=addRecordedTake(ti, rpcm.constData()+pos*ch, n, ch, la, takeLen);
+            if(tk>=0){ nTakes++; if(n>=fpp) lastFull=tk; } pos+=fpp; }
+        if(nTakes>0){ int use=(lastFull>=0)?lastFull:(int)T.takes.size()-1; T.setComp(la,lb,use); }
+        T.hasTakes=true; T.takesShown=true;
+        fprintf(stderr,"NOVA_LOOPCOMP: pasadas=%d total_takes=%d comp_regions=%d\n",
+            nTakes,(int)T.takes.size(),(int)T.comp.size());
+        for(int k=0;k<T.takes.size();k++) fprintf(stderr,"  toma %d start=%.1f len=%.1f frames=%d\n",
+            k,T.takes[k].startBeat,T.takes[k].lenBeat,(int)(T.takes[k].pcm.size()/2));
+        if(m_arr){ refreshProj(); m_arr->resize(1600,900); QPixmap pm(1600,900); pm.fill(QColor(0x1a,0x1a,0x1a)); m_arr->render(&pm);
+            pm.save(qEnvironmentVariable("NOVA_LOOPCOMP")); }
+    }
+    void testFlatten(){   // verificacion headless: aplanar una pista con comp (render) -> toma
+        if(proj.tracks.isEmpty()) return;
+        int ti=0; Track& t=proj.tracks[ti];
+        t.takes.clear(); t.comp.clear();
+        double bpm=proj.bpm>0?proj.bpm:120, fpb=60.0/bpm*48000.0;
+        Take tk; tk.name="t1"; tk.pcmCh=2; tk.startBeat=0; tk.lenBeat=16;
+        long fr=(long)(16*fpb); tk.pcm.resize((int)(fr*2));
+        for(long i=0;i<fr;i++){ float s=0.4f*std::sin(i*0.03); tk.pcm[i*2]=s; tk.pcm[i*2+1]=s; }
+        tk.peaks.resize(120); for(float&p:tk.peaks)p=0.4f;
+        t.takes.push_back(tk); t.hasTakes=true; t.setComp(0,16,0);
+        freezeTrack(ti,true);   // "Aplanar a audio"
+        Track& t2=proj.tracks[ti];
+        fprintf(stderr,"NOVA_FLATTEN: takes=%d clips=%d hasTakes=%d\n",
+                (int)t2.takes.size(), (int)t2.clips.size(), (int)t2.hasTakes);
+        bool ok=exportWav("/tmp/flatten_rebuild.wav");
+        fprintf(stderr,"NOVA_FLATTEN rebuild+export ok=%d\n", ok?1:0);
     }
 private:
     void pushUndo(){ undo_.push_back(proj); if(undo_.size()>500) undo_.removeFirst(); redo_.clear(); dirty=true; needEngineRebuild=true; }
@@ -1212,12 +1340,19 @@ private:
         double endBeat=8;
         for(const Track&t:proj.tracks){ for(const Clip&c:t.clips) endBeat=qMax(endBeat,c.startBeat+c.lenBeat);
             if(t.hasTakes) for(const CompRegion&r:t.comp) endBeat=qMax(endBeat,r.endBeat); }
-        int frames=int(48000.0*endBeat*60.0/bpm)+24000;   // +0.5s de cola
+        // frames en 64 bits + tope de seguridad (60 min): evita desbordes y malloc gigantes
+        // (si una toma quedó con longitud inflada, antes esto devolvía NULL y tiraba el programa).
+        qint64 frames=(qint64)(48000.0*endBeat*60.0/bpm)+24000;   // +0.5s de cola
+        const qint64 MAXFR=(qint64)48000*60*60;
         if(frames<1){ nova_destroy(e); freeClaps(claps); return false; }
+        if(frames>MAXFR){ nova_destroy(e); freeClaps(claps);
+            statusBar()->showMessage("La pista es demasiado larga para aplanar \u2014 revisa la longitud de las tomas/clips",6000); return false; }
         float* mix=(float*)malloc(sizeof(float)*(size_t)frames*2);
+        if(!mix){ nova_destroy(e); freeClaps(claps);
+            statusBar()->showMessage("No hay memoria suficiente para aplanar la pista",5000); return false; }
         nova_set_pos_beat(e,0); nova_play(e);
-        for(int d=0;d<frames;){ int n=(d+1024<=frames)?1024:frames-d; nova_render(e,mix+(size_t)d*2,n); d+=n; }
-        outPcm.resize(frames*2); for(long i=0;i<(long)frames*2;i++) outPcm[i]=mix[i];
+        for(qint64 d=0;d<frames;){ int n=(d+1024<=frames)?1024:(int)(frames-d); nova_render(e,mix+(size_t)d*2,n); d+=n; }
+        outPcm.resize((int)(frames*2)); for(qint64 i=0;i<frames*2;i++) outPcm[(int)i]=mix[i];
         lenBeats=endBeat; free(mix); nova_destroy(e); freeClaps(claps); return true;
     }
     void freezeTrack(int modelIdx, bool flatten){
@@ -1264,33 +1399,44 @@ private:
         if(maxE<=minS){ statusBar()->showMessage("El comp est\u00E1 vac\u00EDo",3000); return; }
         double lenB=maxE-minS;
         double fpb=60.0/(proj.bpm>0?proj.bpm:120)*48000.0;        // frames por beat
-        long totalFrames=(long)(lenB*fpb);
+        qint64 totalFrames=(qint64)(lenB*fpb);
         if(totalFrames<=0){ statusBar()->showMessage("Comp demasiado corto",3000); return; }
         const int ch=2;
-        QVector<float> buf((int)(totalFrames*ch), 0.0f);          // estéreo intercalado, en seco
+        // Límite de seguridad: evita reservas desorbitadas (p. ej. si una toma quedó con una
+        // longitud inflada). 60 min a 48 kHz estéreo. Sin esto, una longitud absurda tiraba el programa.
+        const qint64 MAXFR = (qint64)48000*60*60;
+        if(totalFrames > MAXFR){
+            statusBar()->showMessage(QString("El comp es demasiado largo (%1 min) \u2014 revisa la longitud de las tomas").arg(lenB*60.0/(proj.bpm>0?proj.bpm:120)/60.0,0,'f',0),6000);
+            return;
+        }
+        QVector<float> buf;
+        try { buf.resize((int)(totalFrames*ch)); }                // estéreo intercalado, en seco
+        catch(...) { statusBar()->showMessage("No hay memoria suficiente para fusionar el comp",5000); return; }
+        buf.fill(0.0f);
         bool any=false;
         for(const CompRegion& r:t.comp){
             if(r.takeIndex<0||r.takeIndex>=t.takes.size()) continue;
             const Take& tk=t.takes[r.takeIndex];
             if(tk.pcm.isEmpty()) continue;
-            int tch=tk.pcmCh>0?tk.pcmCh:2; long tfr=tk.pcm.size()/tch;
+            int tch=tk.pcmCh>0?tk.pcmCh:2; qint64 tfr=tk.pcm.size()/tch;
             double offBeat=r.startBeat - tk.startBeat;
-            long off=(long)(offBeat*fpb); long n=(long)((r.endBeat-r.startBeat)*fpb);
-            long dst=(long)((r.startBeat-minS)*fpb);
-            if(off<0){ long sk=-off; dst+=sk; n-=sk; off=0; }
+            qint64 off=(qint64)(offBeat*fpb); qint64 n=(qint64)((r.endBeat-r.startBeat)*fpb);
+            qint64 dst=(qint64)((r.startBeat-minS)*fpb);
+            if(off<0){ qint64 sk=-off; dst+=sk; n-=sk; off=0; }
             if(off>=tfr||n<=0) continue; if(off+n>tfr) n=tfr-off;
-            for(long i=0;i<n;i++){
-                long d=dst+i; if(d<0||d>=totalFrames) continue;
-                float L=tk.pcm[(off+i)*tch];
-                float R=(tch>=2)? tk.pcm[(off+i)*tch+1] : L;
-                buf[d*ch]=L; buf[d*ch+1]=R;
+            for(qint64 i=0;i<n;i++){
+                qint64 d=dst+i; if(d<0||d>=totalFrames) continue;
+                qint64 si=(off+i)*tch; if(si+ (tch>=2?1:0) >= tk.pcm.size()) break;
+                float L=tk.pcm[si];
+                float R=(tch>=2)? tk.pcm[si+1] : L;
+                buf[(int)(d*ch)]=L; buf[(int)(d*ch+1)]=R;
             }
             any=true;
         }
         if(!any){ statusBar()->showMessage("Las tomas del comp no tienen audio real",3500); return; }
         pushUndo();
-        long frames=totalFrames; int NB=qBound(32,(int)(frames/256),3000); QVector<float> pk(NB,0.f);
-        for(long i=0;i<frames;i++){ float v=std::fabs(buf[i*ch]); int b=qMin(NB-1,(int)(i*NB/qMax((long)1,frames))); if(v>pk[b])pk[b]=v; }
+        qint64 frames=totalFrames; int NB=qBound(32,(int)(frames/256),3000); QVector<float> pk(NB,0.f);
+        for(qint64 i=0;i<frames;i++){ float v=std::fabs(buf[(int)(i*ch)]); int b=qMin((qint64)NB-1,i*NB/qMax((qint64)1,frames)); if(v>pk[b])pk[b]=v; }
         float mx=1e-4f; for(float v:pk)mx=qMax(mx,v); for(float&v:pk)v/=mx;
         Clip c; c.name=t.name+" comp"; c.startBeat=minS; c.lenBeat=lenB;
         c.pcm=buf; c.pcmCh=ch; c.peaks=pk; c.srcBeat=0; c.srcLen=lenB; c.color=QColor(0x3a,0x8a,0xd0);
@@ -1416,6 +1562,20 @@ public:
                     .arg(c->name).arg(c->gainDb,0,'f',0).arg(c->transpose).arg(c->detune).arg(c->warp?"on":"off"),2500);
             // aplicar YA: si está sonando, reconstruir en vivo; si no, en el próximo Play
             if(m_tr && m_tr->playing) rebuildEngineFromProject(); };
+        // ---------- PANTALLA DE PLUGIN (cada plugin su gráfica) ----------
+        novaOpenPluginUIFn()=[this](int track,int dev,QString name){
+            if(track<0||track>=proj.tracks.size()) return;
+            if(dev<0||dev>=proj.tracks[track].devices.size()) return;
+            Device* dptr=&proj.tracks[track].devices[dev];
+            int tt=track, dd=dev;
+            // el handle vivo se re-resuelve en cada cambio (seguro ante reconstrucciones del motor)
+            auto resolve=[tt,dd]()->NovaVst3*{ return novaLiveVst3At(tt,dd); };
+            if(!resolve()){
+                // no está sonando: forzar una construcción para poder leer/mapear parámetros
+                if(!(m_tr && m_tr->playing)) rebuildEngineFromProject();
+            }
+            novaShowPluginEditor(this, name, resolve, dptr, [this]{ dirty=true; });
+        };
         // ---------- ARCHIVO ----------
         QMenu *arch=mb->addMenu("Archivo");
         arch->addAction("Nuevo proyecto\tCtrl+N", [this](){ doNew(); });
@@ -1536,6 +1696,12 @@ public:
             int den=QInputDialog::getInt(this,"Comp\u00E1s","Denominador:",proj.tsDen,1,32,1,&ok); if(!ok)return;
             proj.tsNum=num; proj.tsDen=den; statusBar()->showMessage(QString("Comp\u00E1s %1/%2").arg(num).arg(den),3000); });
         op->addAction("Automatizaci\u00F3n de tempo...", [this](){ showTempoMap(); });
+        { QAction* stm=op->addAction("Streaming de disco (proyectos grandes)");
+          stm->setCheckable(true); stm->setChecked(g_streamingOn);
+          connect(stm,&QAction::triggered,[this](bool on){ g_streamingOn=on;
+            statusBar()->showMessage(on? "Streaming de disco activado: los clips grandes se leen del disco (menos RAM). Se aplica al reproducir."
+                                        : "Streaming de disco desactivado: todo el audio se carga en RAM.", 5000);
+            if(m_tr && m_tr->playing) rebuildEngineFromProject(); }); }
         op->addAction("Auto-warp global (warpear todos los clips)", [this](){ autoWarpAll(); });
         { QMenu *lq=op->addMenu("Cuantizaci\u00F3n de lanzamiento");
           struct LQ{const char*t; double b;}; LQ lqs[]={{"Ninguna",0.0},{"1/16",0.25},{"1/8",0.5},{"1/4",1.0},
@@ -1903,6 +2069,33 @@ static inline void applyFades(float* buf, int fr, int ch, long fin, long fout){
 static inline bool hasRealTakes(const Track& t){ for(const Take& k:t.takes) if(!k.pcm.isEmpty()) return true; return false; }
 
 static void buildFromProject(NovaEngine* e, const Project& P, PluginChains* claps, TrackFxCtx* fxctx){
+    if(e==g_engine) novaLiveVst3().clear();   // se repuebla abajo con los handles vivos
+    // --- streaming desde disco: solo el motor en tiempo real y si está activado ---
+    bool rtEngine = (e==g_engine);
+    bool doStream = rtEngine && g_streamingOn;
+    nova_set_streaming(e, doStream?1:0);
+    QString stmDir = QDir::tempPath()+"/novadaw_stream";
+    int stmCounter=0;
+    if(doStream){ QDir d(stmDir); if(!d.exists()) QDir().mkpath(stmDir);
+        else for(const QString&fn: d.entryList(QDir::Files)) QFile::remove(stmDir+"/"+fn); }
+    const int STREAM_MIN_FR = 48000*2;        // clips < 2 s se quedan en RAM
+    // añade un clip a disco (streaming) si es grande y está activado, si no a RAM.
+    auto streamOrRam = [&](int trk, const float* buf, int n, int ch, double s)->int{
+        int ci=-1;
+        if(doStream && n > STREAM_MIN_FR){
+            QString p = QString("%1/clip_%2.wav").arg(stmDir).arg(stmCounter++);
+            if(nova_write_wav_f32(p.toLocal8Bit().constData(), buf, n, ch, 48000))  // float32 sin pérdida
+                ci = nova_add_clip_stream(e, trk, p.toLocal8Bit().constData(), n, ch, s);
+        }
+        if(ci<0) ci = nova_add_clip(e, trk, buf, n, ch, s);   // RAM (o respaldo si falló el stream)
+        return ci;
+    };
+    // igual, aplicando además ganancia/panorama del clip
+    auto addClipRS = [&](int trk, const float* buf, int n, int ch, double s, const Clip& c){
+        int ci=streamOrRam(trk,buf,n,ch,s);
+        if(ci>=0){ nova_clip_gain(e,trk,ci,clipGainLin(c)); nova_clip_pan(e,trk,ci,(float)c.pan); }
+        return ci;
+    };
     nova_set_bpm(e, P.bpm>0?P.bpm:120);
     nova_set_swing(e, (float)P.swing);   // groove/swing del proyecto
     static const double sc[8]={110.00,123.47,130.81,146.83,164.81,196.00,220.00,261.63}; // La menor
@@ -1948,8 +2141,7 @@ static void buildFromProject(NovaEngine* e, const Project& P, PluginChains* clap
                     float* fbuf=nullptr;
                     if(fin>0||fout>0){ fbuf=(float*)malloc((size_t)n*ch*sizeof(float));
                         for(long i=0;i<(long)n*ch;i++) fbuf[i]=add[i]; applyFades(fbuf,n,ch,fin,fout); add=fbuf; }
-                    int ci=nova_add_clip(e,tr,add,n,ch,s);
-                    if(ci>=0){ nova_clip_gain(e,tr,ci,clipGainLin(c)); nova_clip_pan(e,tr,ci,(float)c.pan); }
+                    addClipRS(tr,add,n,ch,s,c);
                     if(fbuf) free(fbuf);
                 }
                 if(proc) free(proc);
@@ -1982,8 +2174,7 @@ static void buildFromProject(NovaEngine* e, const Project& P, PluginChains* clap
                         while(filled < c.lenBeat-1e-6 && rep<512){
                             double segBeats=qMin(unitBeats, c.lenBeat-filled);
                             int segFrames=(int)(segBeats/unitBeats*fr);
-                            if(segFrames>0){ int ci=nova_add_clip(e,tr,pcm,segFrames,chh,s+filled);
-                                if(ci>=0){ nova_clip_gain(e,tr,ci,clipGainLin(c)); nova_clip_pan(e,tr,ci,(float)c.pan); } }
+                            if(segFrames>0){ addClipRS(tr,pcm,segFrames,chh,s+filled,c); }
                             filled+=unitBeats; rep++;
                         }
                         free(pcm); continue;
@@ -1991,7 +2182,7 @@ static void buildFromProject(NovaEngine* e, const Project& P, PluginChains* clap
                     int off=0, n=fr;              // ventana de contenido (trozos divididos/recortados)
                     if(c.srcLen>0){ off=(int)((c.srcBeat/c.srcLen)*fr); n=(int)((c.lenBeat/c.srcLen)*fr);
                         if(off<0)off=0; if(off>fr)off=fr; if(off+n>fr)n=fr-off; if(n<0)n=0; }
-                    if(n>0){ int ci=nova_add_clip(e,tr,pcm+(qint64)off*chh,n,chh,s); if(ci>=0){ nova_clip_gain(e,tr,ci,clipGainLin(c)); nova_clip_pan(e,tr,ci,(float)c.pan); } }
+                    if(n>0){ addClipRS(tr,pcm+(qint64)off*chh,n,chh,s,c); }
                     free(pcm); continue; }
                 if(pcm) free(pcm);
                 continue;                         // si el wav no esta, el clip queda en silencio (no sintetizar)
@@ -2024,7 +2215,7 @@ static void buildFromProject(NovaEngine* e, const Project& P, PluginChains* clap
                 long off=(long)(offBeat*spbv); long n=(long)((r.endBeat-r.startBeat)*spbv);
                 if(off<0){ /* región empieza antes que la toma: recorta */ n+= (long)(offBeat*spbv); off=0; }
                 if(off>=tfr||n<=0) continue; if(off+n>tfr) n=tfr-off;
-                int ci=nova_add_clip(e,tr, tk.pcm.constData()+off*ch, (int)n, ch, r.startBeat);
+                int ci=streamOrRam(tr, tk.pcm.constData()+off*ch, (int)n, ch, r.startBeat);
                 if(ci>=0) compPlayed=true;
             }
         }
@@ -2036,14 +2227,21 @@ static void buildFromProject(NovaEngine* e, const Project& P, PluginChains* clap
             for(double x=a;x<b2;x+=0.5) nova_add_drum(e,tr,"Charles",x,0.22f);
             for(double x=a;x<b2;x+=1.0) nova_add_note(e,tr,"Reese",sc[0],x,0.5,0.32f);
         }
+        int mti = (int)(&t - P.tracks.constData());   // índice de pista en el modelo
+        bool mainBuild = (e==g_engine);               // solo el motor principal registra handles vivos
         QVector<LoadedPlugin> chain;                  // plugins externos de esta pista (por orden)
-        for(const Device& d : t.devices){
+        for(int di=0; di<t.devices.size(); ++di){
+            const Device& d = t.devices[di];
             if(!d.pluginPath.isEmpty()){              // --- plugin externo (CLAP o VST3) ---
                 if(!d.bypass){
                     if(d.pluginClap){ NovaClap* h=nova_clap_open(d.pluginPath.toLocal8Bit().constData(), esr, 8192);
                         if(h){ LoadedPlugin lp; lp.clap=h; chain.push_back(lp); } }
                     else { NovaVst3* v=nova_vst3_open(d.pluginPath.toLocal8Bit().constData(), esr, 8192);
-                        if(v){ LoadedPlugin lp; lp.vst=v; chain.push_back(lp); } }
+                        if(v){ LoadedPlugin lp; lp.vst=v; chain.push_back(lp);
+                            if(mainBuild){
+                                novaLiveVst3().insert(((quint32)mti<<16)|(quint32)(di&0xffff), v);
+                                for(int pi=0;pi<d.params.size();++pi) nova_vst3_param_set(v, pi, d.params[pi].norm);   // aplica valores guardados
+                            } } }
                 }
                 continue;                             // no mapear a FX interno
             }
@@ -2086,6 +2284,7 @@ static void buildFromProject(NovaEngine* e, const Project& P, PluginChains* clap
     }
     if(fxctx){ fxctx->claps=claps; fxctx->eng=e; nova_set_track_fx_cb(e, trackFxCb, fxctx); }   // post-FX + sidechain
     else if(claps) nova_set_track_fx_cb(e, clapTrackCb, claps);                                 // solo plugins
+    if(doStream) nova_stream_start(e);   // prellena buffers y arranca el hilo lector de disco
 }
 
 static void setupEngine() {
@@ -2165,6 +2364,69 @@ int main(int argc, char **argv) {
         return 0;
     }
     if (qEnvironmentVariableIsSet("NOVA_COMP2CLIP")) { w.testCompToClip(); return 0; }
+    if (qEnvironmentVariableIsSet("NOVA_FLATTEN")) { w.testFlatten(); return 0; }
+    if (qEnvironmentVariableIsSet("NOVA_LOOPCOMP")) { w.testLoopComp(); return 0; }
+    if (qEnvironmentVariableIsSet("NOVA_EDITEST")) { w.testEditor(); return 0; }
+    if (qEnvironmentVariableIsSet("NOVA_STREAMTEST")) {  // compara render RAM vs streaming
+        int SR=48000, ch=2;
+        for(int cs=0; cs<2; ++cs){
+            int secs = cs==0?3:10; int fr=SR*secs;
+            float* sig=(float*)malloc((size_t)fr*ch*sizeof(float));
+            for(int i=0;i<fr;i++){ sig[i*2]=0.6f*(float)std::sin(i*0.02); sig[i*2+1]=0.4f*(float)std::sin(i*0.013); }
+            NovaEngine* er=nova_create(SR); int tr=nova_add_track(er,"T"); nova_track_gain(er,tr,1.0f); nova_track_pan(er,tr,0.5f);
+            nova_add_clip(er,tr,sig,fr,ch,0.0);
+            nova_write_wav_f32("/tmp/stm.wav",sig,fr,ch,SR);
+            NovaEngine* es=nova_create(SR); nova_set_streaming(es,1);
+            int ts=nova_add_track(es,"T"); nova_track_gain(es,ts,1.0f); nova_track_pan(es,ts,0.5f);
+            int rc=nova_add_clip_stream(es,ts,"/tmp/stm.wav",fr,ch,0.0);
+            nova_stream_start(es);
+            nova_set_pos_beat(er,0); nova_play(er); nova_set_pos_beat(es,0); nova_play(es);
+            int block=1024; float br[2048], bs[2048]; double maxd=0; long nz=0;
+            for(int d=0; d<fr; d+=block){ int n=(d+block<=fr)?block:fr-d;
+                nova_render(er,br,n); nova_render(es,bs,n);
+                for(int i=0;i<n*2;i++){ double df=std::fabs(br[i]-bs[i]); if(df>maxd)maxd=df; if(std::fabs(bs[i])>1e-6)nz++; }
+                if(cs==1) QThread::usleep(1200);   // deja respirar al hilo lector en el clip largo
+            }
+            fprintf(stderr,"NOVA_STREAMTEST %2ds: add_stream=%d  maxdiff_RAMvsSTREAM=%.6f  muestras_no_cero=%ld\n", secs, rc, maxd, nz);
+            nova_destroy(er); nova_destroy(es); free(sig);
+        }
+        return 0;
+    }
+    if (qEnvironmentVariableIsSet("NOVA_PEAKCACHE")) {  // prueba: guardar/abrir picos en el .ndaw
+        Project P; Track t; t.name="T";
+        Clip c; c.startBeat=0; c.lenBeat=8; c.name="clip"; c.wavPath="x.wav";
+        c.peaks.resize(1400); for(int i=0;i<1400;i++) c.peaks[i]=0.5f+0.5f*std::sin(i*0.05);
+        t.clips.push_back(c);
+        Take tk; tk.name="tk"; tk.peaks.resize(800); for(int i=0;i<800;i++) tk.peaks[i]=(i%100)/100.0f;
+        t.takes.push_back(tk); P.tracks.push_back(t);
+        ProjIO::save(P, "/tmp/pk_test.ndaw");
+        Project Q; bool ok=ProjIO::load(Q, "/tmp/pk_test.ndaw");
+        bool hasP=false, hasT=false; { QFile f("/tmp/pk_test.ndaw"); f.open(QIODevice::ReadOnly); QString s=f.readAll();
+            hasP=s.contains("\nPEAKS\t"); hasT=s.contains("\nTPEAKS\t"); }
+        double errC=1, errK=1; int nC=0,nK=0;
+        if(ok && !Q.tracks.isEmpty()){
+            if(!Q.tracks[0].clips.isEmpty()){ auto&pk=Q.tracks[0].clips[0].peaks; nC=pk.size();
+                double e=0; int m=qMin(nC,1400); for(int i=0;i<m;i++) e=qMax(e,(double)qAbs(pk[i]-(0.5f+0.5f*std::sin(i*0.05)))); errC=e; }
+            if(!Q.tracks[0].takes.isEmpty()){ auto&pk=Q.tracks[0].takes[0].peaks; nK=pk.size();
+                double e=0; int m=qMin(nK,800); for(int i=0;i<m;i++) e=qMax(e,(double)qAbs(pk[i]-(float)((i%100)/100.0f))); errK=e; }
+        }
+        fprintf(stderr,"NOVA_PEAKCACHE: ok=%d  linea_PEAKS=%d linea_TPEAKS=%d  clip_picos=%d err=%.4f  take_picos=%d err=%.4f\n",
+                ok,hasP,hasT,nC,errC,nK,errK);
+        return 0;
+    }
+    if (qEnvironmentVariableIsSet("NOVA_PLUGINFACE")) {  // render de las 10 graficas (prueba visual)
+        QStringList names={"NovaComp","NovaEQ","NovaVerb","NovaDelay","NovaDrive","NovaGate","NovaLimiter","NovaDeEsser","NovaChorus","NovaFlanger"};
+        int cols=2, rows=5, cw=360, ch=150; QPixmap big(cols*cw+20, rows*ch+20); big.fill(QColor(0x0e,0x0e,0x10));
+        QPainter bp(&big);
+        for(int i=0;i<names.size();++i){ PluginFace f(names[i]); f.resize(cw-10,ch-10);
+            f.norms.resize(8); for(int k=0;k<8;++k) f.norms[k]=0.3+0.5*((i*7+k*3)%10)/10.0;
+            QPixmap p(f.size()); p.fill(Qt::transparent); f.render(&p);
+            bp.drawPixmap(10+(i%cols)*cw, 10+(i/cols)*ch, p); }
+        bp.end(); QString out=qEnvironmentVariable("NOVA_PLUGINFACE");
+        if(!out.isEmpty()&&out!="1") big.save(out);
+        fprintf(stderr,"NOVA_PLUGINFACE: %d graficas renderizadas\n",(int)names.size());
+        return 0;
+    }
     if (qEnvironmentVariableIsSet("NOVA_RECTEST")) {   // simular grabar->clip->exportar
         w.toggleRecord();                      // empezar (stub arranca captura)
         w.toggleRecord();                      // parar (stub entrega tono 440 Hz -> crea clip)

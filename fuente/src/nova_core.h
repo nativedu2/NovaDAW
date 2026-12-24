@@ -46,6 +46,16 @@ void  nova_set_limiter(NovaEngine*, int on);
 int  nova_add_clip(NovaEngine*, int track, const float* pcm, int frames, int channels, double startBeat);
 void nova_clip_gain(NovaEngine*, int track, int clip, float gainLinear);   /* ganancia de clip en tiempo real */
 void nova_clip_pan(NovaEngine*, int track, int clip, float pan01);         /* panorama de clip en tiempo real */
+
+/* --- streaming de clips desde disco (proyectos grandes: no carga el audio
+   entero en RAM, lo lee del WAV por bloques con un hilo lector) --- */
+void nova_set_streaming(NovaEngine*, int on);   /* activar/desactivar (motor en tiempo real) */
+int  nova_get_streaming(NovaEngine*);
+/* añade un clip leido del WAV 'path' por bloques; el WAV ya trae el audio final
+   del clip. Devuelve indice de clip, o -1 si no se pudo abrir (usar RAM). */
+int  nova_add_clip_stream(NovaEngine*, int track, const char* path, int frames, int channels, double startBeat);
+/* prellena los buffers y arranca el hilo lector; llamar al terminar de construir */
+void nova_stream_start(NovaEngine*);
 /* tono de prueba (seno) */
 int  nova_add_tone(NovaEngine*, int track, double freq, double startBeat, double lenBeats, float amp);
 /* nota de instrumento: sintetiza el preset del navegador y la coloca como clip */
@@ -75,6 +85,7 @@ void nova_render(NovaEngine*, float* out, int nframes);
    el llamador hace free(). *rate puede ser NULL. */
 float* nova_load_wav(const char* path, int* outFrames, int* outChannels, int* outRate);
 int    nova_write_wav(const char* path, const float* pcm, int frames, int channels, int rate);
+int    nova_write_wav_f32(const char* path, const float* pcm, int frames, int channels, int rate); /* float32 sin pérdida */
 
 #ifdef __cplusplus
 }

@@ -11,6 +11,23 @@ namespace ProjIO {
 inline QString col(const QColor&c){ return QString("%1,%2,%3").arg(c.red()).arg(c.green()).arg(c.blue()); }
 inline QColor  pcol(const QString&s){ auto p=s.split(','); return QColor(p.value(0).toInt(),p.value(1).toInt(),p.value(2).toInt()); }
 
+// --- cache de picos de onda en disco (compacto: 1 byte/pico, base64) ---
+// Evita releer y decimar los WAV al abrir un proyecto grande: la onda se dibuja
+// al instante. Los picos (0..1) se cuantizan a 8 bits; precision de sobra para
+// dibujar. Si no estan en el .ndaw (proyectos viejos), se recalculan como antes.
+inline QString peaksEncode(const QVector<float>&pk){
+    QByteArray b; b.resize(pk.size());
+    for(int i=0;i<pk.size();++i){ float v=pk[i]; if(v<0)v=0; if(v>1)v=1;
+        b[i]=(char)(unsigned char)(int)(v*255.0f+0.5f); }
+    return QString::fromLatin1(b.toBase64());
+}
+inline void peaksDecode(QVector<float>&pk, int count, const QString&b64){
+    QByteArray b=QByteArray::fromBase64(b64.toLatin1());
+    int n = count>0? count : b.size(); if(n>b.size()) n=b.size();
+    pk.resize(n);
+    for(int i=0;i<n;++i) pk[i]=(unsigned char)b[i]/255.0f;
+}
+
 inline bool save(const Project&P, const QString&path){
     QFile f(path); if(!f.open(QIODevice::WriteOnly|QIODevice::Text)) return false;
     QTextStream o(&f);
@@ -23,10 +40,12 @@ inline bool save(const Project&P, const QString&path){
             o<<"DEV\t"<<d.name<<"\t"<<(d.pluginClap?1:0)<<"\t"<<d.pluginPath<<"\t"<<d.sidechainSrc<<"\n";
             for(const RackZone&z:d.zones) o<<"ZONE\t"<<z.instrument<<"\t"<<z.loKey<<"\t"<<z.hiKey<<"\t"<<z.loVel<<"\t"<<z.hiVel<<"\n";
         }
-        for(const Take&tk:t.takes) o<<"TAKE\t"<<tk.name<<"\t"<<col(tk.color)<<"\t"<<(tk.warp?1:0)
+        for(const Take&tk:t.takes){ o<<"TAKE\t"<<tk.name<<"\t"<<col(tk.color)<<"\t"<<(tk.warp?1:0)
             <<"\t"<<tk.wavFile<<"\t"<<tk.startBeat<<"\t"<<tk.lenBeat<<"\t"<<tk.pcmCh<<"\n";
-        for(const Clip&c:t.clips)
+            if(!tk.peaks.isEmpty()) o<<"TPEAKS\t"<<tk.peaks.size()<<"\t"<<peaksEncode(tk.peaks)<<"\n"; }
+        for(const Clip&c:t.clips){
             o<<"CLIP\t"<<c.startBeat<<"\t"<<c.lenBeat<<"\t"<<c.name<<"\t"<<(c.warp?1:0)<<"\t"<<col(c.color)<<"\t"<<c.fadeIn<<"\t"<<c.fadeOut<<"\t"<<(c.active?1:0)<<"\t"<<c.wavPath<<"\t"<<c.warpBpm<<"\t"<<c.srcBeat<<"\t"<<c.srcLen<<"\t"<<c.gainDb<<"\t"<<c.transpose<<"\t"<<c.detune<<"\t"<<(c.loopOn?1:0)<<"\t"<<c.warpMode<<"\t"<<c.pan<<"\n";
+            if(!c.peaks.isEmpty()) o<<"PEAKS\t"<<c.peaks.size()<<"\t"<<peaksEncode(c.peaks)<<"\n"; }
         for(const CompRegion&r:t.comp) o<<"COMP\t"<<r.startBeat<<"\t"<<r.endBeat<<"\t"<<r.takeIndex<<"\n";
         for(int i=0;i<t.autoPts.size();++i)
             o<<"AUTO\t"<<t.autoPts[i].x()<<"\t"<<t.autoPts[i].y()<<"\t"<<(i<t.autoCurve.size()?t.autoCurve[i]:0)<<"\n";
@@ -162,6 +181,10 @@ inline bool load(Project&P, const QString&path){
             if(p.size()>17) c.warpMode=p.value(17);
             if(p.size()>18) c.pan=p.value(18).toDouble();
             if(c.lenBeat<=0) c.lenBeat=4; cur.clips.push_back(c); }
+        else if(u.startsWith("PEAKS")){ auto p=fields(line);   // cache de onda del ultimo CLIP
+            if(!cur.clips.isEmpty()) peaksDecode(cur.clips.last().peaks, p.value(1).toInt(), p.value(2)); }
+        else if(u.startsWith("TPEAKS")){ auto p=fields(line);  // cache de onda de la ultima TOMA
+            if(!cur.takes.isEmpty()) peaksDecode(cur.takes.last().peaks, p.value(1).toInt(), p.value(2)); }
         else if(u.startsWith("COMP")){ auto p=fields(line);
             cur.comp.push_back(CompRegion{p.value(1).toDouble(),p.value(2).toDouble(),p.value(3).toInt()}); }
         else if(u.startsWith("AUTO")){ auto p=fields(line);

@@ -12,13 +12,13 @@
 
 <p align="center">
   <a href="descargas/NovaDAW3/NovaDAW3-Instalador.exe"><b>⬇️ Descargar NovaDAW3 (instalador)</b></a> &nbsp;·&nbsp;
-  <a href="descargas/NovaDAW3/NovaDAW3-v4.82.zip"><b>📦 Portátil (.zip)</b></a> &nbsp;·&nbsp;
+  <a href="descargas/NovaDAW3/NovaDAW3-v4.89.zip"><b>📦 Portátil (.zip)</b></a> &nbsp;·&nbsp;
   <a href="docs/NovaDAW3/MANUAL.md"><b>📖 Manual ilustrado</b></a> &nbsp;·&nbsp;
   <a href="fuente/"><b>💻 Código fuente</b></a>
 </p>
 
 <p align="center">
-  <img alt="Versión" src="https://img.shields.io/badge/NovaDAW3-v4.82-f5c400">
+  <img alt="Versión" src="https://img.shields.io/badge/NovaDAW3-v4.89-f5c400">
   <img alt="Estable" src="https://img.shields.io/badge/la%20build%20m%C3%A1s%20estable-brightgreen">
   <img alt="Plataforma" src="https://img.shields.io/badge/Windows-x64-2d2d2d">
   <img alt="Formatos" src="https://img.shields.io/badge/VST3%20%C2%B7%20CLAP-gold">
@@ -75,9 +75,11 @@ Diseños 100 % propios de NovaDAW, no copias de productos comerciales. Se cargan
 
 - **Instalador (recomendado):** [`NovaDAW3-Instalador.exe`](descargas/NovaDAW3/NovaDAW3-Instalador.exe)
   — instala el programa **y** los 10 plugins (para todos los DAW), con accesos directos y desinstalador.
-- **Portátil:** [`NovaDAW3-v4.82.zip`](descargas/NovaDAW3/NovaDAW3-v4.82.zip) — descomprime y ejecuta
+- **Portátil:** [`NovaDAW3-v4.89.zip`](descargas/NovaDAW3/NovaDAW3-v4.89.zip) — descomprime y ejecuta
   `NovaDAW3.exe` (deja los `.dll`, `platforms\` y `VST3\` al lado).
-- **Solo plugins:** [`NovaDAW3-Plugins-VST3.zip`](descargas/NovaDAW3/NovaDAW3-Plugins-VST3.zip)
+- **Solo plugins (instalador):** [`NovaDAW3-Plugins-Instalador.zip`](descargas/NovaDAW3/NovaDAW3-Plugins-Instalador.zip)
+  — instala los 10 plugins VST3 en el sistema (a prueba de bloqueos).
+- **Solo plugins (portátil):** [`NovaDAW3-Plugins-VST3.zip`](descargas/NovaDAW3/NovaDAW3-Plugins-VST3.zip)
 - **IA:** [`NovaDAW3-IA.zip`](descargas/NovaDAW3/NovaDAW3-IA.zip) · fuentes en [`IA/`](IA)
 
 > El instalador no está firmado con certificado de pago: Windows SmartScreen puede avisar la
@@ -85,14 +87,23 @@ Diseños 100 % propios de NovaDAW, no copias de productos comerciales. Se cargan
 
 ---
 
-## 📝 Novedades de v4.82 — la build más estable hasta ahora
+## 📝 Novedades de v4.89 — rendimiento en proyectos grandes
 
+- **Streaming de audio desde disco.** Los clips grandes se leen del disco por bloques mientras
+  suenan (hilo lector dedicado + búfer circular por clip), en vez de cargar todo el audio en RAM.
+  Muchísima menos memoria en proyectos grandes. El audio en streaming es idéntico al de RAM
+  (temporales en float32, sin pérdida); los clips cortos siguen en RAM; warp/tono se pre-renderizan
+  a un temporal; y hay **vuelta automática a RAM** si el disco no da abasto. Activable en
+  *Opciones → Streaming de disco*.
+- **Apertura instantánea de proyectos** (v4.88): la onda se guarda en el propio `.ndaw`, así que
+  abrir un proyecto grande ya no recalcula los picos de cada WAV.
+- **Cada plugin con su propia pantalla** (v4.87): los 10 plugins VST3 tienen interfaz propia y
+  distinta, con mandos mapeados a sus parámetros (doble clic sobre el plugin en *Dispositivos*).
+
+### Antes, en v4.82
 - **10 plugins VST3 propios** incluidos + instalador único (programa + plugins).
-- **Comping → clip**: lleva el comp al editor en un clic.
-- **Grooves por estilo** (Groove Pool ampliado).
-- **Comping pulido**: grabación lineal, bucle off por defecto, selección imantada a compases,
-  color por carril de toma.
-- **Estabilidad de plugins**: protección de denormales (sin picos de CPU) y de-esser reescrito.
+- **Comping → clip**, **grooves por estilo**, comping pulido (imantado a compases, color por toma),
+  protección de denormales y de-esser reescrito.
 
 Historial completo en [NOTAS-DE-VERSION.md](NOTAS-DE-VERSION.md).
 

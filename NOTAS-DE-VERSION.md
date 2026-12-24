@@ -5,6 +5,26 @@ Historial de cambios del proyecto. La descarga está siempre en
 
 ---
 
+## v4.89 — Streaming de audio desde disco (proyectos grandes)
+
+- **Streaming de clips desde disco.** Los clips grandes se leen del WAV por bloques mientras suenan, con un **hilo lector** dedicado y un **búfer circular** por clip, en vez de cargar todo el audio en RAM. El callback de audio nunca toca el disco (lee solo del búfer, con *trylock*). Muchísima menos memoria en proyectos grandes.
+- **Sin pérdida.** Los temporales de streaming se escriben en float32: el audio en streaming es **bit a bit idéntico** al de RAM (verificado: diferencia 0).
+- **Warp/tono.** Los clips warpeados o transpuestos se pre-renderizan una vez a un WAV temporal y se transmiten desde ahí (no se recalcula el warp en vivo).
+- **Vuelta automática a RAM.** Si el disco no da abasto para un clip, ese clip se recarga solo en RAM; el sonido nunca se congela.
+- **Umbral y ajuste.** Los clips de menos de 2 s se quedan en RAM. Conmutador en *Opciones → Streaming de disco (proyectos grandes)*, activado por defecto.
+
+## v4.88 — Apertura instantánea de proyectos
+
+- La onda (picos) se guarda dentro del propio `.ndaw` (1 byte/pico, base64). Abrir un proyecto grande ya no recalcula los picos releyendo cada WAV. Compatible hacia atrás.
+
+## v4.87 — Cada plugin con su propia pantalla
+
+- Los 10 plugins VST3 tienen interfaz gráfica propia y distinta, con sus gráficas (curva de transferencia, respuesta en frecuencia, LFO…) y mandos mapeados a sus parámetros reales. Doble clic sobre el plugin en *Dispositivos*.
+
+---
+
+---
+
 ## v9.34 — Enrutado al estilo Ableton Live, multisalida, grupos visuales y arranque con progreso
 
 **Enrutado de audio como en Ableton (Audio From / Audio To)**

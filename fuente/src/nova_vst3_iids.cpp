@@ -3,11 +3,13 @@
 #include "pluginterfaces/vst/ivstcomponent.h"
 #include "pluginterfaces/vst/ivstaudioprocessor.h"
 #include "pluginterfaces/vst/ivsthostapplication.h"
+#include "pluginterfaces/vst/ivsteditcontroller.h"
 
 namespace Steinberg {
 namespace Vst {
 DEF_CLASS_IID (IComponent)
 DEF_CLASS_IID (IAudioProcessor)
 DEF_CLASS_IID (IHostApplication)
+DEF_CLASS_IID (IEditController)
 }
 }

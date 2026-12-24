@@ -80,7 +80,7 @@
     <h1>Haz música sin límites.<br><span class="fx">NovaDAW3.</span></h1>
     <p class="sub">La versión más estable de NovaDAW hasta ahora. Una estación de audio digital completa en Qt, con <b>10 plugins VST3 propios</b> e <b>IA opcional</b>. Libre, gratuita y en español.</p>
     <div class="badges">
-      <span class="badge" style="border-color:var(--gold2);color:var(--gold2)">NovaDAW3 v4.82</span>
+      <span class="badge" style="border-color:var(--gold2);color:var(--gold2)">NovaDAW3 v4.89</span>
       <span class="badge">la build más estable</span>
       <span class="badge">Windows x64</span>
       <span class="badge">VST3 · CLAP</span>
@@ -90,11 +90,11 @@
     </div>
     <div class="cta">
       <a class="btn primary" href="descargas/NovaDAW3/NovaDAW3-Instalador.exe">⬇️ Descargar NovaDAW3 (instalador)</a>
-      <a class="btn ghost" href="descargas/NovaDAW3/NovaDAW3-v4.82.zip">📦 Portátil (.zip)</a>
+      <a class="btn ghost" href="descargas/NovaDAW3/NovaDAW3-v4.89.zip">📦 Portátil (.zip)</a>
       <a class="btn ghost" href="docs/NovaDAW3/">📖 Documentación</a>
     </div>
     <div class="shot"><img src="img/novadaw3/01-arreglo.png" alt="NovaDAW3 — vista de arreglo"></div>
-    <p class="mut" style="margin-top:12px">NovaDAW3 v4.82 — vista de arreglo con navegador y panel de dispositivos.</p>
+    <p class="mut" style="margin-top:12px">NovaDAW3 v4.89 — vista de arreglo con navegador y panel de dispositivos.</p>
   </div>
 </header>
 
@@ -130,7 +130,7 @@
 <section>
   <div class="wrap">
     <h2>Capturas</h2>
-    <p class="lead">La interfaz de NovaDAW3 v4.82, en tema oscuro con acentos dorados.</p>
+    <p class="lead">La interfaz de NovaDAW3 v4.89, en tema oscuro con acentos dorados.</p>
     <div class="gal">
       <figure><img src="img/novadaw3/01-arreglo.png" alt="Arreglo"><figcaption>Arreglo: navegador, pistas y panel de dispositivos (con macros).</figcaption></figure>
       <figure><img src="img/novadaw3/03-mezclador.png" alt="Mezclador"><figcaption>Mezclador: entradas/salidas, envíos pre/post, retornos y crossfader.</figcaption></figure>
@@ -144,15 +144,14 @@
 
 <section>
   <div class="wrap">
-    <h2>Novedades de NovaDAW3 v4.82</h2>
-    <p class="lead">La build más estable hasta ahora.</p>
+    <h2>Novedades de NovaDAW3 v4.89</h2>
+    <p class="lead">Rendimiento en proyectos grandes.</p>
     <div class="new">
       <ul>
-        <li><b>10 plugins VST3 propios</b> incluidos, con instalador único (programa + plugins) y para cualquier DAW.</li>
-        <li><b>Comping → clip:</b> lleva el comp al editor en un clic (clic derecho en la cabecera de la pista).</li>
-        <li><b>Grooves por estilo:</b> Groove Pool ampliado (hip-hop, house, funk, jazz, latino, D&B, MPC…).</li>
-        <li><b>Comping pulido:</b> grabación lineal, bucle desactivado por defecto, selección imantada a compases y un color por carril de toma.</li>
-        <li><b>Estabilidad de plugins:</b> protección de denormales (sin picos de CPU) y de-esser reescrito (mucho menos coste).</li>
+        <li><b>Streaming de audio desde disco:</b> los clips grandes se leen del disco por bloques mientras suenan (hilo lector + búfer por clip) en vez de cargar todo en RAM. Mucha menos memoria en proyectos grandes, con audio idéntico (float32, sin pérdida) y vuelta automática a RAM si el disco no llega.</li>
+        <li><b>Apertura instantánea:</b> la onda se guarda en el propio <code>.ndaw</code>, así que abrir un proyecto grande ya no recalcula los picos de cada WAV.</li>
+        <li><b>Cada plugin con su pantalla:</b> los 10 plugins VST3 tienen interfaz propia y distinta, con mandos mapeados a sus parámetros (doble clic sobre el plugin en Dispositivos).</li>
+        <li><b>Base de v4.82:</b> 10 plugins VST3 propios, comping → clip, grooves por estilo, protección de denormales y de-esser reescrito.</li>
       </ul>
       <p style="margin:14px 0 0"><a href="NOTAS-DE-VERSION.md">Ver todo el historial de cambios →</a></p>
     </div>

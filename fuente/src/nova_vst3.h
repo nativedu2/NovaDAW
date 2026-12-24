@@ -15,6 +15,14 @@ const char* nova_vst3_name(NovaVst3* h);
 void nova_vst3_close(NovaVst3* h);
 int nova_vst3_probe(const char* path, char* nameOut, int cap);
 
+/* --- parámetros del plugin (para su propia pantalla en NovaDAW) --- */
+int    nova_vst3_param_count(NovaVst3* h);
+/* rellena name/unit (UTF-8) y defNorm; devuelve el id del parámetro o -1 */
+int    nova_vst3_param_info(NovaVst3* h, int idx, char* name, int ncap, char* unit, int ucap, double* defNorm);
+double nova_vst3_param_get(NovaVst3* h, int idx);
+void   nova_vst3_param_set(NovaVst3* h, int idx, double norm);   /* norm 0..1 */
+int    nova_vst3_param_text(NovaVst3* h, int idx, double norm, char* out, int cap); /* valor formateado */
+
 #ifdef __cplusplus
 }
 #endif

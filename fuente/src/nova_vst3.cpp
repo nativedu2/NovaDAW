@@ -5,6 +5,7 @@
 #include "pluginterfaces/vst/ivstcomponent.h"
 #include "pluginterfaces/vst/ivstaudioprocessor.h"
 #include "pluginterfaces/vst/ivsthostapplication.h"
+#include "pluginterfaces/vst/ivsteditcontroller.h"
 #include "pluginterfaces/vst/vstspeaker.h"
 #include <string.h>
 #include <string>
@@ -76,6 +77,7 @@ struct NovaVst3 {
     dso_t dso=nullptr;
     IComponent* comp=nullptr;
     IAudioProcessor* proc=nullptr;
+    IEditController* ctrl=nullptr;
     NovaHost host;
     std::string name;
     int maxBlock=2048; double sr=48000;
@@ -124,9 +126,35 @@ extern "C" NovaVst3* nova_vst3_open(const char* path, double sampleRate, int max
     setup.maxSamplesPerBlock=h->maxBlock; setup.sampleRate=h->sr;
     h->proc->setupProcessing(setup);
 
+    /* controlador de edición (plugin single-component: el mismo objeto lo implementa) */
+    if(comp->queryInterface(IEditController::iid,(void**)&h->ctrl)!=kResultOk) h->ctrl=nullptr;
+
     comp->setActive(true); h->active=true;
     h->proc->setProcessing(true); h->processing=true;
     return h;
+}
+
+/* ---- Parámetros (para la pantalla propia del plugin en NovaDAW) ---- */
+static void u16toU8(const Steinberg::char16* s, char* out, int cap){
+    int i=0; if(!s||cap<=0){ if(cap>0)out[0]=0; return; }
+    for(; s[i] && i<cap-1; i++) out[i]=(s[i]<128)?(char)s[i]:'?'; out[i]=0;
+}
+extern "C" int nova_vst3_param_count(NovaVst3* h){ return (h&&h->ctrl)? h->ctrl->getParameterCount():0; }
+extern "C" int nova_vst3_param_info(NovaVst3* h, int idx, char* name, int ncap, char* unit, int ucap, double* defNorm){
+    if(!h||!h->ctrl) return -1;
+    Steinberg::Vst::ParameterInfo pi;
+    if(h->ctrl->getParameterInfo(idx,pi)!=kResultTrue) return -1;
+    if(name) u16toU8(pi.title,name,ncap);
+    if(unit) u16toU8(pi.units,unit,ucap);
+    if(defNorm) *defNorm=pi.defaultNormalizedValue;
+    return (int)pi.id;
+}
+extern "C" double nova_vst3_param_get(NovaVst3* h, int idx){ return (h&&h->ctrl)? h->ctrl->getParamNormalized(idx):0.0; }
+extern "C" void nova_vst3_param_set(NovaVst3* h, int idx, double norm){ if(h&&h->ctrl) h->ctrl->setParamNormalized(idx, norm); }
+extern "C" int nova_vst3_param_text(NovaVst3* h, int idx, double norm, char* out, int cap){
+    if(!h||!h->ctrl||!out){ if(out&&cap>0)out[0]=0; return -1; }
+    Steinberg::Vst::String128 s; if(h->ctrl->getParamStringByValue(idx,norm,s)!=kResultTrue){ out[0]=0; return -1; }
+    u16toU8(s,out,cap); return 0;
 }
 
 extern "C" void nova_vst3_process(NovaVst3* h, const float* inL, const float* inR,
@@ -156,6 +184,7 @@ extern "C" void nova_vst3_close(NovaVst3* h){
     if(!h) return;
     if(h->proc){ if(h->processing) h->proc->setProcessing(false); }
     if(h->comp && h->active) h->comp->setActive(false);
+    if(h->ctrl) h->ctrl->release();
     if(h->proc) h->proc->release();
     if(h->comp){ h->comp->terminate(); h->comp->release(); }
     dso_close(h->dso);

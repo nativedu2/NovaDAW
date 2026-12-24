@@ -24,6 +24,9 @@ inline std::function<void()>& novaEditorBindFn(){ static std::function<void()> f
 inline void novaEditorBind(){ if(novaEditorBindFn()) novaEditorBindFn()(); }
 inline std::function<void()>& novaClipEditedFn(){ static std::function<void()> f; return f; }   // un control cambió el clip (lo fija MainWindow)
 inline void novaClipEdited(){ if(novaClipEditedFn()) novaClipEditedFn()(); }
+// Abrir la pantalla propia de un plugin VST3 (track, device, nombre). Lo fija MainWindow.
+inline std::function<void(int,int,QString)>& novaOpenPluginUIFn(){ static std::function<void(int,int,QString)> f; return f; }
+inline void novaOpenPluginUI(int track,int dev,const QString& name){ if(novaOpenPluginUIFn()) novaOpenPluginUIFn()(track,dev,name); }
 
 // --- Tema: oscuro (por defecto) o carbon (opcional, un poco mas claro) ---
 //     El tema "claro" NO es gris medio: es un gris carbon, apenas mas

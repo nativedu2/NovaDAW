@@ -487,8 +487,9 @@ protected:
                     int ty = y + BASE + k*TAKEH;
                     g.fillRect(HDR,ty,width()-HDR,TAKEH, T_LANE());
                     g.setPen(QColor(0x15,0x15,0x15)); g.drawLine(HDR,ty,width(),ty);
-                    // onda completa de la toma, atenuada
-                    drawTakeRegion(g, t, k, 0, beats(), ty+3, TAKEH-6, false);
+                    // onda completa de la toma, atenuada (SOLO su tramo real, no todo el arreglo)
+                    double tkA=t.takes[k].startBeat, tkB=tkA+qMax(0.25,t.takes[k].lenBeat);
+                    drawTakeRegion(g, t, k, tkA, tkB, ty+3, TAKEH-6, false);
                     // tramo activo de esta toma, resaltado
                     for (const CompRegion &r : t.comp) if (r.takeIndex==k)
                         drawTakeRegion(g, t, k, r.startBeat, r.endBeat, ty+3, TAKEH-6, true);
