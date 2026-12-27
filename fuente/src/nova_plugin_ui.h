@@ -717,6 +717,20 @@ inline QVector<NovaPreset> novaPresetsFor(const QString& pn){
         P("Guitarra grabaci\u00f3n \u2014 brillante",{{0,sel(3,6)},{1,C(-2)},{2,pct(72)},{3,pct(58)},{4,pct(40)},{5,pct(30)},{6,pct(100)}});
         P("Guitarra base \u2014 cuerpo",{{0,sel(3,6)},{1,C(-2)},{2,pct(65)},{3,pct(60)},{4,pct(50)},{5,pct(25)},{6,pct(100)}});
         P("Guitarra base \u2014 brillante",{{0,sel(3,6)},{1,C(-3)},{2,pct(62)},{3,pct(58)},{4,pct(45)},{5,pct(25)},{6,pct(100)}});
+        // --- por técnica y estilo ---
+        P("Rasgueo \u2014 Pop",        {{0,sel(0,6)},{1,C(0)}, {2,pct(60)},{3,pct(55)},{4,pct(45)},{5,pct(30)},{6,pct(100)}});
+        P("Rasgueo \u2014 Folk",       {{0,sel(0,6)},{1,C(1)}, {2,pct(68)},{3,pct(55)},{4,pct(40)},{5,pct(35)},{6,pct(100)}});
+        P("Rasgueo \u2014 Country",    {{0,sel(1,6)},{1,C(0)}, {2,pct(65)},{3,pct(60)},{4,pct(40)},{5,pct(20)},{6,pct(100)}});
+        P("Rasgueo \u2014 Rock ac\u00fastico",{{0,sel(0,6)},{1,C(1)}, {2,pct(58)},{3,pct(58)},{4,pct(55)},{5,pct(25)},{6,pct(100)}});
+        P("Punteo \u2014 Fingerstyle", {{0,sel(2,6)},{1,C(1)}, {2,pct(45)},{3,pct(52)},{4,pct(40)},{5,pct(35)},{6,pct(100)}});
+        P("Punteo \u2014 Celta",       {{0,sel(2,6)},{1,C(0)}, {2,pct(58)},{3,pct(55)},{4,pct(35)},{5,pct(40)},{6,pct(100)}});
+        P("Punteo \u2014 Travis",      {{0,sel(1,6)},{1,C(1)}, {2,pct(50)},{3,pct(52)},{4,pct(45)},{5,pct(30)},{6,pct(100)}});
+        P("Arpegio \u2014 Balada",     {{0,sel(2,6)},{1,C(1)}, {2,pct(42)},{3,pct(50)},{4,pct(45)},{5,pct(45)},{6,pct(100)}});
+        P("Arpegio \u2014 Cine",       {{0,sel(2,6)},{1,C(0)}, {2,pct(50)},{3,pct(50)},{4,pct(40)},{5,pct(55)},{6,pct(100)}});
+        P("R\u00edtmica \u2014 Funk ac\u00fastico",{{0,sel(5,6)},{1,C(-1)},{2,pct(60)},{3,pct(55)},{4,pct(55)},{5,pct(15)},{6,pct(100)}});
+        P("R\u00edtmica \u2014 Reggae", {{0,sel(5,6)},{1,C(0)}, {2,pct(50)},{3,pct(50)},{4,pct(50)},{5,pct(25)},{6,pct(100)}});
+        P("Bossa \u2014 Punteo",       {{0,sel(2,6)},{1,C(2)}, {2,pct(38)},{3,pct(50)},{4,pct(45)},{5,pct(40)},{6,pct(100)}});
+        P("Percusiva \u2014 Golpe",    {{0,sel(5,6)},{1,C(0)}, {2,pct(55)},{3,pct(60)},{4,pct(50)},{5,pct(20)},{6,pct(100)}});
     } else if(s.contains("electr")){ // Estilo(0-5),Drive%,Tono%,Presencia%,Cuerpo%,Espacio%,Mezcla%
         P("Limpio cristalino",{{0,sel(0,6)},{1,pct(20)},{2,pct(60)},{3,pct(55)},{4,pct(45)},{5,pct(30)},{6,pct(100)}});
         P("Crunch r\xC3\xADtmico",{{0,sel(1,6)},{1,pct(50)},{2,pct(50)},{3,pct(55)},{4,pct(50)},{5,pct(25)},{6,pct(100)}});
@@ -737,6 +751,19 @@ inline QVector<NovaPreset> novaPresetsFor(const QString& pn){
         P("Guitarra grabaci\u00f3n \u2014 crunch",{{0,sel(1,6)},{1,pct(50)},{2,pct(55)},{3,pct(58)},{4,pct(50)},{5,pct(25)},{6,pct(100)}});
         P("Guitarra base \u2014 limpio",{{0,sel(0,6)},{1,pct(0)},{2,pct(62)},{3,pct(62)},{4,pct(45)},{5,pct(25)},{6,pct(100)}});
         P("Guitarra base \u2014 brillante",{{0,sel(0,6)},{1,pct(0)},{2,pct(68)},{3,pct(62)},{4,pct(45)},{5,pct(25)},{6,pct(100)}});
+        // --- por técnica y estilo ---
+        P("R\u00edtmica \u2014 Rock",   {{0,sel(1,6)},{1,pct(55)},{2,pct(50)},{3,pct(55)},{4,pct(50)},{5,pct(20)},{6,pct(100)}});
+        P("R\u00edtmica \u2014 Funk",   {{0,sel(4,6)},{1,pct(30)},{2,pct(65)},{3,pct(62)},{4,pct(40)},{5,pct(15)},{6,pct(100)}});
+        P("R\u00edtmica \u2014 Ska/Reggae",{{0,sel(0,6)},{1,pct(20)},{2,pct(60)},{3,pct(58)},{4,pct(45)},{5,pct(20)},{6,pct(100)}});
+        P("R\u00edtmica \u2014 Metal (palm mute)",{{0,sel(5,6)},{1,pct(82)},{2,pct(48)},{3,pct(60)},{4,pct(48)},{5,pct(15)},{6,pct(100)}});
+        P("Punteo \u2014 Blues",       {{0,sel(3,6)},{1,pct(50)},{2,pct(48)},{3,pct(55)},{4,pct(55)},{5,pct(35)},{6,pct(100)}});
+        P("Punteo \u2014 Rock (lead)", {{0,sel(2,6)},{1,pct(68)},{2,pct(55)},{3,pct(65)},{4,pct(45)},{5,pct(40)},{6,pct(100)}});
+        P("Punteo \u2014 Shred",       {{0,sel(2,6)},{1,pct(78)},{2,pct(58)},{3,pct(66)},{4,pct(42)},{5,pct(45)},{6,pct(100)}});
+        P("Arpegio \u2014 Limpio",     {{0,sel(0,6)},{1,pct(15)},{2,pct(58)},{3,pct(55)},{4,pct(48)},{5,pct(45)},{6,pct(100)}});
+        P("Rasgueo \u2014 Pop el\u00e9ctrico",{{0,sel(0,6)},{1,pct(28)},{2,pct(58)},{3,pct(58)},{4,pct(45)},{5,pct(30)},{6,pct(100)}});
+        P("Chicken pickin \u2014 Country",{{0,sel(4,6)},{1,pct(25)},{2,pct(68)},{3,pct(62)},{4,pct(40)},{5,pct(20)},{6,pct(100)}});
+        P("Comping \u2014 Jazz",       {{0,sel(0,6)},{1,pct(12)},{2,pct(38)},{3,pct(45)},{4,pct(62)},{5,pct(35)},{6,pct(100)}});
+        P("Ambiente \u2014 Shoegaze",  {{0,sel(3,6)},{1,pct(45)},{2,pct(55)},{3,pct(50)},{4,pct(50)},{5,pct(60)},{6,pct(100)}});
     } else if(s.contains("espa")){ // Estilo(0-5),Cuerpo%,Ataque%,Brillo%,Presencia%,Espacio%,Mezcla%
         P("Rasgueo flamenco", {{0,sel(0,6)},{1,pct(50)},{2,pct(70)},{3,pct(55)},{4,pct(55)},{5,pct(30)},{6,pct(100)}});
         P("Punteo cl\xC3\xA1sico",{{0,sel(1,6)},{1,pct(55)},{2,pct(45)},{3,pct(45)},{4,pct(50)},{5,pct(35)},{6,pct(100)}});
@@ -758,6 +785,19 @@ inline QVector<NovaPreset> novaPresetsFor(const QString& pn){
         P("Guitarra base \u2014 brillante",{{0,sel(5,6)},{1,pct(48)},{2,pct(55)},{3,pct(65)},{4,pct(60)},{5,pct(25)},{6,pct(100)}});
         P("Guitarra Mezcla \u2014 cuerpo",{{0,sel(0,6)},{1,pct(50)},{2,pct(60)},{3,pct(55)},{4,pct(55)},{5,pct(30)},{6,pct(100)}});
         P("Guitarra Mezcla \u2014 brillante",{{0,sel(5,6)},{1,pct(45)},{2,pct(60)},{3,pct(60)},{4,pct(55)},{5,pct(30)},{6,pct(100)}});
+        // --- por técnica y estilo ---
+        P("Rasgueo \u2014 Flamenco",   {{0,sel(0,6)},{1,pct(50)},{2,pct(72)},{3,pct(56)},{4,pct(55)},{5,pct(28)},{6,pct(100)}});
+        P("Rasgueo \u2014 Rumba",      {{0,sel(0,6)},{1,pct(55)},{2,pct(66)},{3,pct(55)},{4,pct(50)},{5,pct(25)},{6,pct(100)}});
+        P("Rasgueo \u2014 Sevillanas", {{0,sel(0,6)},{1,pct(52)},{2,pct(70)},{3,pct(58)},{4,pct(55)},{5,pct(25)},{6,pct(100)}});
+        P("Punteo \u2014 Cl\u00e1sico", {{0,sel(1,6)},{1,pct(55)},{2,pct(45)},{3,pct(46)},{4,pct(50)},{5,pct(35)},{6,pct(100)}});
+        P("Punteo \u2014 Picado",      {{0,sel(2,6)},{1,pct(48)},{2,pct(74)},{3,pct(60)},{4,pct(55)},{5,pct(22)},{6,pct(100)}});
+        P("Arpegio \u2014 Cl\u00e1sico",{{0,sel(1,6)},{1,pct(55)},{2,pct(42)},{3,pct(44)},{4,pct(50)},{5,pct(42)},{6,pct(100)}});
+        P("Tr\u00e9molo \u2014 Concierto",{{0,sel(3,6)},{1,pct(58)},{2,pct(40)},{3,pct(42)},{4,pct(50)},{5,pct(45)},{6,pct(100)}});
+        P("R\u00edtmica \u2014 Buler\u00eda",{{0,sel(0,6)},{1,pct(50)},{2,pct(75)},{3,pct(60)},{4,pct(55)},{5,pct(25)},{6,pct(100)}});
+        P("Golpe \u2014 Percusi\u00f3n",{{0,sel(0,6)},{1,pct(48)},{2,pct(80)},{3,pct(55)},{4,pct(58)},{5,pct(18)},{6,pct(100)}});
+        P("Bolero \u2014 Punteo",      {{0,sel(4,6)},{1,pct(58)},{2,pct(42)},{3,pct(42)},{4,pct(48)},{5,pct(40)},{6,pct(100)}});
+        P("Tango",                    {{0,sel(1,6)},{1,pct(55)},{2,pct(52)},{3,pct(50)},{4,pct(55)},{5,pct(32)},{6,pct(100)}});
+        P("Fandango",                 {{0,sel(2,6)},{1,pct(52)},{2,pct(62)},{3,pct(55)},{4,pct(55)},{5,pct(28)},{6,pct(100)}});
     } else if(s.contains("vozlead")||s.contains("voz lead")){ // Voz(0-6),Cuerpo%,Presencia%,Aire%,DeEss%,Comp%,Espacio%,Mezcla%
         P("Nasal corregida",  {{0,sel(0,7)},{1,pct(55)},{2,pct(45)},{3,pct(45)},{4,pct(50)},{5,pct(50)},{6,pct(25)},{7,pct(100)}});
         P("Voz grave",        {{0,sel(1,7)},{1,pct(60)},{2,pct(50)},{3,pct(40)},{4,pct(45)},{5,pct(50)},{6,pct(25)},{7,pct(100)}});

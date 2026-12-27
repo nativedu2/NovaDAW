@@ -5,6 +5,12 @@ Historial de cambios del proyecto. La descarga está siempre en
 
 ---
 
+## v4.95 — Compases en el editor, tempo del clip y más presets de guitarra
+
+- **Compases numerados con sus tiempos en el editor**: regla musical sobre la onda con el número de compás en negrita y los tiempos (1..n) dentro de cada compás, alineados a la línea de tiempo de la canción y a la signatura del proyecto.
+- **Detectar tempo del clip y cuadrarlo a N compases**: nuevo control «Compases: Auto/1/2/4/8/12/16/24/32» + botón «Detectar y cuadrar». Calcula el tempo del clip y lo warpea para que encaje exactamente en esos compases al tempo del proyecto (Auto deduce los compases por la duración).
+- **Muchos más presets de guitarra por técnica y estilo**, cada tipo en su plugin: acústica (rasgueo pop/folk/country/rock, punteo fingerstyle/celta/travis, arpegios, rítmica funk/reggae, bossa, percusiva), eléctrica (rítmica rock/funk/ska/metal, punteo blues/rock/shred, arpegio, chicken pickin, comping jazz, shoegaze) y española (rasgueo flamenco/rumba/sevillanas, punteo clásico/picado, arpegio, trémolo, bulería, golpe, bolero, tango, fandango).
+
 ## v4.94 — NovaTune: editor animado del autotune
 
 - **Nuevo editor dedicado de NovaTune** en la línea de los nuevos plugins, con animaciones: tono detectado en grande (nota + Hz), medidor de cents con aguja viva, teclado con la nota objetivo iluminada y **curva de tono** que desplaza en vivo la entrada (gris) y el tono corregido (color), más barrido y cursor pulsante.

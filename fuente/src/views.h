@@ -397,6 +397,32 @@ public:
         if(Clip* c=novaEditClip()){
             if(loopA>=0 && loopB>loopA && (loopA>1e-4 || loopB<1.0-1e-4)){ c->loopA=loopA; c->loopB=loopB; }
             else { c->loopA=c->loopB=-1; } } }
+    // --- DETECTAR TEMPO y CUADRAR a N compases (0 = automático) ---
+    // Calcula el tempo que tendría el clip si durase 'bars' compases a la signatura
+    // del proyecto, y lo warpea para que encaje exactamente en esos compases al
+    // tempo del proyecto (usa el motor de warp: warpBpm -> P.bpm).
+    void fitTempoToBars(int bars){
+        Clip* c=novaEditClip();
+        if(!c){ novaStatus("Selecciona un clip"); return; }
+        if(c->pcm.isEmpty()){ novaStatus("El clip no tiene audio para detectar el tempo"); return; }
+        int ch=c->pcmCh>0?c->pcmCh:1; long frames=c->pcm.size()/ch;
+        double durSec=(double)frames/(double)SR;
+        if(durSec<0.05){ novaStatus("Clip demasiado corto"); return; }
+        int bpb = g_engine? nova_get_ts_num(g_engine):4; if(bpb<1)bpb=4;
+        double projBpm = g_engine? nova_get_bpm(g_engine):120.0; if(projBpm<=0)projBpm=120;
+        if(bars<=0){                                   // AUTO: deduce los compases por la duración
+            double beats=durSec*projBpm/60.0; bars=(int)qRound(beats/(double)bpb); if(bars<1)bars=1;
+        }
+        double targetBeats=(double)bars*bpb;
+        double clipBpm=targetBeats*60.0/durSec;        // tempo natural del clip para esos compases
+        c->warp=true; c->warpBpm=clipBpm;              // el motor estira clipBpm -> P.bpm
+        c->lenBeat=targetBeats; c->srcLen=0; c->srcBeat=0;
+        clipBeats=targetBeats;
+        novaClipEdited();
+        novaStatus(QString("Tempo detectado: %1 BPM \u00B7 clip cuadrado a %2 compases (%3 pulsos) al tempo del proyecto")
+                   .arg(clipBpm,0,'f',1).arg(bars).arg((int)targetBeats));
+        update();
+    }
     // --- RECORTE REAL: deja el clip solo con el tramo elegido (edición destructiva de la ventana) ---
     void cropToLoop(){
         Clip* c=novaEditClip();
@@ -443,6 +469,7 @@ public:
         novaEditorCropFn()=[this]{ cropToLoop(); };
         novaEditorLoopAllFn()=[this]{ loopA=0.0; loopB=1.0; persistLoopToClip(); applyLoopToEngine(); update();
             novaStatus("Tramo = todo el clip \u00B7 arrastra las asas para recortar izquierda/derecha"); };
+        novaEditorFitFn()=[this](int bars){ fitTempoToBars(bars); };
         // la línea de tiempo pasa por el editor: repinta durante la reproducción
         QTimer* t=new QTimer(this); QObject::connect(t,&QTimer::timeout,[this]{ if(g_engine && nova_is_playing(g_engine)) update(); });
         t->start(33);
@@ -718,16 +745,33 @@ public:
                 "Selecciona un clip de audio para ver y editar su onda");
             return;
         }
-        // --- rejilla musical (líneas finas = subdivisión, gruesas = beat) ---
+        // --- rejilla musical: subdivisiones finas + COMPASES numerados con sus TIEMPOS ---
+        int bpb = g_engine? nova_get_ts_num(g_engine):4; if(bpb<1)bpb=4;   // pulsos por compás
+        double vg0=scroll, vg1=scroll+viewSpan();
+        const int RULER=18;                                                // franja superior de regla
+        // 1) subdivisiones finas (rejilla de warp), sin pisar los beats
         double stepU=gridStepU();
         if(stepU>0){
-            double v0=scroll, v1=scroll+viewSpan();
-            long i0=(long)floor(v0/stepU), i1=(long)ceil(v1/stepU);
-            if(i1-i0 < 4000){   // no dibujar si hay demasiadas líneas (muy alejado)
-                for(long k=i0;k<=i1;k++){ double u=k*stepU; if(u<0||u>1) continue; int x=uToX(u);
-                    double beat=u*clipBeats; bool onBeat=qAbs(beat-qRound(beat))<1e-6;
-                    g.setPen(onBeat?QColor(0x3a,0x3a,0x40):QColor(0x26,0x26,0x2a)); g.drawLine(x,12,x,H);
-                    if(onBeat){ g.setPen(QColor(0x60,0x60,0x66)); g.drawText(x+2,10,QString::number((int)qRound(beat)+1)); } }
+            long i0=(long)floor(vg0/stepU), i1=(long)ceil(vg1/stepU);
+            if(i1-i0 < 4000){
+                for(long k=i0;k<=i1;k++){ double u=k*stepU; if(u<0||u>1) continue;
+                    double beat=u*clipBeats; if(qAbs(beat-qRound(beat))<1e-6) continue;  // los enteros se dibujan abajo
+                    int x=uToX(u); g.setPen(QColor(0x22,0x22,0x27)); g.drawLine(x,RULER,x,H); }
+            }
+        }
+        // 2) LÍNEAS de beats enteros y compases (alineadas a la canción; números más abajo)
+        if(clipBeats>0){
+            long b0=(long)ceil(clipStart+vg0*clipBeats-1e-6);
+            long b1=(long)floor(clipStart+vg1*clipBeats+1e-6);
+            if(b1-b0 < 3000){
+                for(long sb=b0; sb<=b1; sb++){
+                    double u=((double)sb-clipStart)/clipBeats; if(u<-1e-6||u>1+1e-6) continue;
+                    int x=uToX(u);
+                    int bar=(int)floor((double)sb/bpb); int beatInBar=sb-bar*bpb;
+                    if(beatInBar==0) g.setPen(QPen(QColor(0x55,0x58,0x66),1));   // línea de compás (clara)
+                    else             g.setPen(QColor(0x30,0x32,0x3a));           // línea de tiempo (tenue)
+                    g.drawLine(x,RULER,x,H);
+                }
             }
         }
         // --- onda: min/max por píxel desde el PCM real (respeta zoom/scroll) ---
@@ -769,6 +813,26 @@ public:
             QColor cm = hot? QColor(0xff,0xd0,0x3a) : QColor(0xe8,0xb2,0x00);
             g.setPen(QPen(cm, hot?2:1)); g.drawLine(x,0,x,H);
             g.setBrush(cm); g.setPen(Qt::NoPen); QPolygon tr; tr<<QPoint(x-5,0)<<QPoint(x+5,0)<<QPoint(x,HANDLE_H-2); g.drawPolygon(tr); }
+        // --- NÚMEROS de compás y de tiempo en la regla (sobre la franja superior) ---
+        if(clipBeats>0){
+            int bpb2 = g_engine? nova_get_ts_num(g_engine):4; if(bpb2<1)bpb2=4;
+            long b0=(long)ceil(clipStart+v0*clipBeats-1e-6), b1=(long)floor(clipStart+v1*clipBeats+1e-6);
+            if(b1-b0 < 1500){
+                for(long sb=b0; sb<=b1; sb++){
+                    double u=((double)sb-clipStart)/clipBeats; if(u<-1e-6||u>1+1e-6) continue; int x=uToX(u);
+                    int bar=(int)floor((double)sb/bpb2); int beatInBar=sb-bar*bpb2;
+                    if(beatInBar==0){
+                        g.setPen(QPen(QColor(0x5a,0x5e,0x6c),1)); g.drawLine(x,0,x,HANDLE_H);       // tramo superior del compás
+                        g.setFont(QFont("",9,QFont::Bold));
+                        g.setPen(QColor(0x10,0x10,0x14)); g.drawText(x+4,13,QString::number(bar+1)); // sombra
+                        g.setPen(QColor(0xe6,0xe6,0xee)); g.drawText(x+3,12,QString::number(bar+1)); // número de compás
+                    } else {
+                        g.setFont(QFont("",7));
+                        g.setPen(QColor(0x7e,0x80,0x8c)); g.drawText(x+2,11,QString::number(beatInBar+1)); // tiempo (1..n)
+                    }
+                }
+            }
+        }
         // --- REGIÓN DE RECORTE / LOOP del editor (asas visibles izquierda y derecha) ---
         if(loopA>=0 && loopB>loopA){ int xa=uToX(loopA), xb=uToX(loopB);
             QColor lc = loopOn? QColor(0x3a,0xc8,0x84) : QColor(0x4a,0x9e,0xff);
@@ -1132,6 +1196,12 @@ public:
         env->setStyleSheet("color:#777;"); bh->addWidget(env);
         bh->addStretch();
         {QPushButton*et=ebtn("Encajar tempo"); QObject::connect(et,&QPushButton::clicked,[]{ novaEdit("encajar"); }); bh->addWidget(et);}
+        // --- detectar tempo del clip y cuadrarlo a N compases ---
+        {QLabel *cl=new QLabel("Compases:"); cl->setStyleSheet("color:#8a8a8a;"); bh->addWidget(cl);
+         QComboBox *cmp=new QComboBox; cmp->addItems({"Auto","1","2","4","8","12","16","24","32"}); cmp->setCurrentText("Auto"); cmp->setFixedWidth(72); bh->addWidget(cmp);
+         QPushButton*dt=ebtn("Detectar y cuadrar"); dt->setToolTip("Detecta el tempo del clip y lo warpea para que encaje exactamente en los compases elegidos (Auto = los deduce)");
+         QObject::connect(dt,&QPushButton::clicked,[cmp]{ if(!novaEditorFitFn()){ novaStatus("Selecciona un clip"); return; }
+             QString t=cmp->currentText(); int bars = (t=="Auto")? 0 : t.toInt(); novaEditorFitFn()(bars); }); bh->addWidget(dt);}
         {QPushButton*wt=ebtn("Warp transcr."); QObject::connect(wt,&QPushButton::clicked,[]{ novaEdit("warptr"); }); bh->addWidget(wt);}
         QLabel *rejL=new QLabel("Rejilla:"); rejL->setStyleSheet("color:#8a8a8a;"); bh->addWidget(rejL);
         QComboBox *rej=new QComboBox; rej->addItems({"1/4","1/8","1/16","1/32","Sin rejilla"}); rej->setCurrentText("1/16");

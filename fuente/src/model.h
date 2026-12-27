@@ -21,6 +21,7 @@ inline void novaEditorWave(const QVector<float>& pk, const QString& nm){ if(nova
 inline std::function<void()>& novaEditorLoopFn(){ static std::function<void()> f; return f; }   // activar/desactivar loop del tramo
 inline std::function<void()>& novaEditorCropFn(){ static std::function<void()> f; return f; }   // recortar el clip al tramo
 inline std::function<void()>& novaEditorLoopAllFn(){ static std::function<void()> f; return f; } // tramo = todo el clip
+inline std::function<void(int)>& novaEditorFitFn(){ static std::function<void(int)> f; return f; } // detectar tempo y cuadrar a N compases (0=auto)
 // --- editor de clip estilo Ableton: clip seleccionado + enlace de controles ---
 struct Clip;
 inline Clip*& novaEditClip(){ static Clip* c=nullptr; return c; }           // clip en edición

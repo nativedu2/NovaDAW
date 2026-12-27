@@ -25,6 +25,7 @@ void   nova_set_swing(NovaEngine*, double);
 double nova_get_swing(NovaEngine*);
 int    nova_get_metro(NovaEngine*);
 void   nova_set_ts_num(NovaEngine*, int n);
+int    nova_get_ts_num(NovaEngine*);   /* pulsos por compas (numerador); 4 por defecto */
 
 /* pistas */
 int  nova_add_track(NovaEngine*, const char* name);

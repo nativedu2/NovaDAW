@@ -205,6 +205,7 @@ float nova_track_get_pan(NovaEngine*e,int i){ Track*t=(e&&i>=0&&i<e->ntracks)?&e
 void nova_set_metro(NovaEngine*e,int on){ if(e) e->metro=on; }
 int  nova_get_metro(NovaEngine*e){ return e?e->metro:0; }
 void nova_set_ts_num(NovaEngine*e,int n){ if(e&&n>0) e->tsNum=n; }
+int  nova_get_ts_num(NovaEngine*e){ return (e&&e->tsNum>0)? e->tsNum : 4; }
 static void nova_stream_stop(NovaEngine*e);
 void nova_destroy(NovaEngine *e){
     if(!e) return;
