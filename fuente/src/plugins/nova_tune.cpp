@@ -9,7 +9,9 @@
 #define M_PI 3.14159265358979323846
 #endif
 
-enum { P_ESCALA, P_TONICA, P_VEL, P_CANT, P_FORM, P_MIX, P_N };
+enum { P_ESCALA, P_TONICA, P_VEL, P_CANT, P_FORM, P_MIX,
+       /* SALIDAS (solo lectura, para la interfaz) */
+       P_DETMIDI, P_CENTS, P_TGTMIDI, P_VOICED, P_N };
 enum { E_CROM, E_MAY, E_MEN, E_PENT, E_BLUES, E_NUM };
 static const char* const ESC[]={"Crom\xC3\xA1tica","Mayor","menor","Pentat\xC3\xB3nica","Blues"};
 static const char* const TON[]={"Do","Do#","Re","Re#","Mi","Fa","Fa#","Sol","Sol#","La","La#","Si"};
@@ -26,8 +28,10 @@ struct Tune {
     double ratio=1.0, ratioT=1.0;          // factor de correccion (actual / objetivo)
     double rd0, rd1;                       // dos tomas de lectura (fase)
     int det; int detN;                     // contador para detectar cada detN muestras
+    // --- salidas para la interfaz (suavizadas) ---
+    double outMidi, outCents, outTgt, outVoiced;
 };
-static void* cr(){ Tune* t=new Tune(); int c=1<<14; t->ring=(float*)calloc(c,sizeof(float)); t->rcap=c; t->rpos=0; t->rd0=0; t->rd1=c/2; t->det=0; t->detN=512; return t; }
+static void* cr(){ Tune* t=new Tune(); int c=1<<14; t->ring=(float*)calloc(c,sizeof(float)); t->rcap=c; t->rpos=0; t->rd0=0; t->rd1=c/2; t->det=0; t->detN=512; t->outMidi=0; t->outCents=0; t->outTgt=0; t->outVoiced=0; return t; }
 static void de(void* p){ Tune* t=(Tune*)p; free(t->ring); delete t; }
 static void pr(void* p,double sr,int){ Tune* t=(Tune*)p; t->sr=sr>0?sr:48000; t->detN=(int)(t->sr*0.011); t->f0=0; t->ratio=t->ratioT=1.0; }
 static void rs(void* p){ Tune* t=(Tune*)p; memset(t->ring,0,sizeof(float)*t->rcap); t->rpos=0; t->f0=0; t->ratio=t->ratioT=1.0; t->rd0=0; t->rd1=t->rcap/2; t->det=0; }
@@ -38,13 +42,21 @@ static double detectF0(const float* buf,int cap,int pos,double sr){
     int lagMin=(int)(sr/700.0), lagMax=(int)(sr/70.0); if(lagMax>W)lagMax=W;
     auto at=[&](int i){ return buf[(pos-1-i+cap)%cap]; };
     double e0=1e-9; for(int i=0;i<W;i++){ double x=at(i); e0+=x*x; }
+    auto corrAt=[&](int lag)->double{ if(lag<1) return 0;
+        double c=0,e=1e-9; for(int i=0;i<W;i++){ double a=at(i),b=at(i+lag); c+=a*b; e+=b*b; }
+        return c/sqrt(e0*e); };
     double best=0; int bestLag=0;
     for(int lag=lagMin;lag<=lagMax;lag++){
-        double c=0,e=1e-9; for(int i=0;i<W;i++){ double a=at(i),b=at(i+lag); c+=a*b; e+=b*b; }
-        double nc=c/sqrt(e0*e);
+        double nc=corrAt(lag);
         if(nc>best){ best=nc; bestLag=lag; }
     }
     if(best<0.5||bestLag<=0) return 0;                   // sin tono claro
+    // --- correccion de octava: si un submultiplo (octava superior) correla casi
+    //     igual, es el fundamental real; evita caer una octava por debajo ---
+    for(int k=4;k>=2;k--){
+        int lag2=(int)(bestLag/(double)k+0.5);
+        if(lag2>=lagMin && corrAt(lag2) >= 0.82*best){ bestLag=lag2; break; }
+    }
     return sr/bestLag;
 }
 /* nota objetivo: imanta el tono a la escala; devuelve Hz objetivo */
@@ -74,8 +86,18 @@ static void proc(void* vp,const float* iL,const float* iR,float* oL,float* oR,in
         if(++t->det>=t->detN){ t->det=0;
             double f=detectF0(t->ring,cap,t->rpos,sr);
             if(f>0){ t->f0=f; double tgt=snap(f,esc,ton); if(tgt>0){ double rr=tgt/f; if(rr<0.5)rr=0.5; if(rr>2.0)rr=2.0;
-                     t->ratioT = 1.0 + (rr-1.0)*cant; } }      // cantidad: 0 = sin corregir
-            else t->ratioT=1.0;
+                     t->ratioT = 1.0 + (rr-1.0)*cant;         // cantidad: 0 = sin corregir
+                     // --- salidas para la interfaz ---
+                     double midi=69.0+12.0*log2(f/440.0);
+                     double tmidi=69.0+12.0*log2(tgt/440.0);
+                     double cents=(midi-floor(midi+0.5))*100.0;   // desviacion al semitono mas cercano
+                     double a=0.6;                                // suavizado de la lectura
+                     t->outMidi = t->outVoiced>0? (a*t->outMidi+(1-a)*midi) : midi;
+                     t->outTgt  = t->outVoiced>0? (a*t->outTgt +(1-a)*tmidi): tmidi;
+                     t->outCents= a*t->outCents+(1-a)*cents;
+                     t->outVoiced=1.0;
+                 } }
+            else { t->ratioT=1.0; t->outVoiced *= 0.6; }      // sin voz: se apaga poco a poco
         }
         t->ratio = smooth*t->ratio + (1-smooth)*t->ratioT;
         // --- desplazador de tono de DOS TOMAS con crossfade ---
@@ -95,6 +117,18 @@ static void proc(void* vp,const float* iL,const float* iR,float* oL,float* oR,in
         oR[i]=(float)(iR[i]*(1-mix)+out*mix);
     }
 }
+/* publica tono detectado/objetivo para la interfaz (solo lectura) */
+static void poll(void* vp,double* pnorm,int np){
+    Tune* t=(Tune*)vp;
+    double dm=t->outMidi; if(dm<0)dm=0; if(dm>127)dm=127;
+    double tm=t->outTgt;  if(tm<0)tm=0; if(tm>127)tm=127;
+    double ce=t->outCents; if(ce<-50)ce=-50; if(ce>50)ce=50;
+    double vo=t->outVoiced; if(vo<0)vo=0; if(vo>1)vo=1;
+    if(P_DETMIDI<np) pnorm[P_DETMIDI]=dm/127.0;
+    if(P_CENTS<np)   pnorm[P_CENTS]=(ce+50.0)/100.0;
+    if(P_TGTMIDI<np) pnorm[P_TGTMIDI]=tm/127.0;
+    if(P_VOICED<np)  pnorm[P_VOICED]=vo;
+}
 static const NovaParamDef g_params[P_N]={
     {"Escala","",0,E_NUM-1,1,0,ESC},
     {"T\xC3\xB3nica","",0,11,0,0,TON},
@@ -102,10 +136,14 @@ static const NovaParamDef g_params[P_N]={
     {"Cantidad","%",0,100,100,0,0},
     {"Formante","%",0,100,50,0,0},
     {"Mezcla","%",0,100,100,0,0},
+    {"NotaDet","",0,127,0,0,0},     /* SALIDA: nota detectada (MIDI) */
+    {"Cents","",-50,50,0,0,0},      /* SALIDA: desviacion en cents */
+    {"NotaObj","",0,127,0,0,0},     /* SALIDA: nota objetivo (MIDI) */
+    {"Voz","",0,1,0,0,0},           /* SALIDA: hay voz (0/1) */
 };
 static const NovaPlugDef g_def={
     "NovaTune","NovaDAW","Fx|Pitch",
     {'N','v','T','u','n','e','0','1',0x10,0x22,0x33,0x44,0x55,0x66,0x77,0x17},
-    P_N,g_params, cr,de,pr,rs,proc
+    P_N,g_params, cr,de,pr,rs,proc, poll
 };
 extern "C" const NovaPlugDef* nova_plug_def(){ return &g_def; }

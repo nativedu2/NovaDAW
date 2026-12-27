@@ -1076,6 +1076,9 @@ public:
 inline void novaShowKeyEditor(QWidget* parent, const QString& pluginName,
                               std::function<NovaVst3*()> resolve, Device* dev,
                               std::function<void()> onChanged);
+inline void novaShowTuneEditor(QWidget* parent, const QString& pluginName,
+                               std::function<NovaVst3*()> resolve, Device* dev,
+                               std::function<void()> onChanged);
 
 // Abre la pantalla del plugin. resolve() devuelve el handle vivo (o null).
 inline void novaShowPluginEditor(QWidget* parent, const QString& pluginName,
@@ -1084,6 +1087,7 @@ inline void novaShowPluginEditor(QWidget* parent, const QString& pluginName,
     // Editor dedicado y profesional para el ecualizador gráfico.
     if(pluginName.toLower().contains("eqgraf")){ novaShowEQEditor(parent,pluginName,resolve,dev,onChanged); return; }
     if(pluginName.toLower().contains("tonalidad")||pluginName.toLower().contains("keyfind")){ novaShowKeyEditor(parent,pluginName,resolve,dev,onChanged); return; }
+    if(pluginName.toLower().contains("tune")){ novaShowTuneEditor(parent,pluginName,resolve,dev,onChanged); return; }
     NovaVst3* h0=resolve();
     if(!h0){ if(parent) if(QMainWindow*mw=qobject_cast<QMainWindow*>(parent->window())) mw->statusBar()->showMessage("Pon el plugin en una pista y pulsa reproducir para abrir su pantalla",4000); return; }
     int np=nova_vst3_param_count(h0);
@@ -1252,6 +1256,211 @@ inline void novaShowKeyEditor(QWidget* parent, const QString& pluginName,
         face->conf=conf; face->update();
     });
     poll->start(120);
+    dl->show();
+}
+
+// ====== Editor dedicado del autotune (NovaTune) — estilo nuevos plugins + animación ======
+class TuneFace : public QWidget {
+public:
+    QColor accent; double det=0, cents=0, tgt=0, voiced=0;
+    static const int HN=220;
+    double hdet[HN], htgt[HN], hvo[HN]; int hpos=0;
+    double animT=0; QTimer animTimer;
+    TuneFace(QColor a,QWidget* p=nullptr):QWidget(p),accent(a){
+        for(int i=0;i<HN;i++){hdet[i]=0;htgt[i]=0;hvo[i]=0;}
+        setMinimumHeight(300);
+        QObject::connect(&animTimer,&QTimer::timeout,this,[this]{ animT+=0.033; if(animT>1e6)animT=0; update(); });
+        animTimer.start(33);
+    }
+    void push(double d,double c,double t,double v){ det=d;cents=c;tgt=t;voiced=v;
+        hpos=(hpos+1)%HN; hdet[hpos]=d; htgt[hpos]=t; hvo[hpos]=v; }
+    static QString noteName(double midi,bool withOct=true){
+        static const char* NN[12]={"Do","Do#","Re","Re#","Mi","Fa","Fa#","Sol","Sol#","La","La#","Si"};
+        int m=(int)lround(midi); int pc=((m%12)+12)%12; int oct=m/12-1;
+        return withOct? QString("%1%2").arg(QString::fromUtf8(NN[pc])).arg(oct) : QString::fromUtf8(NN[pc]);
+    }
+    void paintEvent(QPaintEvent*) override {
+        QPainter g(this); g.setRenderHint(QPainter::Antialiasing);
+        int W=width(),H=height();
+        QLinearGradient bg(0,0,0,H); bg.setColorAt(0,QColor(0x14,0x16,0x1c)); bg.setColorAt(1,QColor(0x0d,0x0e,0x12));
+        g.fillRect(rect(),bg);
+        bool on = voiced>0.15;
+        QColor acc=accent, accG=accent.lighter(135);
+        // ================= panel izquierdo: nota + cents + teclado =================
+        int lw=W*0.40; QRectF lp(14,14,lw-20,H-28);
+        g.setPen(QPen(QColor(acc.red(),acc.green(),acc.blue(),80),1));
+        g.setBrush(QColor(0x10,0x12,0x18)); g.drawRoundedRect(lp,12,12);
+        g.setPen(QColor(0x7a,0x7a,0x88)); g.setFont(QFont("",9,QFont::Bold));
+        g.drawText(QRectF(lp.x()+16,lp.y()+12,lp.width()-32,16),Qt::AlignLeft,"TONO DETECTADO");
+        // nota grande
+        QString nt = on? noteName(det) : "\u2014";
+        g.setFont(QFont("",46,QFont::Black)); g.setPen(on?accG:QColor(0x40,0x44,0x4e));
+        g.drawText(QRectF(lp.x()+16,lp.y()+26,lp.width()-32,72),Qt::AlignLeft|Qt::AlignVCenter,nt);
+        // Hz
+        double hz = on? 440.0*pow(2.0,(det-69.0)/12.0):0;
+        g.setFont(QFont("",11)); g.setPen(QColor(0x9a,0x9a,0xa8));
+        g.drawText(QRectF(lp.x()+16,lp.y()+100,lp.width()-32,18),Qt::AlignLeft, on?QString("%1 Hz").arg(hz,0,'f',1):"sin voz");
+        // medidor de cents (-50..+50)
+        double my=lp.y()+140; QRectF mb(lp.x()+16,my,lp.width()-32,10);
+        g.setBrush(QColor(0x22,0x24,0x2c)); g.setPen(Qt::NoPen); g.drawRoundedRect(mb,5,5);
+        // marca central y ticks
+        g.setPen(QColor(0x45,0x48,0x52)); double cx=mb.center().x();
+        g.drawLine(QPointF(cx,mb.top()-3),QPointF(cx,mb.bottom()+3));
+        if(on){ double frac=qBound(-1.0,cents/50.0,1.0); double nx=cx+frac*(mb.width()/2-4);
+            QColor cc = fabs(cents)<8? QColor(0x4f,0xd3,0x8a) : (fabs(cents)<22?QColor(0xd8,0xc0,0x55):QColor(0xe0,0x6a,0x5a));
+            g.setBrush(cc); g.setPen(Qt::NoPen);
+            double pulse=0.6+0.4*sin(animT*5.0);
+            g.drawEllipse(QPointF(nx,mb.center().y()),6,6);
+            g.setBrush(QColor(cc.red(),cc.green(),cc.blue(),(int)(70*pulse))); g.drawEllipse(QPointF(nx,mb.center().y()),10,10);
+        }
+        g.setFont(QFont("",8)); g.setPen(QColor(0x6a,0x6a,0x78));
+        g.drawText(QRectF(mb.x(),mb.bottom()+4,60,14),Qt::AlignLeft,"-50");
+        g.drawText(QRectF(mb.right()-60,mb.bottom()+4,60,14),Qt::AlignRight,"+50");
+        g.setPen(on?QColor(0xcf,0xcf,0xd6):QColor(0x5a,0x5a,0x66)); g.setFont(QFont("",10,QFont::Bold));
+        g.drawText(QRectF(mb.x(),mb.bottom()+2,mb.width(),16),Qt::AlignHCenter, on?QString("%1%2 cents").arg(cents>=0?"+":"").arg((int)lround(cents)):"");
+        // teclado de una octava con la nota objetivo resaltada
+        double ky=lp.bottom()-70, kh=54, kx=lp.x()+16, kw=lp.width()-32;
+        int wk[7]={0,2,4,5,7,9,11}; const char* wl[7]={"Do","Re","Mi","Fa","Sol","La","Si"};
+        int tgtpc = on? (((int)lround(tgt)%12)+12)%12 : -1;
+        double wkw=kw/7.0;
+        for(int i=0;i<7;i++){ QRectF wr(kx+i*wkw,ky,wkw-2,kh);
+            bool hot=(wk[i]==tgtpc);
+            g.setBrush(hot?acc:QColor(0xe8,0xe8,0xee)); g.setPen(QColor(0x20,0x22,0x28));
+            g.drawRoundedRect(wr,3,3);
+            if(hot){ double pulse=0.5+0.5*sin(animT*4.0); g.setBrush(QColor(255,255,255,(int)(60*pulse))); g.setPen(Qt::NoPen); g.drawRoundedRect(wr,3,3); }
+            g.setPen(hot?QColor(0xf4,0xf6,0xf4):QColor(0x44,0x48,0x52)); g.setFont(QFont("",8,hot?QFont::Bold:QFont::Normal));
+            g.drawText(QRectF(wr.x(),wr.bottom()-15,wr.width(),14),Qt::AlignHCenter,QString::fromUtf8(wl[i]));
+        }
+        // teclas negras
+        int bkpos[5]={0,1,3,4,5}; int bkpc[5]={1,3,6,8,10};
+        for(int j=0;j<5;j++){ double bxp=kx+(bkpos[j]+1)*wkw-wkw*0.3; QRectF br(bxp,ky,wkw*0.6,kh*0.62);
+            bool hot=(bkpc[j]==tgtpc); g.setBrush(hot?acc.darker(110):QColor(0x14,0x16,0x1c)); g.setPen(QColor(0x08,0x09,0x0c));
+            g.drawRoundedRect(br,2,2); }
+        // ================= panel derecho: gráfica de tono (desplazándose) =================
+        int rx=lw+6, rw=W-rx-14; QRectF rp(rx,14,rw,H-28);
+        g.setPen(QPen(QColor(acc.red(),acc.green(),acc.blue(),60),1));
+        g.setBrush(QColor(0x0d,0x0f,0x14)); g.drawRoundedRect(rp,12,12);
+        g.setPen(QColor(0x7a,0x7a,0x88)); g.setFont(QFont("",9,QFont::Bold));
+        g.drawText(QRectF(rp.x()+14,rp.y()+10,rp.width()-28,16),Qt::AlignLeft,"CURVA DE TONO");
+        g.drawText(QRectF(rp.x()+14,rp.y()+10,rp.width()-28,16),Qt::AlignRight,"entrada \u00b7 corregido");
+        // centro vertical: nota actual (o objetivo)
+        double center = on? tgt : 60; int lo=(int)center-7, hi=(int)center+7;
+        QRectF gr(rp.x()+42,rp.y()+34,rp.width()-56,rp.height()-50);
+        auto y4=[&](double midi){ double f=(midi-lo)/(double)(hi-lo); return gr.bottom()-f*gr.height(); };
+        // rejilla de semitonos
+        for(int m=lo;m<=hi;m++){ double yy=y4(m); bool isC=(((m%12)+12)%12==0);
+            g.setPen(QColor(isC?0x33:0x22, isC?0x36:0x24, isC?0x40:0x2c)); g.drawLine(QPointF(gr.left(),yy),QPointF(gr.right(),yy));
+            if(m%2==0||isC){ g.setPen(QColor(0x60,0x62,0x70)); g.setFont(QFont("",7));
+                g.drawText(QRectF(rp.x()+6,yy-7,34,14),Qt::AlignRight|Qt::AlignVCenter,noteName(m)); } }
+        // trazos: entrada (gris) y objetivo (acento, escalonado)
+        auto drawTrace=[&](bool target,QColor col,double wdt){
+            QPainterPath path; bool started=false;
+            for(int k=0;k<HN;k++){ int idx=(hpos+1+k)%HN; double v=hvo[idx]; if(v<=0.1){ started=false; continue; }
+                double midi=target?htgt[idx]:hdet[idx]; if(midi<lo-2||midi>hi+2){ started=false; continue; }
+                double xx=gr.left()+ (double)k/(HN-1)*gr.width(); double yy=y4(midi);
+                if(!started){ path.moveTo(xx,yy); started=true; } else path.lineTo(xx,yy); }
+            g.setPen(QPen(col,wdt)); g.setBrush(Qt::NoBrush); g.drawPath(path);
+        };
+        drawTrace(false,QColor(0x7a,0x7e,0x8a),1.6);          // entrada
+        // brillo del objetivo
+        QColor glow(acc.red(),acc.green(),acc.blue(),90); drawTrace(true,glow,5.0); drawTrace(true,accG,2.2);
+        // cursor vivo en el borde derecho
+        if(on){ double yy=y4(det); g.setBrush(accG); g.setPen(Qt::NoPen);
+            g.drawEllipse(QPointF(gr.right(),yy),4,4);
+            double pulse=0.5+0.5*sin(animT*6.0); g.setBrush(QColor(accG.red(),accG.green(),accG.blue(),(int)(80*pulse)));
+            g.drawEllipse(QPointF(gr.right(),yy),8,8); }
+        // barrido sutil
+        double sweep=fmod(animT*0.12,1.0)*gr.width();
+        g.setPen(QPen(QColor(acc.red(),acc.green(),acc.blue(),30),1)); g.drawLine(QPointF(gr.left()+sweep,gr.top()),QPointF(gr.left()+sweep,gr.bottom()));
+        g.setFont(QFont("",8)); g.setPen(QColor(0x6a,0x6a,0x78));
+        g.drawText(QRectF(rp.x()+14,rp.bottom()-16,rp.width()-28,14),Qt::AlignRight,"velocidad y latencia según los mandos");
+    }
+};
+
+inline void novaShowTuneEditor(QWidget* parent, const QString& pluginName,
+                               std::function<NovaVst3*()> resolve, Device* dev,
+                               std::function<void()> onChanged){
+    NovaVst3* h0=resolve();
+    if(!h0){ if(parent) if(QMainWindow*mw=qobject_cast<QMainWindow*>(parent->window())) mw->statusBar()->showMessage("Pon el plugin en una pista y pulsa reproducir para abrir su pantalla",4000); return; }
+    QColor accent=novaPluginAccent(pluginName);
+    QString accCss=QString("rgb(%1,%2,%3)").arg(accent.red()).arg(accent.green()).arg(accent.blue());
+    QDialog* dl=new QDialog(parent); dl->setWindowTitle(pluginName+" \u2014 NovaDAW");
+    dl->setAttribute(Qt::WA_DeleteOnClose); dl->resize(820,560);
+    dl->setStyleSheet("QDialog{background:#0e0e12;} QLabel{color:#cfcfd6;}"
+        "QComboBox{background:#1b1b22;color:#e0e0e6;border:1px solid #33333c;border-radius:4px;padding:3px 6px;}"
+        "QComboBox QAbstractItemView{background:#1b1b22;color:#e0e0e6;selection-background-color:#3a6ea5;}");
+    QVBoxLayout* v=new QVBoxLayout(dl); v->setContentsMargins(14,12,14,12); v->setSpacing(10);
+
+    // ---- cabecera + barra de presets (línea de los nuevos plugins) ----
+    QWidget* hdr=new QWidget; QHBoxLayout* hl=new QHBoxLayout(hdr); hl->setContentsMargins(0,0,0,0);
+    QVBoxLayout* tv=new QVBoxLayout; tv->setSpacing(1);
+    QLabel* nm=new QLabel(pluginName); nm->setStyleSheet(QString("color:%1;font-size:18px;font-weight:800;").arg(accCss));
+    QLabel* sub=new QLabel(novaPluginSubtitle(pluginName).isEmpty()?"AUTOTUNE \u00b7 CORRECCI\u00d3N DE TONO EN TIEMPO REAL":novaPluginSubtitle(pluginName));
+    sub->setStyleSheet("color:#6f6f80;font-size:10px;letter-spacing:2px;");
+    tv->addWidget(nm); tv->addWidget(sub); hl->addLayout(tv); hl->addStretch();
+
+    TuneFace* face=new TuneFace(accent);
+
+    // controles (solo parámetros de ENTRADA 0..5)
+    struct Refr { QVector<std::function<void(double)>> f; }; Refr* C=new Refr(); C->f.resize(6);
+    QWidget* grid=new QWidget; QGridLayout* gl=new QGridLayout(grid); gl->setContentsMargins(0,0,0,0); gl->setSpacing(8);
+    for(int i=0;i<6;i++){
+        char nmc[64]="",un[32]=""; double df=0.5; nova_vst3_param_info(h0,i,nmc,64,un,32,&df);
+        double cur=nova_vst3_param_get(h0,i); char tx[64]=""; nova_vst3_param_text(h0,i,cur,tx,64);
+        QString label=QString::fromUtf8(nmc), unit=QString::fromUtf8(un);
+        int steps=nova_vst3_param_step(h0,i);
+        QFrame* box=new QFrame; box->setStyleSheet("QFrame{background:#15151b;border:1px solid #26262e;border-radius:6px;}");
+        QVBoxLayout* bl=new QVBoxLayout(box); bl->setContentsMargins(6,5,6,6); bl->setSpacing(3); bl->setAlignment(Qt::AlignHCenter);
+        if(steps>0){
+            QLabel* cap=new QLabel(label); cap->setStyleSheet(QString("color:%1;font-size:10px;font-weight:bold;letter-spacing:1px;border:0;").arg(accCss));
+            QComboBox* combo=new QComboBox; combo->setStyleSheet("border:1px solid #33333c;");
+            for(int s=0;s<=steps;s++){ double nv=(double)s/steps; char t3[64]=""; nova_vst3_param_text(h0,i,nv,t3,64); combo->addItem(QString::fromUtf8(t3)); }
+            combo->setCurrentIndex(qBound(0,(int)(cur*steps+0.5),steps));
+            QObject::connect(combo,QOverload<int>::of(&QComboBox::currentIndexChanged),[=](int idx){ double nv=steps>0?(double)idx/steps:0;
+                if(NovaVst3* hh=resolve()) nova_vst3_param_set(hh,i,nv);
+                char t2[64]=""; if(NovaVst3*hr=resolve()) nova_vst3_param_text(hr,i,nv,t2,64);
+                if(dev&&i<dev->params.size()){dev->params[i].norm=nv;dev->params[i].value=QString::fromUtf8(t2);} if(onChanged)onChanged(); });
+            C->f[i]=[=](double nv){ QSignalBlocker b(combo); combo->setCurrentIndex(qBound(0,(int)(nv*steps+0.5),steps)); };
+            bl->addWidget(cap); bl->addWidget(combo);
+        } else {
+            Knob* k=new Knob(label, QString::fromUtf8(tx)+(unit.isEmpty()?"":" "+unit), cur);
+            k->setAccent(accent); k->rad=18; k->setFixedSize(96,70);
+            k->onChange=[=](float nv){ if(NovaVst3* hh=resolve()) nova_vst3_param_set(hh,i,nv);
+                char t2[64]=""; NovaVst3*hr=resolve(); if(hr) nova_vst3_param_text(hr,i,nv,t2,64);
+                k->setVal(QString::fromUtf8(t2)+(unit.isEmpty()?"":" "+unit));
+                if(dev&&i<dev->params.size()){dev->params[i].norm=nv;dev->params[i].value=QString::fromUtf8(t2);} if(onChanged)onChanged(); };
+            C->f[i]=[=](double nv){ k->setNorm(nv); char t2[64]=""; if(NovaVst3*hr=resolve()) nova_vst3_param_text(hr,i,nv,t2,64); k->setVal(QString::fromUtf8(t2)+(unit.isEmpty()?"":" "+unit)); };
+            bl->addWidget(k,0,Qt::AlignHCenter);
+        }
+        gl->addWidget(box,0,i);
+    }
+
+    // preset bar (fábrica + usuario) sobre los 6 parámetros de entrada
+    auto applyP=[=](const NovaPreset& P){ NovaVst3* h=resolve();
+        for(const QPair<int,double>& prp: P.set){ int i=prp.first; double nv=prp.second; if(i<0||i>=6) continue;
+            if(h) nova_vst3_param_set(h,i,nv);
+            if(dev&&i<dev->params.size()){ dev->params[i].norm=nv; char t2[64]=""; if(h)nova_vst3_param_text(h,i,nv,t2,64); dev->params[i].value=QString::fromUtf8(t2);} 
+            if(i<C->f.size()&&C->f[i]) C->f[i](nv); }
+        if(onChanged) onChanged(); };
+    auto gatherP=[=](){ QVector<double> n; NovaVst3* h=resolve(); for(int i=0;i<6;i++) n.push_back(h?nova_vst3_param_get(h,i):0.5); return n; };
+    novaWirePresetBar(hl, dl, pluginName, accent, novaPresetsFor(pluginName), gatherP, applyP);
+
+    v->addWidget(hdr);
+    v->addWidget(face,1);
+    v->addWidget(grid);
+    QLabel* hint=new QLabel("Canta con el plugin en la pista: el tono detectado y el corregido se dibujan en vivo \u00b7 Guardar crea tu preset");
+    hint->setStyleSheet("color:#6a6a78;font-size:10px;"); v->addWidget(hint);
+
+    // sondeo en vivo
+    QTimer* poll=new QTimer(dl); QObject::connect(poll,&QTimer::timeout,[=](){
+        NovaVst3* h=resolve(); if(!h){ face->push(0,0,0,0); return; }
+        double det=nova_vst3_param_get(h,6)*127.0;
+        double cents=nova_vst3_param_get(h,7)*100.0-50.0;
+        double tgt=nova_vst3_param_get(h,8)*127.0;
+        double vo=nova_vst3_param_get(h,9);
+        face->push(det,cents,tgt,vo);
+    });
+    poll->start(60);
     dl->show();
 }
 

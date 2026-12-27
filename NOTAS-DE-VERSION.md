@@ -5,6 +5,12 @@ Historial de cambios del proyecto. La descarga está siempre en
 
 ---
 
+## v4.94 — NovaTune: editor animado del autotune
+
+- **Nuevo editor dedicado de NovaTune** en la línea de los nuevos plugins, con animaciones: tono detectado en grande (nota + Hz), medidor de cents con aguja viva, teclado con la nota objetivo iluminada y **curva de tono** que desplaza en vivo la entrada (gris) y el tono corregido (color), más barrido y cursor pulsante.
+- **NovaTune publica su análisis** (nota detectada, cents, nota objetivo y presencia de voz) vía el hook `poll()`, para dibujarlo en vivo.
+- **Detección de tono mejorada**: corrección de octava (prefiere la octava real cuando un submúltiplo correla bien), que afina tanto la lectura como la corrección.
+
 ## v4.93 — NovaTonalidad: detector del tono de la canción
 
 - **Nuevo plugin NovaTonalidad**: encuentra la tonalidad de una canción (24: 12 mayores + 12 menores). Analiza el audio con un banco Goertzel afinado a las notas, calcula el cromagrama y lo correla con los perfiles de Krumhansl-Schmuckler. Editor dedicado con la tonalidad grande, la relativa y el código Camelot, barra de confianza y cromagrama de 12 barras en vivo; controles de Estabilidad y Reiniciar. Es un analizador: el audio pasa intacto.
