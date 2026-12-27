@@ -82,6 +82,7 @@ struct NovaVst3 {
     std::string name;
     int maxBlock=2048; double sr=48000;
     bool active=false, processing=false;
+    int audioIn=1, audioOut=1;   // nº de buses de audio (0 entradas = instrumento: no se le enruta audio)
 };
 
 static IPluginFactory* getFactory(dso_t d){
@@ -90,6 +91,18 @@ static IPluginFactory* getFactory(dso_t d){
 }
 
 /* Abre el primer componente de audio (categoria kVstAudioEffectClass). */
+/* ---- Validación defensiva al cargar/procesar un plugin (evita cuelgues por
+   punteros/estados inválidos). No captura violaciones de acceso: mingw/GCC no
+   tiene __try/__except; el aislamiento total de un plugin que peta se diagnostica
+   aparte. Devuelve 1 OK, 0 fallo normal. ---- */
+static int seh_create(IPluginFactory* fac, const PClassInfo* ci, IComponent** comp){
+    if(!fac||!ci||!comp) return 0; *comp=nullptr;
+    return (fac->createInstance(ci->cid, IComponent::iid,(void**)comp)==kResultOk && *comp)?1:0; }
+static int seh_init(IComponent* c, IHostApplication* host){ return (c && c->initialize(host)==kResultOk)?1:0; }
+static int seh_setup(IAudioProcessor* p, ProcessSetup* s){ if(!p||!s) return 0; p->setupProcessing(*s); return 1; }
+static int seh_activate(IComponent* c, IAudioProcessor* p){ if(!c||!p) return 0; c->setActive(true); p->setProcessing(true); return 1; }
+static int seh_proc(IAudioProcessor* p, ProcessData* pd){ if(!p||!pd) return 0; p->process(*pd); return 1; }
+
 extern "C" NovaVst3* nova_vst3_open(const char* path, double sampleRate, int maxBlock){
     std::string bin=resolveBinary(path);
     dso_t d=dso_open(bin.c_str());
@@ -102,8 +115,9 @@ extern "C" NovaVst3* nova_vst3_open(const char* path, double sampleRate, int max
     for(int32 i=0;i<nc;i++){
         if(fac->getClassInfo(i,&ci)!=kResultOk) continue;
         if(strcmp(ci.category, kVstAudioEffectClass)!=0) continue;
-        if(fac->createInstance(ci.cid, IComponent::iid, (void**)&comp)==kResultOk && comp){ nm=ci.name; break; }
-        comp=nullptr;
+        int cr=seh_create(fac,&ci,&comp);
+        if(cr==1){ nm=ci.name; break; }                 // instanciado OK
+        comp=nullptr;                                    // cr==0 fallo normal, cr==-1 petó: probar siguiente clase
     }
     fac->release();
     if(!comp){ dso_close(d); return nullptr; }
@@ -112,25 +126,36 @@ extern "C" NovaVst3* nova_vst3_open(const char* path, double sampleRate, int max
     h->dso=d; h->comp=comp; h->name=nm.empty()?"VST3":nm;
     h->sr=sampleRate>0?sampleRate:48000; h->maxBlock=maxBlock>0?maxBlock:2048;
 
-    if(comp->initialize(&h->host)!=kResultOk){ comp->release(); dso_close(d); delete h; return nullptr; }
+    int ir=seh_init(comp,&h->host);
+    if(ir!=1){ // 0 = rechazó init; -1 = petó. Si petó, NO llamamos más métodos del plugin (estado corrupto).
+        if(ir==0){ comp->release(); dso_close(d); } delete h; return nullptr; }
     if(comp->queryInterface(IAudioProcessor::iid,(void**)&h->proc)!=kResultOk || !h->proc){
         comp->terminate(); comp->release(); dso_close(d); delete h; return nullptr; }
 
-    /* estereo in/out */
+    /* nº de buses de AUDIO: un instrumento (Komplete Kontrol, Massive...) tiene 0 entradas
+       de audio. Pasarle una entrada que no existe hace que PETE al procesar. */
+    h->audioIn  = comp->getBusCount(kAudio, kInput);
+    h->audioOut = comp->getBusCount(kAudio, kOutput);
+    if(h->audioIn<0)  h->audioIn=0;
+    if(h->audioOut<1) h->audioOut=1;
+    /* activa los buses que existan */
+    for(int b=0;b<h->audioIn;b++)  comp->activateBus(kAudio, kInput,  b, true);
+    for(int b=0;b<h->audioOut;b++) comp->activateBus(kAudio, kOutput, b, true);
+    /* configura las disposiciones de altavoces solo para los buses presentes */
     SpeakerArrangement in=SpeakerArr::kStereo, out=SpeakerArr::kStereo;
-    h->proc->setBusArrangements(&in,1,&out,1);
+    h->proc->setBusArrangements(h->audioIn>0?&in:nullptr, h->audioIn>0?1:0, &out, 1);
     if(h->proc->canProcessSampleSize(kSample32)!=kResultOk){
         h->proc->release(); comp->terminate(); comp->release(); dso_close(d); delete h; return nullptr; }
 
     ProcessSetup setup; setup.processMode=kRealtime; setup.symbolicSampleSize=kSample32;
     setup.maxSamplesPerBlock=h->maxBlock; setup.sampleRate=h->sr;
-    h->proc->setupProcessing(setup);
+    if(seh_setup(h->proc,&setup)!=1){ delete h; return nullptr; }  // petó en setupProcessing
 
     /* controlador de edición (plugin single-component: el mismo objeto lo implementa) */
     if(comp->queryInterface(IEditController::iid,(void**)&h->ctrl)!=kResultOk) h->ctrl=nullptr;
 
-    comp->setActive(true); h->active=true;
-    h->proc->setProcessing(true); h->processing=true;
+    if(seh_activate(comp,h->proc)!=1){ delete h; return nullptr; }  // petó al activar
+    h->active=true; h->processing=true;
     return h;
 }
 
@@ -149,6 +174,13 @@ extern "C" int nova_vst3_param_info(NovaVst3* h, int idx, char* name, int ncap, 
     if(defNorm) *defNorm=pi.defaultNormalizedValue;
     return (int)pi.id;
 }
+/* nº de pasos del parámetro: 0 = mando continuo; >0 = selector con (step+1) opciones (preset). */
+extern "C" int nova_vst3_param_step(NovaVst3* h, int idx){
+    if(!h||!h->ctrl) return 0;
+    Steinberg::Vst::ParameterInfo pi;
+    if(h->ctrl->getParameterInfo(idx,pi)!=kResultTrue) return 0;
+    return (int)pi.stepCount;
+}
 extern "C" double nova_vst3_param_get(NovaVst3* h, int idx){ return (h&&h->ctrl)? h->ctrl->getParamNormalized(idx):0.0; }
 extern "C" void nova_vst3_param_set(NovaVst3* h, int idx, double norm){ if(h&&h->ctrl) h->ctrl->setParamNormalized(idx, norm); }
 extern "C" int nova_vst3_param_text(NovaVst3* h, int idx, double norm, char* out, int cap){
@@ -161,6 +193,10 @@ extern "C" void nova_vst3_process(NovaVst3* h, const float* inL, const float* in
                                   float* outL, float* outR, int n){
     if(n<=0) return;
     if(!h || !h->proc){ if(outL&&inL)memcpy(outL,inL,n*sizeof(float)); if(outR&&inR)memcpy(outR,inR,n*sizeof(float)); return; }
+    /* Instrumento (0 entradas de audio, p.ej. Komplete Kontrol): genera sonido desde MIDI,
+       no procesa audio. En una pista de audio lo dejamos en bypass -> no peta y la guitarra
+       se sigue oyendo. (Antes: pasarle una entrada inexistente tiraba el DAW al reproducir.) */
+    if(h->audioIn<=0){ if(outL&&inL)memcpy(outL,inL,n*sizeof(float)); if(outR&&inR)memcpy(outR,inR,n*sizeof(float)); return; }
     if(n>h->maxBlock) n=h->maxBlock;
     static thread_local std::vector<float> L,R,OL,OR;
     if((int)L.size()<n){ L.resize(n); R.resize(n); OL.resize(n); OR.resize(n); }
@@ -174,7 +210,9 @@ extern "C" void nova_vst3_process(NovaVst3* h, const float* inL, const float* in
     pd.numInputs=1; pd.numOutputs=1; pd.inputs=&ib; pd.outputs=&ob;
     pd.inputParameterChanges=nullptr; pd.outputParameterChanges=nullptr;
     pd.inputEvents=nullptr; pd.outputEvents=nullptr; pd.processContext=nullptr;
-    h->proc->process(pd);
+    if(seh_proc(h->proc,&pd)!=1){            // el plugin petó al procesar: lo desactivo y paso el audio sin tocar
+        h->proc=nullptr;
+        if(outL&&inL)memcpy(outL,inL,n*sizeof(float)); if(outR&&inR)memcpy(outR,inR,n*sizeof(float)); return; }
     for(int i=0;i<n;i++){ if(outL)outL[i]=OL[i]; if(outR)outR[i]=OR[i]; }
 }
 

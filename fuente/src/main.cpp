@@ -56,9 +56,11 @@ static QString novaBackendLabel(void){
     return QString::fromUtf8(nova_audio_backend());
 }
 
-static const char *NOVADAW_VERSION = "4.91";  // NovaDAW3, continua de la perdida v0.67
+static const char *NOVADAW_VERSION = "5.00";  // NovaDAW3, continua de la perdida v0.67
 NovaEngine *g_engine = nullptr;               // motor de audio en C (global, lo usa views.h)
-bool g_streamingOn = true;                    // streaming de clips desde disco (proyectos grandes)
+bool g_streamingOn = false;                   // streaming de clips desde disco: OFF por defecto
+                                              // (el streaming daba reproducción MUDA; RAM suena bien).
+                                              // Se puede reactivar en Opciones para proyectos muy grandes.
 
 namespace Col {
     const QColor bg(0x19,0x19,0x19), text(0xc8,0xc8,0xc8), textHi(0xe8,0xe8,0xe8),
@@ -1069,6 +1071,31 @@ public:
     }
     // Guardado estilo Ableton Live: cada proyecto en SU carpeta y con SU nombre,
     // con el audio de las tomas recopilado al lado (como la carpeta de proyecto de Live).
+    // Importa un WAV como clip de audio real en una pista (la seleccionada o una nueva).
+    void importAudio(const QString& path){
+        int fr=0,ch=0,rate=0; float* d=nova_load_wav(path.toLocal8Bit().constData(),&fr,&ch,&rate);
+        if(!d || fr<=0){ if(d)free(d); statusBar()->showMessage("No se pudo leer el audio (por ahora solo WAV): "+QFileInfo(path).fileName(),5000); return; }
+        int cc=ch>0?ch:1; int rr=rate>0?rate:48000;
+        if(rr!=48000){ int nf=0; float* rs=novaResample(d,fr,cc,rr,48000,&nf); if(rs&&nf>0){ free(d); d=rs; fr=nf; rr=48000; } }
+        double bpm=proj.bpm>0?proj.bpm:120;
+        double lenBeats=(double)fr/48000.0*bpm/60.0;
+        int tgt = m_arr? m_arr->selectedTrack() : -1;
+        if(tgt<0||tgt>=proj.tracks.size()||proj.tracks[tgt].isGroup||proj.tracks[tgt].kind!=TrackKind::Audio){
+            Track at; at.name=QFileInfo(path).completeBaseName(); at.kind=TrackKind::Audio; at.edge=QColor(0x3a,0x8a,0xd0);
+            proj.tracks.push_back(at); tgt=proj.tracks.size()-1; }
+        pushUndo();
+        Clip c; c.name=QFileInfo(path).fileName(); c.startBeat = m_arr? qMax(0.0,m_arr->playhead()) : 0.0;
+        c.lenBeat=qMax(0.25,lenBeats); c.srcBeat=0; c.srcLen=c.lenBeat; c.active=true; c.color=QColor(0x4a,0xa8,0x9a);
+        c.pcmCh=cc>2?2:cc; c.pcm.resize((qint64)fr*c.pcmCh);
+        for(qint64 i=0;i<fr;i++) for(int k=0;k<c.pcmCh;k++) c.pcm[i*c.pcmCh+k]=d[i*cc+(k<cc?k:0)];
+        free(d);
+        int NB=qBound(32,(int)(fr/256),3000); c.peaks.resize(NB); c.peaks.fill(0.f);
+        for(long i=0;i<fr;i++){ float v=std::fabs(c.pcm[(qint64)i*c.pcmCh]); int b=(int)qMin((qint64)NB-1,(qint64)i*NB/qMax((long)1,(long)fr)); if(v>c.peaks[b])c.peaks[b]=v; }
+        float mx=1e-4f; for(float v:c.peaks)mx=qMax(mx,v); for(float&v:c.peaks)v/=mx;
+        proj.tracks[tgt].clips.push_back(c);
+        refreshProj(); needEngineRebuild=true; dirty=true; if(m_arr){ m_arr->recomputeGroupCounts(); m_arr->update(); }
+        statusBar()->showMessage(QString("Audio importado en \u00AB%1\u00BB \u00B7 %2 beats \u00B7 pulsa Play").arg(proj.tracks[tgt].name).arg(c.lenBeat,0,'f',1),5000);
+    }
     bool saveProjectTo(const QString& path){
         QString base=QFileInfo(path).completeBaseName();        // nombre del proyecto (sin .ndaw)
         if(base.isEmpty()) base=QStringLiteral("Proyecto sin t\u00EDtulo");
@@ -1087,6 +1114,20 @@ public:
                 int ch=qMax(1,tk.pcmCh); int frames=tk.pcm.size()/ch;
                 nova_write_wav((mediaDir+"/"+fn).toLocal8Bit().constData(), tk.pcm.constData(), frames, ch, 48000);
                 tk.wavFile=mediaName+"/"+fn;   // ruta relativa al .ndaw
+            } }
+        // --- persistir el AUDIO de los CLIPS (importado/warpeado) como WAV ---
+        //     Sin esto, al reabrir el proyecto el clip se quedaba sin audio (sonaba
+        //     un relleno, no la guitarra) y el warp, que se hornea en c.pcm, se perdia.
+        bool anyClipPcm=false; for(const Track&t:proj.tracks) for(const Clip&c:t.clips) if(!c.pcm.isEmpty()){ anyClipPcm=true; }
+        QString audioName=base+"_audio"; QString audioDir=dir+"/"+audioName;
+        if(anyClipPcm) QDir().mkpath(audioDir);
+        for(int ti=0;ti<proj.tracks.size();++ti){ Track&t=proj.tracks[ti];
+            for(int ci=0;ci<t.clips.size();++ci){ Clip&c=t.clips[ci];
+                if(c.pcm.isEmpty()) continue;                      // sin audio en memoria: conserva su wavPath
+                QString fn=QString("clip_%1_%2.wav").arg(ti).arg(ci);
+                int ch=qMax(1,c.pcmCh); int frames=c.pcm.size()/ch;
+                nova_write_wav_f32((audioDir+"/"+fn).toLocal8Bit().constData(), c.pcm.constData(), frames, ch, 48000);
+                c.wavPath=audioName+"/"+fn;                        // ruta RELATIVA al .ndaw (se resuelve al abrir)
             } }
         // precalcular los picos de onda que falten, para que el cache del .ndaw
         // quede completo (clips aun no dibujados) y abrir el proyecto sea instantaneo
@@ -1110,8 +1151,19 @@ public:
                         for(int i=0;i<fr;i++){ float v=std::fabs(tk.pcm[(qint64)i*ch]); int b=qMin(NB-1,(int)((qint64)i*NB/fr)); if(v>tk.peaks[b])tk.peaks[b]=v; }
                         float mx=1e-4f; for(float v:tk.peaks)mx=qMax(mx,v); for(float&v:tk.peaks)v/=mx; } }
             } }
+        // recargar el AUDIO de los CLIPS desde su WAV (guitarra importada + warp horneado)
+        for(Track&t:proj.tracks) for(Clip&c:t.clips){
+            if(c.pcm.isEmpty() && !c.wavPath.isEmpty()){
+                QString wp=c.wavPath; if(QFileInfo(wp).isRelative()) wp=dir.absoluteFilePath(wp);
+                int fr=0,ch=2,rate=48000;
+                float* d=nova_load_wav(wp.toLocal8Bit().constData(), &fr,&ch,&rate);
+                if(d && fr>0){ int chh=ch>0?ch:1; int rr=rate>0?rate:48000;
+                    if(rr!=48000){ int nf=0; float* rs=novaResample(d,fr,chh,rr,48000,&nf); if(rs&&nf>0){ free(d); d=rs; fr=nf; } }
+                    c.pcm.resize((qint64)fr*chh); for(qint64 i=0;i<(qint64)fr*chh;i++) c.pcm[i]=d[i]; c.pcmCh=chh; free(d); }
+            } }
         proj.name=QFileInfo(path).completeBaseName();   // Ableton: el proyecto se llama como su archivo
         m_projPath=path; updateTitle();
+        if(m_tr) m_tr->setBpm(proj.bpm);                 // aplica el tempo guardado al transporte y al motor
         g_proj=&proj; needEngineRebuild=true; refreshProj(); return true;
     }
     bool testOpen(const QString& path){ return openProjectFrom(path); }
@@ -1170,6 +1222,33 @@ public:
         w.resize(1200,300); QPixmap pm(1200,300); pm.fill(QColor(0x1a,0x1a,0x1a)); w.render(&pm);
         QString out=qEnvironmentVariable("NOVA_EDITEST"); if(!out.isEmpty()&&out!="1") pm.save(out);
         novaEditClip()=nullptr;
+    }
+    void testSaveLoad(){   // ida y vuelta: guardar -> reabrir (audio del clip, tempo, onsets)
+        proj=Project(); proj.name="SLtest"; proj.bpm=137;
+        Track t; t.name="Guitarra"; t.kind=TrackKind::Audio; t.edge=QColor(0x3a,0x8a,0xd0);
+        Clip c; c.name="guitarra.wav"; c.pcmCh=2; c.startBeat=0; c.lenBeat=4; c.srcLen=4;
+        int fr=48000; c.pcm.resize(fr*2);
+        for(long i=0;i<fr;i++){ float s=0.4f*std::sin(i*0.05f); c.pcm[i*2]=s; c.pcm[i*2+1]=s; }  // audio "guitarra" reconocible
+        c.onsets = QVector<double>{0.10,0.37,0.62,0.88};
+        int NB=200; c.peaks.resize(NB); for(int b=0;b<NB;b++)c.peaks[b]=0.5f;
+        t.clips.push_back(c); proj.tracks.push_back(t);
+        QDir().mkpath("/tmp/sltest");
+        bool sok=saveProjectTo("/tmp/sltest/SLtest.ndaw");
+        double savedBpm=proj.bpm; int savedFrames=proj.tracks[0].clips[0].pcm.size()/2;
+        QString savedWav=proj.tracks[0].clips[0].wavPath;
+        // reabrir en un proyecto limpio
+        proj=Project(); proj.bpm=120;   // tempo "equivocado" a propósito
+        bool ook=openProjectFrom("/tmp/sltest/SLtest/SLtest.ndaw");
+        int nt=proj.tracks.size(); int nclips = nt>0? proj.tracks[0].clips.size():0;
+        int rframes = (nclips>0)? proj.tracks[0].clips[0].pcm.size()/2 : 0;
+        int ronsets = (nclips>0)? proj.tracks[0].clips[0].onsets.size() : -1;
+        fprintf(stderr,"NOVA_SAVELOAD: save=%d open=%d  bpm=%.1f (esp 137)  wavPath=%s\n",
+                sok?1:0, ook?1:0, proj.bpm, savedWav.toLocal8Bit().constData());
+        fprintf(stderr,"  clip: frames_tras_reabrir=%d (esp %d)  onsets=%d (esp 4)\n", rframes, savedFrames, ronsets);
+        if(ronsets==4){ for(int i=0;i<4;i++) fprintf(stderr,"    onset %d = %.3f\n", i, proj.tracks[0].clips[0].onsets[i]); }
+        // ¿suena algo? mide energía del render
+        bool rok=exportWav("/tmp/sltest/render_reabierto.wav");
+        fprintf(stderr,"  render tras reabrir ok=%d\n", rok?1:0);
     }
     void testLoopComp(){   // verificacion headless: troceado de una grabación en bucle -> carriles
         if(proj.tracks.isEmpty()) return;
@@ -1532,7 +1611,7 @@ private:
         if(tk.pcm.isEmpty()){ statusBar()->showMessage("Esa toma no tiene audio",3000); return; }
         int ch=tk.pcmCh>0?tk.pcmCh:2;
         pushUndo();
-        QVector<float> w=novaWarpPcmToGrid(tk.pcm, ch, qMax(0.25,(double)tk.lenBeat), 4, 4); // rejilla 1/4
+        QVector<float> w=novaWarpPcmToGrid(tk.pcm, ch, qMax(0.25,(double)tk.lenBeat), 4, 6); // rejilla 1/4
         if(w.size()>=ch){ tk.pcm=w; tk.warp=true;
             long nf=w.size()/ch; int NB=qBound(32,(int)(nf/256),2000); QVector<float> pk(NB,0.f);
             for(long i=0;i<nf;i++){ float v=std::fabs(w[i*ch]); int b=(int)qMin((qint64)NB-1,(qint64)i*NB/qMax((long)1,nf)); if(v>pk[b])pk[b]=v; }
@@ -1541,6 +1620,21 @@ private:
         statusBar()->showMessage(QString("Toma %1 warpeada a la rejilla").arg(tki+1),3500);
     }
 
+    // ---- WARP DE TODAS LAS TOMAS DEL COMP a la rejilla ----
+    void warpAllTakesToGrid(int ti){
+        if(ti<0||ti>=proj.tracks.size()) return; Track& t=proj.tracks[ti];
+        if(t.takes.isEmpty()){ statusBar()->showMessage("Esta pista no tiene tomas que warpear",3000); return; }
+        pushUndo(); int n=0;
+        for(int k=0;k<t.takes.size();++k){ Take& tk=t.takes[k]; if(tk.pcm.isEmpty()) continue;
+            int ch=tk.pcmCh>0?tk.pcmCh:2;
+            QVector<float> w=novaWarpPcmToGrid(tk.pcm, ch, qMax(0.25,(double)tk.lenBeat), 4, 6);
+            if(w.size()>=ch){ tk.pcm=w; tk.warp=true; n++;
+                long nf=w.size()/ch; int NB=qBound(32,(int)(nf/256),2000); QVector<float> pk(NB,0.f);
+                for(long i=0;i<nf;i++){ float v=std::fabs(w[i*ch]); int b=(int)qMin((qint64)NB-1,(qint64)i*NB/qMax((long)1,nf)); if(v>pk[b])pk[b]=v; }
+                float mx=1e-4f; for(float v:pk)mx=qMax(mx,v); for(float&v:pk)v/=mx; tk.peaks=pk; } }
+        refreshProj(); needEngineRebuild=true; if(m_arr) m_arr->update();
+        statusBar()->showMessage(QString("Warpeadas %1 tomas a la rejilla").arg(n),4000);
+    }
     // ---- VOLCADO DEL COMP A UNA PISTA DE AUDIO ----
     // Renderiza el comp elegido (los tramos de cada toma) en UN clip, lo ajusta a la
     // rejilla (warp) y lo mete en una PISTA DE AUDIO nueva. Las tomas se conservan para
@@ -1727,8 +1821,8 @@ public:
         arch->addAction("Guardar proyecto...\tCtrl+S", this, doSave);
         arch->addAction("Guardar como...", this, doSave);
         arch->addSeparator();
-        arch->addAction("Importar audio...", [this,stat](){ QString p=QFileDialog::getOpenFileName(this,"Importar audio","","Audio (*.wav *.flac *.aiff *.mp3)");
-            if(!p.isEmpty()) stat("Audio importado: "+p); });
+        arch->addAction("Importar audio...", [this](){ QString p=QFileDialog::getOpenFileName(this,"Importar audio","","Audio WAV (*.wav);;Todos (*.*)");
+            if(!p.isEmpty()) importAudio(p); });
         arch->addAction("Exportar audio...", [this](){ showExportAudio(); });
         arch->addAction("Exportar MIDI (Piano Roll)...", [this](){
             QString path=QFileDialog::getSaveFileName(this,"Exportar MIDI","NovaDAW3.mid","MIDI (*.mid)");
@@ -2060,8 +2154,18 @@ public:
         if(m_arr) m_arr->onFreeze=[this](int modelIdx,bool flatten){ freezeTrack(modelIdx,flatten); };
         if(m_arr) m_arr->onCompToClip=[this](int modelIdx){ compToClip(modelIdx); };
         if(m_arr) m_arr->onWarpTake=[this](int ti,int tki){ warpTakeToGrid(ti,tki); };
+        if(m_arr) m_arr->onWarpAllTakes=[this](int ti){ warpAllTakesToGrid(ti); };
         if(m_arr) m_arr->onBounceComp=[this](int ti){ bounceCompToAudioTrack(ti); };
         if(m_arr) m_arr->onUnfreeze=[this](int modelIdx){ unfreezeTrack(modelIdx); };
+        if(m_arr) m_arr->onOpenEditor=[this](int ti,int ci){
+            if(ti<0||ti>=proj.tracks.size()) return;
+            Track& t=proj.tracks[ti]; if(ci<0||ci>=t.clips.size()) return;
+            Clip& c=t.clips[ci];
+            novaEditClip()=&c; novaEditorWave(c.peaks, c.name); novaEditorBind();
+            if(QStackedWidget*s=findChild<QStackedWidget*>("editorStack")) s->setCurrentIndex(0);
+            if(QTabWidget*tw=findChild<QTabWidget*>("botTabs")) tw->setCurrentIndex(1);
+            statusBar()->showMessage(QString("Editando \u00AB%1\u00BB \u00B7 doble clic para abrir \u00B7 warp y loop aqu\u00ED").arg(c.name),4000);
+        };
         { auto sc=[this](const QString&k,std::function<void()> fn){ QShortcut*s=new QShortcut(QKeySequence(k),this); connect(s,&QShortcut::activated,fn); };
           sc("Ctrl+Alt+U",[this]{ if(m_arr) m_arr->toggleTakeLanes(); });
           sc("Shift+Alt+T",[this]{ if(m_arr){ pushUndo(); m_arr->insertTakeLane(); } });
@@ -2335,20 +2439,11 @@ static void buildFromProject(NovaEngine* e, const Project& P, PluginChains* clap
                 if(pcm) free(pcm);
                 continue;                         // si el wav no esta, el clip queda en silencio (no sintetizar)
             }
-            if(rhythm){
-                for(double b=0;b<L;b+=1.0){ nova_add_drum(e,tr,"Bombo",s+b,0.8f);
-                    if(((int)b)%2==1) nova_add_drum(e,tr,"Caja",s+b,0.7f); }
-                for(double b=0;b<L;b+=0.5) nova_add_drum(e,tr,"Charles",s+b,0.22f);
-                for(double b=0;b<L;b+=1.0) nova_add_note(e,tr,"Reese",sc[0],s+b,0.5,0.32f);
-            } else if(lead){
-                static const int md[8]={4,5,6,5,4,3,4,2};
-                for(double b=0;b<L;b+=1.0){ int i=((int)b)%8; nova_add_note(e,tr,"Lead supersierra",sc[md[i]],s+b,0.9,0.26f); }
-            } else {
-                double f=sc[(voice*2)%8];
-                for(double b=0;b<L;b+=4.0){ double seg=qMin(4.0,L-b);
-                    nova_add_note(e,tr,"Pad supersierra",f,s+b,seg,0.28f);
-                    nova_add_note(e,tr,"Pad supersierra",f*1.5,s+b,seg,0.18f); }
-            }
+            // CLIP VACÍO (sin audio real) = SILENCIO. Antes, un clip sin pcm/wav
+            // disparaba un "Pad supersierra" sintetizado (las pistas de instrumento
+            // del proyecto por defecto traen clips vacíos) -> "seguía sonando el
+            // sintetizador" por encima de la guitarra importada. Ya no se sintetiza nada.
+            (void)rhythm; (void)lead; (void)sc; (void)voice;
         }
         // --- COMPING: reproduce el audio REAL de las tomas por regiones de comp ---
         bool compPlayed=false;
@@ -2493,9 +2588,34 @@ static bool exportWav(const char* path){ return exportWavRange(path,0,0,false); 
 int main(int argc, char **argv) {
     QApplication app(argc, argv);
     if (qEnvironmentVariableIsSet("NOVA_LIGHT")) novaLight()=true;
+    // ---- pantalla de carga con barra de progreso (solo en arranque normal) ----
+    QWidget* splash=nullptr; QProgressBar* sbar=nullptr; QLabel* smsg=nullptr;
+    bool gui = !qEnvironmentVariableIsSet("NOVA_X");
+    auto step=[&](int pct,const char* m){ if(splash){ sbar->setValue(pct); smsg->setText(QString::fromUtf8(m)); app.processEvents(); } };
+    if(gui){
+        splash=new QWidget(nullptr, Qt::FramelessWindowHint|Qt::WindowStaysOnTopHint|Qt::SplashScreen);
+        splash->setFixedSize(480,250); splash->setStyleSheet("background:#0d0d11;border:1px solid #2a2a33;");
+        QVBoxLayout* v=new QVBoxLayout(splash); v->setContentsMargins(34,30,34,26);
+        QLabel* t=new QLabel("NovaDAW3"); t->setStyleSheet("color:#ffffff;font-size:32px;font-weight:bold;letter-spacing:2px;border:0;");
+        QLabel* subt=new QLabel("ESTACI\u00d3N DE AUDIO"); subt->setStyleSheet("color:#5a6b7a;font-size:11px;letter-spacing:4px;border:0;");
+        v->addWidget(t); v->addWidget(subt); v->addStretch();
+        smsg=new QLabel("Iniciando\u2026"); smsg->setStyleSheet("color:#9a9aa6;font-size:11px;border:0;");
+        sbar=new QProgressBar; sbar->setRange(0,100); sbar->setValue(0); sbar->setTextVisible(false); sbar->setFixedHeight(9);
+        sbar->setStyleSheet("QProgressBar{background:#1b1b22;border:0;border-radius:4px;} QProgressBar::chunk{background:qlineargradient(x1:0,y1:0,x2:1,y2:0,stop:0 #3a9ad0,stop:1 #5ac8ff);border-radius:4px;}");
+        v->addWidget(smsg); v->addWidget(sbar);
+        splash->show();
+        if(QScreen* sc=QGuiApplication::primaryScreen()) splash->move(sc->geometry().center()-splash->rect().center());
+        app.processEvents();
+    }
+    step(12,"Aplicando tema\u2026");
     app.setStyleSheet(appStyle());
+    step(35,"Cargando motor de audio\u2026");
     setupEngine();
-    MainWindow w; w.show();
+    step(68,"Escaneando plugins\u2026");
+    MainWindow w;
+    step(92,"Preparando interfaz\u2026");
+    w.show();
+    if(splash){ step(100,"Listo"); splash->close(); splash->deleteLater(); }
     if (qEnvironmentVariableIsSet("NOVA_OPEN")) w.testOpen(qEnvironmentVariable("NOVA_OPEN"));
     if (qEnvironmentVariableIsSet("NOVA_BPM"))  w.testSetBpm(qEnvironmentVariable("NOVA_BPM").toDouble());
     if (qEnvironmentVariableIsSet("NOVA_CLAPADD")) {   // anadir un .clap a la pista 0 (verificacion)
@@ -2515,6 +2635,7 @@ int main(int argc, char **argv) {
     if (qEnvironmentVariableIsSet("NOVA_FLATTEN")) { w.testFlatten(); return 0; }
     if (qEnvironmentVariableIsSet("NOVA_LOOPCOMP")) { w.testLoopComp(); return 0; }
     if (qEnvironmentVariableIsSet("NOVA_EDITEST")) { w.testEditor(); return 0; }
+    if (qEnvironmentVariableIsSet("NOVA_SAVELOAD")) { w.testSaveLoad(); return 0; }
     if (qEnvironmentVariableIsSet("NOVA_WARPHELP")) {  // prueba del helper de warp por toma/volcado
         int SR=48000, ch=2; double bpm=120; double lenBeat=4.0;  // 1 compas 4/4 = 2s
         long fr=(long)(lenBeat*60.0/bpm*SR); QVector<float> pcm(fr*ch, 0.f);

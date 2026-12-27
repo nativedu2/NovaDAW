@@ -17,6 +17,10 @@ inline std::function<void()>& novaOpenAudioFn(){ static std::function<void()> f;
 // muestra en el editor la onda real del clip seleccionado; lo fija EditorView
 inline std::function<void(QVector<float>,QString)>& novaEditorWaveFn(){ static std::function<void(QVector<float>,QString)> f; return f; }
 inline void novaEditorWave(const QVector<float>& pk, const QString& nm){ if(novaEditorWaveFn()) novaEditorWaveFn()(pk,nm); }
+// --- loop/recorte DEL EDITOR (no del arreglo); los fija el Waveform del editor ---
+inline std::function<void()>& novaEditorLoopFn(){ static std::function<void()> f; return f; }   // activar/desactivar loop del tramo
+inline std::function<void()>& novaEditorCropFn(){ static std::function<void()> f; return f; }   // recortar el clip al tramo
+inline std::function<void()>& novaEditorLoopAllFn(){ static std::function<void()> f; return f; } // tramo = todo el clip
 // --- editor de clip estilo Ableton: clip seleccionado + enlace de controles ---
 struct Clip;
 inline Clip*& novaEditClip(){ static Clip* c=nullptr; return c; }           // clip en edición
@@ -130,9 +134,11 @@ struct Clip {
     int     transpose=0;          // transposición (-48..48 semitonos)
     int     detune=0;             // afinado fino (-50..50 cents)
     bool    loopOn=false;         // reproducir en bucle la región del clip
+    double  loopA=-1, loopB=-1;   // región de loop/recorte local al clip (0..1); -1 = todo el clip
     QString warpMode="Complex";   // modo de warp (Beats/Tones/Texture/Re-Pitch/Complex/Complex Pro)
     double  segBpm=0;             // tempo original del segmento (0 = auto)
     QVector<double> warpMarks;    // marcadores de warp (posición 0..1 en la onda)
+    QVector<double> onsets;       // transitorios del editor (posición 0..1); se guardan en el proyecto
 };
 
 enum class TrackKind { Audio, Instrument, Group, Return, Master };

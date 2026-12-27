@@ -26,6 +26,8 @@ extern "C" float* nova_warp_stretch_mode(const float* in, int frames, int channe
             opt |= RubberBandOptionEngineFaster; break;
         case 5: /* Complex Pro: máxima calidad + preserva formantes */
             opt |= RubberBandOptionEngineFiner | RubberBandOptionWindowLong | RubberBandOptionFormantPreserved | RubberBandOptionPitchHighQuality; break;
+        case 6: /* Fast: motor rápido (R2) para edición interactiva; suena bien y es ágil */
+            opt |= RubberBandOptionEngineFaster | RubberBandOptionTransientsSmooth; break;
         case 4: default: /* Complex: estándar de buena calidad */
             opt |= RubberBandOptionEngineFiner; break;
     }

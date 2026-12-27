@@ -5,6 +5,7 @@
 // Hito 5: Mezclador (canales, faders, PAN, envios)
 #pragma once
 #include <QtWidgets>
+#include <QPainterPath>
 #include <QRandomGenerator>
 #include "model.h"
 #include "nova_core.h"
@@ -12,6 +13,7 @@
 #include "midi_out.h"
 #include <functional>
 extern NovaEngine* g_engine;          // motor (definido en main.cpp)
+extern "C" int nova_asio_output_latency_frames(void);   // latencia de salida (compensar el cursor)
 extern QVector<float> g_editorPeaks;  // onda real de la pista del editor
 
 // ---------------------------------------------------------------------------
@@ -382,9 +384,65 @@ class Waveform : public QWidget {
 public:
     void setSensitivity(double s){ sens=qBound(0.0,s,1.0); if(!pcm.isEmpty()||!pk.isEmpty()) detectOnsets(); }
     double clipStart=0;          // beat de inicio del clip en la línea de tiempo (para el cursor)
+    double loopA=-1, loopB=-1;   // región de loop local al clip (0..1); -1 = todo el clip
+    bool   loopOn=false, loopSel=false;
+    int    dragLoopEdge=0;       // 0=ninguno, 1=borde izquierdo (A), 2=borde derecho (B)
+    float  wavNorm=1.0f; long wavNormN=-1;   // normalización de la onda del editor (como el arranger)
+    static constexpr int LOOP_GRAB=12;   // radio de agarre de las asas de recorte (px)
+    void applyLoopToEngine(){    // reenvía la región actual al motor si el loop está activo
+        if(g_engine && loopOn && loopA>=0 && loopB>loopA){
+            double a=clipStart+loopA*clipBeats, b=clipStart+loopB*clipBeats;
+            nova_set_loop(g_engine,a,b,1); } }
+    void persistLoopToClip(){    // guarda el tramo en el modelo del clip (sobrevive a cambios y al proyecto)
+        if(Clip* c=novaEditClip()){
+            if(loopA>=0 && loopB>loopA && (loopA>1e-4 || loopB<1.0-1e-4)){ c->loopA=loopA; c->loopB=loopB; }
+            else { c->loopA=c->loopB=-1; } } }
+    // --- RECORTE REAL: deja el clip solo con el tramo elegido (edición destructiva de la ventana) ---
+    void cropToLoop(){
+        Clip* c=novaEditClip();
+        if(!c){ novaStatus("Selecciona un clip"); return; }
+        if(!(loopA>=0 && loopB>loopA) || (loopA<=1e-4 && loopB>=1.0-1e-4)){
+            novaStatus("Ajusta las asas de recorte (izquierda/derecha) antes de recortar"); return; }
+        double a=qBound(0.0,loopA,1.0), b=qBound(0.0,loopB,1.0);
+        if(!c->pcm.isEmpty()){
+            int ch=c->pcmCh>0?c->pcmCh:1; long frames=c->pcm.size()/ch;
+            long f0=(long)(a*frames), f1=(long)(b*frames); if(f1<=f0){ novaStatus("Tramo demasiado corto"); return; }
+            QVector<float> out; out.reserve((f1-f0)*ch);
+            for(long i=f0;i<f1;i++) for(int k=0;k<ch;k++) out.push_back(c->pcm[i*ch+k]);
+            c->pcm=out;
+            // recalcula los picos del recorte
+            long nf=out.size()/ch; int NB=qBound(32,(int)(nf/256),2000); QVector<float> pk2(NB,0.f);
+            for(long i=0;i<nf;i++){ float v=std::fabs(out[i*ch]); int bi=(int)qMin((qint64)NB-1,(qint64)i*NB/qMax((long)1,nf)); if(v>pk2[bi])pk2[bi]=v; }
+            float mx=1e-4f; for(float v:pk2)mx=qMax(mx,v); for(float&v:pk2)v/=mx; c->peaks=pk2;
+        } else if(!c->peaks.isEmpty()){
+            int n=c->peaks.size(); int i0=(int)(a*n), i1=(int)(b*n); if(i1<=i0){ novaStatus("Tramo demasiado corto"); return; }
+            c->peaks=c->peaks.mid(i0,i1-i0);
+        }
+        double newLen=qMax(0.25,(b-a)*c->lenBeat);
+        c->lenBeat=newLen; c->srcLen=0; c->onsets.clear(); c->warpMarks.clear();
+        c->loopA=c->loopB=-1; c->loopOn=false;              // el recorte ya es el contenido: loop limpio
+        setClip(c->peaks, clipName);                        // recarga el clip recortado
+        novaClipEdited();
+        novaStatus(QString("Clip recortado al tramo \u00B7 nueva longitud %1 pulsos").arg(newLen,0,'f',2));
+    }
+    void toggleLoop(){
+        if(!g_engine){ novaStatus("No hay motor de audio"); return; }
+        loopOn=!loopOn;
+        if(loopOn){ double a,b;
+            if(loopA>=0 && loopB>loopA){ a=clipStart+loopA*clipBeats; b=clipStart+loopB*clipBeats; }
+            else { a=clipStart; b=clipStart+qMax(0.25,clipBeats); }
+            nova_set_loop(g_engine,a,b,1); nova_set_pos_beat(g_engine,a);
+            novaStatus(QString("Loop del editor ON \u00B7 Shift+arrastra sobre la onda para elegir el tramo")); }
+        else { nova_set_loop(g_engine,0,0,0); novaStatus("Loop del editor OFF"); }
+        update();
+    }
     Waveform(QWidget *p=nullptr) : QWidget(p) {
         setMinimumHeight(220); setMouseTracking(true); setCursor(Qt::PointingHandCursor); setFocusPolicy(Qt::WheelFocus);
         novaEditorWaveFn()=[this](QVector<float> p, QString nm){ setClip(p,nm); };
+        novaEditorLoopFn()=[this]{ toggleLoop(); if(Clip*c=novaEditClip()) c->loopOn=loopOn; persistLoopToClip(); };
+        novaEditorCropFn()=[this]{ cropToLoop(); };
+        novaEditorLoopAllFn()=[this]{ loopA=0.0; loopB=1.0; persistLoopToClip(); applyLoopToEngine(); update();
+            novaStatus("Tramo = todo el clip \u00B7 arrastra las asas para recortar izquierda/derecha"); };
         // la línea de tiempo pasa por el editor: repinta durante la reproducción
         QTimer* t=new QTimer(this); QObject::connect(t,&QTimer::timeout,[this]{ if(g_engine && nova_is_playing(g_engine)) update(); });
         t->start(33);
@@ -392,10 +450,17 @@ public:
     void setClip(const QVector<float>& p, const QString& nm){
         pk=p; clipName=nm; onsets.clear(); zoom=1.0; scroll=0.0; vzoom=1.0;
         origPcm.clear(); wmarks.clear(); dragW=-1; hoverTrans=-1;   // nuevo clip: warp limpio
+        loopA=loopB=-1; loopSel=false;                             // y loop limpio
         pcm.clear(); pcmCh=1; clipBeats=4.0; clipStart=0;
-        if(Clip* c=novaEditClip()){ pcm=c->pcm; pcmCh=c->pcmCh>0?c->pcmCh:1; clipBeats=qMax(0.25,c->lenBeat); clipStart=c->startBeat; }
+        if(Clip* c=novaEditClip()){ pcm=c->pcm; pcmCh=c->pcmCh>0?c->pcmCh:1; clipBeats=qMax(0.25,c->lenBeat); clipStart=c->startBeat;
+            if(!c->onsets.isEmpty()) onsets=c->onsets;   // restaura los transitorios guardados en el proyecto
+            loopOn=c->loopOn;
+            if(c->loopA>=0 && c->loopB>c->loopA){ loopA=c->loopA; loopB=c->loopB; }  // restaura el tramo guardado
+            else { loopA=0.0; loopB=1.0; }               // por defecto: todo el clip (asas visibles en los extremos)
+        }
         update();
     }
+    void syncOnsetsToClip(){ if(Clip* c=novaEditClip()) c->onsets=onsets; }   // persiste los transitorios en el clip
     void setSnap(bool s){ snap=s; }
     void setWarpMode(int m){ warpMode=qBound(0,m,5); }
     // --- WARP real: estira el audio para que cada transitorio caiga en la rejilla ---
@@ -466,10 +531,13 @@ public:
         QVector<float> out; out.reserve(origPcm.size());
         for(int i=0;i+1<wp.size();++i){ long s0=wp[i].first,s1=wp[i+1].first,t0=wp[i].second,t1=wp[i+1].second;
             long sn=s1-s0; if(sn<=0)continue; double ratio=(double)(t1-t0)/(double)sn; if(ratio<0.1)ratio=0.1; if(ratio>10)ratio=10;
-            int of=0; float* seg=nova_warp_stretch_mode(origPcm.constData()+s0*ch,(int)sn,ch,SR,ratio,1.0,warpMode,&of);
+            // modo 6 = motor rápido de Rubber Band: edición ágil (no el Finer, que iba lento)
+            int of=0; float* seg=nova_warp_stretch_mode(origPcm.constData()+s0*ch,(int)sn,ch,SR,ratio,1.0,6,&of);
             if(seg&&of>0){ int base=out.size(); out.resize(base+of*ch); for(long k=0;k<(long)of*ch;k++) out[base+k]=seg[k]; } if(seg)free(seg); }
         if(out.isEmpty()) return;
         c->pcm=out; c->pcmCh=ch; c->warp=true; pcm=out; pcmCh=ch;
+        // que el motor reproduzca el PCM warpeado ENTERO (no una ventana vieja) y sin re-warpear
+        c->srcBeat=0; c->srcLen=qMax(0.25,clipBeats); c->warpBpm=0;
         long nf=out.size()/ch; int NB=qBound(32,(int)(nf/256),2000); QVector<float> pk2(NB,0.f);
         for(long i=0;i<nf;i++){ float v=std::fabs(out[i*ch]); int b=(int)qMin((qint64)NB-1,(qint64)i*NB/qMax((long)1,nf)); if(v>pk2[b])pk2[b]=v; }
         float mx=1e-4f; for(float v:pk2)mx=qMax(mx,v); for(float&v:pk2)v/=mx; c->peaks=pk2; pk=pk2;
@@ -542,6 +610,7 @@ public:
             }
         }
         novaStatus(QString("Detectados %1 transitorios reales (energía) \u00B7 arrastra para ajustar \u00B7 clic a\u00F1ade, der. quita").arg(onsets.size()));
+        syncOnsetsToClip();
         update();
     }
     int nearestOnset(int x, int tol=6) const {
@@ -554,12 +623,7 @@ public:
         if(e->modifiers()&Qt::ShiftModifier){                        // Shift+rueda = desplazar
             scroll += (e->angleDelta().y()>0?-0.08:0.08)*viewSpan(); clampScroll(); update(); return;
         }
-        if(e->modifiers()&Qt::ControlModifier){                      // Ctrl+rueda = zoom vertical (amplitud)
-            vzoom=qBound(1.0, vzoom*((e->angleDelta().y()>0)?1.3:1.0/1.3), 64.0);
-            novaStatus(QString("Zoom vertical \u00D7%1 \u00B7 Ctrl+rueda: amplitud \u00B7 rueda: horizontal").arg(vzoom,0,'f',1));
-            update(); return;
-        }
-        double uc=xToU(cx);                                          // tiempo bajo el cursor
+        double uc=xToU(cx);                                          // tiempo bajo el cursor (zoom horizontal hacia el cursor)
         double f=(e->angleDelta().y()>0)?1.3:1.0/1.3;
         zoom=qBound(1.0, zoom*f, 4000.0);
         double sp=viewSpan(); scroll = uc - ((double)cx/qMax(1,width()))*sp; clampScroll();
@@ -569,6 +633,18 @@ public:
     void mousePressEvent(QMouseEvent*e) override {
         if(pcm.isEmpty()&&pk.isEmpty()) return;
         if(e->button()==Qt::MiddleButton){ panning=true; panX0=e->x(); panScroll0=scroll; setCursor(Qt::ClosedHandCursor); return; }
+        // Arrastrar un ASA de recorte (izq=A, der=B) = recortar/estirar el tramo. Directo, sin Shift.
+        if(e->button()==Qt::LeftButton && e->y()>=HANDLE_H && loopA>=0 && loopB>loopA
+           && !(e->modifiers()&Qt::ShiftModifier)){
+            int xa=uToX(loopA), xb=uToX(loopB);
+            // si las dos asas quedan juntas, prioriza la más cercana
+            int da=qAbs(e->x()-xa), db=qAbs(e->x()-xb);
+            if(da<=LOOP_GRAB || db<=LOOP_GRAB){
+                dragLoopEdge=(da<=db)?1:2; setCursor(Qt::SizeHorCursor); return; }
+        }
+        // Shift+arrastre sobre la onda = seleccionar el tramo de loop
+        if((e->modifiers()&Qt::ShiftModifier) && e->button()==Qt::LeftButton && e->y()>=HANDLE_H){
+            loopSel=true; loopA=loopB=qBound(0.0,xToU(e->x()),1.0); update(); return; }
         // --- FRANJA SUPERIOR = marcadores de WARP (estilo Ableton) ---
         if(e->y() < HANDLE_H){
             if(e->button()==Qt::RightButton){ int wi=nearestMark(e->x(),7); if(wi>=0){ wmarks.remove(wi); rebuildWarp(); } return; }
@@ -577,14 +653,20 @@ public:
             addWarpMarkerAtTimeline(xToU(e->x())); dragW=nearestMark(e->x(),12); setCursor(Qt::SizeHorCursor); return;
         }
         // --- resto = onsets (detección/ajuste de transitorios) ---
-        if(e->button()==Qt::RightButton){ int i=nearestOnset(e->x(),7); if(i>=0){ onsets.remove(i); update(); } return; }
+        if(e->button()==Qt::RightButton){ int i=nearestOnset(e->x(),7); if(i>=0){ onsets.remove(i); syncOnsetsToClip(); update(); } return; }
         int i=nearestOnset(e->x(),7);
         if(i>=0){ dragM=i; return; }
         double u=snapPos(xToU(e->x()));
         onsets.push_back(u); std::sort(onsets.begin(),onsets.end()); dragM=onsets.indexOf(u);
-        novaStatus("Onset a\u00F1adido"); update();
+        syncOnsetsToClip(); novaStatus("Onset a\u00F1adido"); update();
     }
     void mouseMoveEvent(QMouseEvent*e) override {
+        if(dragLoopEdge){                                           // estirar el borde del loop
+            double u=qBound(0.0,xToU(e->x()),1.0);
+            if(dragLoopEdge==1) loopA=qMin(u, loopB-0.002);
+            else                loopB=qMax(u, loopA+0.002);
+            applyLoopToEngine(); update(); return; }
+        if(loopSel){ loopB=qBound(0.0,xToU(e->x()),1.0); update(); return; }
         if(panning){ double dU=(double)(panX0-e->x())/qMax(1,width())*viewSpan(); scroll=panScroll0+dU; clampScroll(); update(); return; }
         if(dragW>=0 && dragW<wmarks.size()){                         // arrastrar marcador de warp
             double u=snapPos(xToU(e->x()));
@@ -592,13 +674,31 @@ public:
             wmarks[dragW].second=qBound(lo,qMin(u,1.0),hi); update(); return;
         }
         if(dragM>=0 && dragM<onsets.size()){ onsets[dragM]=snapPos(xToU(e->x())); update(); return; }
+        // cursor de redimensión al pasar por un asa de recorte
+        if(loopA>=0 && loopB>loopA && e->y()>=HANDLE_H){
+            int xa=uToX(loopA), xb=uToX(loopB);
+            if(qAbs(e->x()-xa)<=LOOP_GRAB || qAbs(e->x()-xb)<=LOOP_GRAB){ setCursor(Qt::SizeHorCursor); }
+            else setCursor(Qt::PointingHandCursor);
+        }
         // pseudomarcador: resalta el transitorio bajo el ratón en la franja superior
         int nh = (e->y()<HANDLE_H)? nearestOnset(e->x(),6) : -1;
         if(nh!=hoverTrans){ hoverTrans=nh; update(); }
     }
     void mouseReleaseEvent(QMouseEvent*) override {
+        if(dragLoopEdge){ dragLoopEdge=0; setCursor(Qt::PointingHandCursor);
+            applyLoopToEngine(); persistLoopToClip();
+            novaStatus(QString("Tramo: %1 a %2 pulsos \u00B7 arrastra las asas \u00B7 bot\u00F3n \u201cRecortar\u201d deja solo este tramo")
+                       .arg(clipStart+loopA*clipBeats,0,'f',2).arg(clipStart+loopB*clipBeats,0,'f',2));
+            update(); return; }
+        if(loopSel){ loopSel=false; if(loopB<loopA){ double t=loopA; loopA=loopB; loopB=t; }
+            if(loopB-loopA<0.002){ loopA=0.0; loopB=1.0; }      // selección mínima: vuelve a todo el clip
+            persistLoopToClip();
+            if(loopOn && loopA>=0){ double a=clipStart+loopA*clipBeats, b=clipStart+loopB*clipBeats;
+                if(g_engine){ nova_set_loop(g_engine,a,b,1); nova_set_pos_beat(g_engine,a); } }
+            update(); return; }
         if(dragW>=0){ rebuildWarp(); dragW=-1; setCursor(Qt::PointingHandCursor);
             novaStatus(QString("Marcadores de warp: %1 \u00B7 arrastra en la franja superior \u00B7 doble clic = borrar").arg(wmarks.size())); }
+        if(dragM>=0){ syncOnsetsToClip(); }   // persiste el transitorio recién arrastrado
         dragM=-1; if(panning){ panning=false; setCursor(Qt::PointingHandCursor); }
     }
     void mouseDoubleClickEvent(QMouseEvent*e) override {
@@ -631,15 +731,23 @@ public:
             }
         }
         // --- onda: min/max por píxel desde el PCM real (respeta zoom/scroll) ---
-        double v0=scroll, v1=scroll+viewSpan(); int amp=(int)((H/2-16)*vzoom);
+        double v0=scroll, v1=scroll+viewSpan(); int amp=H/2-16;
         if(!pcm.isEmpty()){
             int ch=pcmCh>0?pcmCh:1; long frames=pcm.size()/ch;
+            // normaliza la onda al pico del clip (como el arranger): así se VE aunque el
+            // audio esté flojo (una grabación floja ya no sale como una línea plana invisible)
+            if(wavNormN != (long)pcm.size()){
+                float pk0=1e-4f; long stepN=qMax((long)1,frames/20000);
+                for(long f=0;f<frames;f+=stepN){ float a=std::fabs(pcm[f*ch]); if(a>pk0)pk0=a; }
+                wavNorm = 0.92f/pk0; wavNormN=(long)pcm.size();
+            }
             g.setPen(QColor(0x4a,0xa8,0x9a));
             for(int x=0;x<W;x++){
                 double ua=v0+(double)x/W*(v1-v0), ub=v0+(double)(x+1)/W*(v1-v0);
                 long fa=(long)(ua*frames), fb=(long)(ub*frames); if(fb<=fa)fb=fa+1; if(fa<0)fa=0; if(fb>frames)fb=frames;
                 long step=qMax((long)1,(fb-fa)/48); float mn=0,mx=0; bool any=false;
-                for(long f=fa;f<fb;f+=step){ float s=pcm[f*ch]; if(!any){mn=mx=s;any=true;} else { if(s<mn)mn=s; if(s>mx)mx=s; } }
+                for(long f=fa;f<fb;f+=step){ float s=pcm[f*ch]*wavNorm; if(!any){mn=mx=s;any=true;} else { if(s<mn)mn=s; if(s>mx)mx=s; } }
+                if(mx>1)mx=1; if(mn<-1)mn=-1;
                 if(any) g.drawLine(x, mid-(int)(amp*mx), x, mid-(int)(amp*mn));
             }
         } else {
@@ -661,10 +769,50 @@ public:
             QColor cm = hot? QColor(0xff,0xd0,0x3a) : QColor(0xe8,0xb2,0x00);
             g.setPen(QPen(cm, hot?2:1)); g.drawLine(x,0,x,H);
             g.setBrush(cm); g.setPen(Qt::NoPen); QPolygon tr; tr<<QPoint(x-5,0)<<QPoint(x+5,0)<<QPoint(x,HANDLE_H-2); g.drawPolygon(tr); }
+        // --- REGIÓN DE RECORTE / LOOP del editor (asas visibles izquierda y derecha) ---
+        if(loopA>=0 && loopB>loopA){ int xa=uToX(loopA), xb=uToX(loopB);
+            QColor lc = loopOn? QColor(0x3a,0xc8,0x84) : QColor(0x4a,0x9e,0xff);
+            // oscurece lo que queda FUERA del tramo (lo que se recortaría)
+            if(xa>0)   g.fillRect(0,HANDLE_H,xa,H-HANDLE_H, QColor(0,0,0,120));
+            if(xb<W)   g.fillRect(xb,HANDLE_H,W-xb,H-HANDLE_H, QColor(0,0,0,120));
+            // tinte suave dentro del tramo
+            g.fillRect(xa,HANDLE_H,qMax(1,xb-xa),H-HANDLE_H, QColor(lc.red(),lc.green(),lc.blue(),26));
+            // líneas de borde
+            g.setPen(QPen(lc,2)); g.drawLine(xa,HANDLE_H,xa,H); g.drawLine(xb,HANDLE_H,xb,H);
+            // ASAS: pastilla con grip en cada extremo (resaltada al arrastrar)
+            auto drawHandle=[&](int x,bool left,bool hot){
+                int hw=9, hh=34, y0=HANDLE_H+6;
+                QColor hc = hot? lc.lighter(130) : lc;
+                g.setBrush(hc); g.setPen(Qt::NoPen);
+                int bx = left? x : x-hw;                     // la pastilla "mira" hacia dentro
+                QPainterPath pth; pth.addRoundedRect(QRectF(bx,y0,hw,hh),3,3); g.drawPath(pth);
+                // dos rayitas de grip
+                g.setPen(QPen(QColor(0x10,0x18,0x14,200),1));
+                g.drawLine(bx+hw/2-1,y0+8,bx+hw/2-1,y0+hh-8);
+                g.drawLine(bx+hw/2+1,y0+8,bx+hw/2+1,y0+hh-8);
+                // triángulo indicando el sentido de recorte
+                g.setBrush(QColor(0xf2,0xf6,0xf4)); g.setPen(Qt::NoPen);
+                int cy=y0+hh+7; QPolygon tr;
+                if(left) tr<<QPoint(x+2,cy-5)<<QPoint(x+2,cy+5)<<QPoint(x+8,cy);
+                else     tr<<QPoint(x-2,cy-5)<<QPoint(x-2,cy+5)<<QPoint(x-8,cy);
+                g.drawPolygon(tr);
+            };
+            drawHandle(xa,true, dragLoopEdge==1);
+            drawHandle(xb,false,dragLoopEdge==2);
+            // etiqueta de longitud del tramo
+            g.setPen(QColor(0xdf,0xef,0xe6)); g.setFont(QFont("",8,QFont::Bold));
+            double lb=(loopB-loopA)*qMax(0.25,clipBeats);
+            QString tag=QString("%1 pulsos").arg(lb,0,'f',2);
+            int tx=qBound(xa+4, (xa+xb)/2-28, W-70);
+            g.drawText(tx,HANDLE_H+18,tag);
+        }
         // --- CURSOR DE REPRODUCCIÓN (la línea de tiempo pasa por el editor) ---
         if(g_engine && nova_is_playing(g_engine)){
             double beat=nova_get_pos_beat(g_engine);
-            double u=(beat - clipStart)/qMax(0.25,clipBeats);
+            // compensa la latencia de salida: lo que oyes va retrasado, así el cursor cuadra con el sonido
+            double bpm=nova_get_bpm(g_engine); if(bpm<=0)bpm=120;
+            double latBeats = nova_asio_output_latency_frames() / (48000.0*60.0/bpm);
+            double u=((beat-latBeats) - clipStart)/qMax(0.25,clipBeats);
             if(u>=v0 && u<=v1){ int px=uToX(u); g.setPen(QPen(QColor(0xff,0x3a,0x3a),2)); g.drawLine(px,0,px,H); }
         }
         // --- info: nombre + zoom ---
@@ -851,6 +999,8 @@ public:
          QObject::connect(w,&QPushButton::clicked,[wave]{ wave->warpMarkersToGrid(); });}
         {QPushButton*w=ebtn("Deshacer warp"); w->setToolTip("Vuelve al audio original y borra los marcadores"); th->addWidget(w);
          QObject::connect(w,&QPushButton::clicked,[wave]{ wave->clearWarp(); });}
+        {QPushButton*w=ebtn("Loop"); w->setCheckable(true); w->setToolTip("Reproduce en bucle el clip (o el tramo elegido con Shift+arrastre sobre la onda)"); th->addWidget(w);
+         QObject::connect(w,&QPushButton::clicked,[wave]{ wave->toggleLoop(); });}
         {QLabel*sl=new QLabel("Sensib.:"); sl->setStyleSheet("color:#8a8a8a;"); th->addWidget(sl);
          QSlider*ss=new QSlider(Qt::Horizontal); ss->setRange(0,100); ss->setValue(50); ss->setFixedWidth(90);
          ss->setToolTip("Sensibilidad: más = más onsets por golpe");
@@ -972,8 +1122,13 @@ public:
         QHBoxLayout *bh=new QHBoxLayout(bot); bh->setContentsMargins(8,5,8,5); bh->setSpacing(6);
         {QPushButton*nm=ebtn("Normalizar"); QObject::connect(nm,&QPushButton::clicked,[]{ novaEdit("normalizar"); }); bh->addWidget(nm);}
         {QPushButton*iv=ebtn("Invertir"); QObject::connect(iv,&QPushButton::clicked,[]{ novaEdit("invertir"); }); bh->addWidget(iv);}
-        {QPushButton*lp=ebtn("Loop"); QObject::connect(lp,&QPushButton::clicked,[]{ novaEdit("loop"); }); bh->addWidget(lp);}
-        QLabel *env=new QLabel("Volumen / Panorama  \u00B7  clic para crear la envolvente \u00B7 der.=borrar punto");
+        {QPushButton*lp=ebtn("Loop"); lp->setCheckable(true); lp->setToolTip("Reproduce en bucle el tramo elegido con las asas (loop del editor, no del arreglo)");
+         QObject::connect(lp,&QPushButton::clicked,[]{ if(novaEditorLoopFn()) novaEditorLoopFn()(); else novaStatus("Selecciona un clip"); }); bh->addWidget(lp);}
+        {QPushButton*cr=ebtn("Recortar al tramo"); cr->setToolTip("Deja el clip solo con el tramo entre las asas (recorte izquierda/derecha)");
+         QObject::connect(cr,&QPushButton::clicked,[]{ if(novaEditorCropFn()) novaEditorCropFn()(); else novaStatus("Selecciona un clip"); }); bh->addWidget(cr);}
+        {QPushButton*al=ebtn("Todo el clip"); al->setToolTip("Vuelve a poner el tramo en todo el clip");
+         QObject::connect(al,&QPushButton::clicked,[]{ if(novaEditorLoopAllFn()) novaEditorLoopAllFn()(); }); bh->addWidget(al);}
+        QLabel *env=new QLabel("Arrastra las asas azules (izq/der) para elegir el tramo  \u00B7  Loop lo reproduce  \u00B7  Recortar lo deja fijo");
         env->setStyleSheet("color:#777;"); bh->addWidget(env);
         bh->addStretch();
         {QPushButton*et=ebtn("Encajar tempo"); QObject::connect(et,&QPushButton::clicked,[]{ novaEdit("encajar"); }); bh->addWidget(et);}

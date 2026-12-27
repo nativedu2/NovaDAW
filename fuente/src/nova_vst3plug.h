@@ -13,6 +13,7 @@ typedef struct {
     const char* unit;   /* unidad mostrada ("dB", "Hz", "%", "ms", "") */
     double min, max, def;
     int    logScale;    /* 1 = mapeo normalizado->plano logaritmico (frecuencias) */
+    const char* const* labels; /* NULL = numerico; si no, lista de (max-min+1) nombres (selector/preset) */
 } NovaParamDef;
 
 /* DSP por instancia: puntero opaco propio de cada plugin. */

@@ -44,8 +44,10 @@ inline bool save(const Project&P, const QString&path){
             <<"\t"<<tk.wavFile<<"\t"<<tk.startBeat<<"\t"<<tk.lenBeat<<"\t"<<tk.pcmCh<<"\n";
             if(!tk.peaks.isEmpty()) o<<"TPEAKS\t"<<tk.peaks.size()<<"\t"<<peaksEncode(tk.peaks)<<"\n"; }
         for(const Clip&c:t.clips){
-            o<<"CLIP\t"<<c.startBeat<<"\t"<<c.lenBeat<<"\t"<<c.name<<"\t"<<(c.warp?1:0)<<"\t"<<col(c.color)<<"\t"<<c.fadeIn<<"\t"<<c.fadeOut<<"\t"<<(c.active?1:0)<<"\t"<<c.wavPath<<"\t"<<c.warpBpm<<"\t"<<c.srcBeat<<"\t"<<c.srcLen<<"\t"<<c.gainDb<<"\t"<<c.transpose<<"\t"<<c.detune<<"\t"<<(c.loopOn?1:0)<<"\t"<<c.warpMode<<"\t"<<c.pan<<"\n";
-            if(!c.peaks.isEmpty()) o<<"PEAKS\t"<<c.peaks.size()<<"\t"<<peaksEncode(c.peaks)<<"\n"; }
+            o<<"CLIP\t"<<c.startBeat<<"\t"<<c.lenBeat<<"\t"<<c.name<<"\t"<<(c.warp?1:0)<<"\t"<<col(c.color)<<"\t"<<c.fadeIn<<"\t"<<c.fadeOut<<"\t"<<(c.active?1:0)<<"\t"<<c.wavPath<<"\t"<<c.warpBpm<<"\t"<<c.srcBeat<<"\t"<<c.srcLen<<"\t"<<c.gainDb<<"\t"<<c.transpose<<"\t"<<c.detune<<"\t"<<(c.loopOn?1:0)<<"\t"<<c.warpMode<<"\t"<<c.pan<<"\t"<<c.loopA<<"\t"<<c.loopB<<"\n";
+            if(!c.peaks.isEmpty()) o<<"PEAKS\t"<<c.peaks.size()<<"\t"<<peaksEncode(c.peaks)<<"\n";
+            if(!c.onsets.isEmpty()){ o<<"ONSETS\t"<<c.onsets.size(); for(double v:c.onsets)o<<"\t"<<v; o<<"\n"; }
+            if(!c.warpMarks.isEmpty()){ o<<"WMARKS\t"<<c.warpMarks.size(); for(double v:c.warpMarks)o<<"\t"<<v; o<<"\n"; } }
         for(const CompRegion&r:t.comp) o<<"COMP\t"<<r.startBeat<<"\t"<<r.endBeat<<"\t"<<r.takeIndex<<"\n";
         for(int i=0;i<t.autoPts.size();++i)
             o<<"AUTO\t"<<t.autoPts[i].x()<<"\t"<<t.autoPts[i].y()<<"\t"<<(i<t.autoCurve.size()?t.autoCurve[i]:0)<<"\n";
@@ -94,9 +96,15 @@ inline bool loadOld(Project&P, const QStringList&lines){
         }
         else if(inMaster){ /* ignorar el bloque mastertrack (solo su fin) */ if(key=="endtrack") inMaster=false; }
         else if(key=="clip" && inT){
-            Clip c; c.startBeat=t.value(3).toDouble(); c.lenBeat=t.value(4).toDouble(); if(c.lenBeat<=0)c.lenBeat=4;
+            // formato antiguo: clip <color> <activo> <srcBeat> <startBeat> <lenBeat> <fadeIn> <fadeOut> <?> <nombre>
+            // (antes se leían startBeat/lenBeat desplazados una columna -> clips mal colocados y mudos)
+            Clip c; c.color=cur.edge;
+            c.active=(t.value(2).toInt()!=0);
+            c.startBeat=t.value(4).toDouble();
+            c.lenBeat =t.value(5).toDouble(); if(c.lenBeat<=0)c.lenBeat=4;
+            // srcBeat/srcLen se quedan a 0: se reproduce el WAV completo desde startBeat (recuperación segura)
             c.fadeIn=t.value(6).toDouble(); c.fadeOut=t.value(7).toDouble();
-            c.active=(t.value(2).toInt()!=0); c.name=QStringList(t.mid(9)).join(" "); c.color=cur.edge;
+            c.name=QStringList(t.mid(9)).join(" ");
             cur.clips.push_back(c); lastClip=cur.clips.size()-1;
         }
         else if(key=="color" && inT && lastClip>=0) cur.clips[lastClip].color=hexcol(t.value(1));
@@ -180,9 +188,14 @@ inline bool load(Project&P, const QString&path){
             if(p.size()>16) c.loopOn=p.value(16).toInt()!=0;
             if(p.size()>17) c.warpMode=p.value(17);
             if(p.size()>18) c.pan=p.value(18).toDouble();
+            if(p.size()>20){ c.loopA=p.value(19).toDouble(); c.loopB=p.value(20).toDouble(); }
             if(c.lenBeat<=0) c.lenBeat=4; cur.clips.push_back(c); }
         else if(u.startsWith("PEAKS")){ auto p=fields(line);   // cache de onda del ultimo CLIP
             if(!cur.clips.isEmpty()) peaksDecode(cur.clips.last().peaks, p.value(1).toInt(), p.value(2)); }
+        else if(u.startsWith("ONSETS")){ auto p=fields(line);  // transitorios del editor del ultimo CLIP
+            if(!cur.clips.isEmpty()){ QVector<double> os; for(int i=2;i<p.size();++i) os.push_back(p.value(i).toDouble()); cur.clips.last().onsets=os; } }
+        else if(u.startsWith("WMARKS")){ auto p=fields(line);  // marcadores de warp del ultimo CLIP
+            if(!cur.clips.isEmpty()){ QVector<double> ms; for(int i=2;i<p.size();++i) ms.push_back(p.value(i).toDouble()); cur.clips.last().warpMarks=ms; } }
         else if(u.startsWith("TPEAKS")){ auto p=fields(line);  // cache de onda de la ultima TOMA
             if(!cur.takes.isEmpty()) peaksDecode(cur.takes.last().peaks, p.value(1).toInt(), p.value(2)); }
         else if(u.startsWith("COMP")){ auto p=fields(line);

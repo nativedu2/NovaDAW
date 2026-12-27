@@ -144,8 +144,10 @@ public:
     std::function<void(int,bool)> onFreeze;        // congelar(false) / aplanar(true) una pista: lo hace MainWindow (render)
     std::function<void(int)> onCompToClip;         // fusiona el comp en un clip y lo abre en el editor (lo hace MainWindow)
     std::function<void(int,int)> onWarpTake;       // warpea una toma (pista, toma) a la rejilla
+    std::function<void(int)> onWarpAllTakes;       // warpea TODAS las tomas del comp a la rejilla
     std::function<void(int)> onBounceComp;         // vuelca el comp a una pista de audio nueva
     std::function<void(int)> onUnfreeze;           // descongelar una pista
+    std::function<void(int,int)> onOpenEditor;     // doble clic en un clip -> abrirlo en el editor de onda
     void normalizeSelected(){ Clip*c=selClipPtr(); if(!c){ novaStatus("Selecciona un clip para normalizar"); return; }
         if(c->pcm.isEmpty()){ novaStatus("El clip no tiene audio real que normalizar"); return; }
         float mx=0.0001f; for(float v:c->pcm) mx=qMax(mx,std::fabs(v)); float g=0.98f/mx;
@@ -259,6 +261,7 @@ public:
     }
     bool followOn=false;
     void setFollow(bool f){ followOn=f; }
+    double playhead() const { return playheadBeat; }
     void setPlayhead(double beat){ playheadBeat=beat;
         if(followOn){ if(QScrollArea* s=enclosingScroll()){
             int px=beatToX(beat); QScrollBar* hb=s->horizontalScrollBar();
@@ -863,8 +866,9 @@ protected:
             msel.clear();
             selTrack=ct; selClip=cc;
             novaComputeClipPeaks(c);                 // asegura la onda
-            novaEditorWave(c.peaks, c.name);         // y la muestra en el editor
-            novaEditClip()=&c; novaEditorBind();     // liga el panel de clip a este clip
+            novaEditClip()=&c;                       // PRIMERO fija el clip (setClip lo lee para el pcm)
+            novaEditorWave(c.peaks, c.name);         // ahora el editor carga el pcm del clip CORRECTO
+            novaEditorBind();                        // liga el panel de clip a este clip
             // Ctrl+clic o tijera: partir el clip EXACTAMENTE donde está el ratón
             if ((razor || (e->modifiers()&Qt::ControlModifier)) && e->button()==Qt::LeftButton){
                 splitClipAt(ct,cc,xToBeat(e->x())); return; }
@@ -894,9 +898,11 @@ protected:
         int tr; int k=takeLaneAt(e->pos(), tr);
         if (k>=0 && e->button()==Qt::RightButton){           // clic derecho en un carril de toma
             QMenu m; QAction*wa=m.addAction(QString("Warpear toma %1 a la rejilla").arg(k+1));
+            QAction*wall=m.addAction("Warpear TODAS las tomas a la rejilla");
             QAction*ba=m.addAction("Volcar comp a una pista de audio");
             QAction*a=m.exec(e->globalPos());
             if(a==wa){ if(onWarpTake) onWarpTake(tr,k); }
+            else if(a==wall){ if(onWarpAllTakes) onWarpAllTakes(tr); }
             else if(a==ba){ if(onBounceComp) onBounceComp(tr); }
             return;
         }
@@ -986,10 +992,10 @@ protected:
             return;
         }
         int ct,cc;
-        if (clipAt(e->pos(),ct,cc)>=0){                  // doble clic en clip -> renombrar
-            if(onBeforeEdit) onBeforeEdit();
-            bool ok; QString s=QInputDialog::getText(this,"Renombrar clip","Nombre:",QLineEdit::Normal,P->tracks[ct].clips[cc].name,&ok);
-            if(ok){ P->tracks[ct].clips[cc].name=s; update(); } return;
+        if (clipAt(e->pos(),ct,cc)>=0){                  // doble clic en clip -> ABRIR EN EL EDITOR
+            selTrack=ct; selClip=cc; update();
+            if(onOpenEditor) onOpenEditor(ct,cc);
+            return;                                      // (renombrar sigue en el men\u00FA de clic derecho)
         }
         for (int i=0;i<P->tracks.size();++i){
             if (isHidden(i)) continue;

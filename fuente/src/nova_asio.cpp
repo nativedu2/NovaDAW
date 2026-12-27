@@ -213,6 +213,7 @@ extern "C" int nova_asio_is_running(void){ return g_iasio!=NULL; }
 extern "C" const char* nova_asio_active_name(void){ return (g_active>=0&&g_active<g_ndrv)?g_drv[g_active].name:""; }
 extern "C" int nova_asio_buffer_frames(void){ return (int)g_bufFrames; }
 extern "C" int nova_asio_total_latency_frames(void){ return (int)(g_latIn+g_latOut); }  /* round-trip entrada+salida */
+extern "C" int nova_asio_output_latency_frames(void){ return (int)g_latOut; }            /* latencia de salida (para el cursor) */
 extern "C" int nova_asio_rec_active(void){ return g_recArm; }
 extern "C" int nova_asio_inputs(void){ return g_useIn; }
 extern "C" float nova_asio_rec_level(void){ return g_recLevel; }
@@ -342,6 +343,7 @@ extern "C" int  nova_asio_is_running(void){ return 0; }
 extern "C" const char* nova_asio_active_name(void){ return ""; }
 extern "C" int  nova_asio_buffer_frames(void){ return 0; }
 extern "C" int  nova_asio_total_latency_frames(void){ return 0; }
+extern "C" int  nova_asio_output_latency_frames(void){ return 0; }
 extern "C" int  nova_asio_control_panel(int){ return 0; }
 extern "C" int  nova_asio_rec_start(void){ return 0; }
 extern "C" int  nova_asio_rec_stop(float** pcm,int* frames,int* ch){ if(pcm)*pcm=NULL; if(frames)*frames=0; if(ch)*ch=2; return 0; }

@@ -217,16 +217,23 @@ public:
         toU16(d.name, info.title, 128);
         toU16(d.name, info.shortTitle, 128);
         toU16(d.unit?d.unit:"", info.units, 128);
-        info.stepCount=0;
+        info.stepCount = d.labels ? (int32)(d.max - d.min) : 0;   /* selector = pasos discretos */
         info.defaultNormalizedValue=paramNorm(d, d.def);
         info.unitId=0; /* kRootUnitId */
         info.flags=ParameterInfo::kCanAutomate;
+        if(d.labels) info.flags |= ParameterInfo::kIsList;
         return kResultTrue;
     }
     tresult PLUGIN_API getParamStringByValue(ParamID id, ParamValue norm, String128 str) SMTG_OVERRIDE {
         if(id>=(ParamID)D->nparams) return kInvalidArgument;
-        double plain=paramPlain(D->params[id], norm);
+        const NovaParamDef& d=D->params[id];
+        double plain=paramPlain(d, norm);
         char buf[64];
+        if(d.labels){                                   /* selector con nombres (preset/estilo) */
+            int n=(int)(d.max-d.min+1); int idx=(int)(plain-d.min+0.5);
+            if(idx<0)idx=0; if(idx>=n)idx=n-1;
+            toU16(d.labels[idx], str, 128); return kResultTrue;
+        }
         if(fabs(plain)>=100) snprintf(buf,sizeof buf,"%.0f",plain);
         else if(fabs(plain)>=10) snprintf(buf,sizeof buf,"%.1f",plain);
         else snprintf(buf,sizeof buf,"%.2f",plain);

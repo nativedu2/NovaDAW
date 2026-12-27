@@ -5,6 +5,14 @@ Historial de cambios del proyecto. La descarga está siempre en
 
 ---
 
+## v4.92 — Recorte de loop en el editor, retornos y presets afinados
+
+- **Recortar y hacer loop desde el editor de clips**: sobre la onda aparecen dos **asas azules** (izquierda y derecha) que arrastras hacia dentro para elegir el tramo; lo de fuera se oscurece y una etiqueta muestra su longitud en pulsos. Tres botones nuevos en la barra del editor: **Loop** (reproduce solo el tramo), **Recortar al tramo** (deja el clip con ese tramo y recalcula la onda) y **Todo el clip**. El tramo se guarda en el clip y en el proyecto `.ndaw`. (También `Shift`+arrastre para dibujar un tramo nuevo.)
+- **Pistas de retorno arregladas**: los efectos de los retornos suenan en la mezcla normal; ya no hace falta poner el retorno en solo para oírlos.
+- **Presets de voz y guitarra afinados** para no producir siseo/sobresaturación, con tope de agudos dinámico en NovaMiGuitarra.
+- **Nuevos plugins** de canal: **NovaMiVoz** y **NovaMiGuitarra**, y familia de efectos estilo NI enriquecida (NovaRaum con difusión/anchura/congelar, etc.).
+- **Página de tutorial** con capturas reales de la aplicación: [`tutorial.html`](tutorial.html).
+
 ## v4.91 — Warp con marcadores (Ableton) y cursor en el editor
 
 - **Warp con marcadores** en el editor de onda: franja superior con marcadores; doble clic crea uno, arrástralo a la rejilla y el audio se estira con Rubber Band (modo Complex). Pseudomarcador gris sobre los transitorios. Botones *Warp → rejilla* y *Deshacer warp*.

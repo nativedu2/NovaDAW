@@ -1,0 +1,263 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tutorial de NovaDAW3 — guía con imágenes paso a paso</title>
+<meta name="description" content="Tutorial completo de NovaDAW3: instalación, grabación, el editor de audio con recorte de loop, warp, mezclador con retornos, lanzador de clips, plugins VST3 propios e IA (stems y audio→MIDI). Con capturas reales de la aplicación.">
+<style>
+  :root{
+    --bg:#0e0e10; --bg2:#141417; --card:#17171b; --line:#2a2a30;
+    --txt:#e9e9ec; --dim:#a0a0a8; --gold:#f5c400; --gold2:#ffd84d;
+    --violet:#7b4df0; --blue:#4a9eff; --green:#4fd38a;
+  }
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  body{margin:0;font-family:-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+       background:var(--bg);color:var(--txt);line-height:1.65;-webkit-font-smoothing:antialiased}
+  a{color:var(--gold2);text-decoration:none}
+  a:hover{text-decoration:underline}
+  .wrap{max-width:1040px;margin:0 auto;padding:0 20px}
+  code{background:#0a0a0c;border:1px solid var(--line);border-radius:5px;padding:1px 6px;font-size:.92em;color:#ffe68a}
+  kbd{background:#202026;border:1px solid var(--line);border-bottom-width:2px;border-radius:5px;padding:1px 7px;font-size:.85em;font-family:inherit}
+
+  /* top nav */
+  .nav{position:sticky;top:0;z-index:30;background:rgba(14,14,16,.86);backdrop-filter:blur(10px);border-bottom:1px solid var(--line)}
+  .nav .wrap{display:flex;align-items:center;gap:16px;padding:12px 20px}
+  .nav .brand{display:flex;align-items:center;gap:10px;font-weight:800;letter-spacing:.02em}
+  .nav .brand .dot{width:10px;height:10px;border-radius:50%;background:var(--gold);box-shadow:0 0 14px var(--gold)}
+  .nav .links{margin-left:auto;display:flex;gap:18px;flex-wrap:wrap;font-size:14px}
+  .nav .links a{color:var(--dim)} .nav .links a:hover{color:var(--txt);text-decoration:none}
+
+  /* hero */
+  .hero{position:relative;overflow:hidden;border-bottom:1px solid var(--line);
+    background:radial-gradient(1100px 440px at 50% -12%, rgba(123,77,240,.20), transparent 60%),
+               radial-gradient(800px 360px at 82% 0%, rgba(245,196,0,.10), transparent 60%),var(--bg)}
+  .hero .wrap{padding:54px 20px 38px}
+  .eyebrow{font-size:13px;letter-spacing:.16em;color:var(--dim);font-weight:700;text-transform:uppercase}
+  h1{font-size:clamp(30px,5.4vw,52px);margin:12px 0 10px;letter-spacing:-.02em;font-weight:800}
+  h1 .fx{background:linear-gradient(90deg,var(--gold),var(--gold2));-webkit-background-clip:text;background-clip:text;color:transparent}
+  .hero p{font-size:clamp(16px,2.2vw,20px);color:var(--dim);max-width:760px;margin:0}
+  .cta{display:flex;gap:12px;flex-wrap:wrap;margin-top:22px}
+  .btn{display:inline-block;padding:13px 24px;border-radius:12px;font-weight:700;font-size:15px}
+  .btn.primary{background:linear-gradient(180deg,var(--gold2),var(--gold));color:#161300;box-shadow:0 10px 30px rgba(245,196,0,.25)}
+  .btn.primary:hover{text-decoration:none;filter:brightness(1.05)}
+  .btn.ghost{border:1px solid var(--line);color:var(--txt);background:var(--bg2)}
+  .btn.ghost:hover{text-decoration:none;border-color:var(--gold)}
+
+  /* layout: toc + content */
+  .cols{display:grid;grid-template-columns:230px 1fr;gap:38px;padding:40px 0}
+  .toc{position:sticky;top:74px;align-self:start;font-size:14px}
+  .toc h4{margin:0 0 10px;color:var(--dim);font-size:12px;letter-spacing:.12em;text-transform:uppercase}
+  .toc ol{list-style:none;margin:0;padding:0;counter-reset:s}
+  .toc li{margin:0}
+  .toc a{display:block;padding:7px 10px;border-left:2px solid var(--line);color:var(--dim);border-radius:0 6px 6px 0}
+  .toc a:hover{color:var(--txt);border-left-color:var(--gold);background:var(--bg2);text-decoration:none}
+  @media(max-width:860px){ .cols{grid-template-columns:1fr} .toc{display:none} }
+
+  /* steps */
+  .step{scroll-margin-top:76px;padding:30px 0;border-top:1px solid var(--line)}
+  .step:first-child{border-top:none}
+  .step .n{display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;border-radius:9px;
+    background:linear-gradient(180deg,var(--gold2),var(--gold));color:#161300;font-weight:800;font-size:15px;margin-right:10px}
+  .step h2{display:flex;align-items:center;font-size:clamp(21px,3vw,28px);margin:0 0 10px;letter-spacing:-.01em}
+  .step p{color:#cfcfd4;margin:0 0 14px}
+  .step ul{color:#cfcfd4;margin:0 0 14px;padding-left:20px}
+  .step li{margin:6px 0}
+  figure{margin:18px 0;border:1px solid var(--line);border-radius:12px;overflow:hidden;background:#000;
+    box-shadow:0 24px 60px rgba(0,0,0,.45)}
+  figure img{display:block;width:100%}
+  figcaption{padding:10px 14px;color:var(--dim);font-size:13.5px;background:var(--card);border-top:1px solid var(--line)}
+  .tip{background:linear-gradient(180deg,rgba(123,77,240,.10),rgba(123,77,240,.03));
+    border:1px solid #33264d;border-left:3px solid var(--violet);border-radius:10px;padding:13px 16px;margin:16px 0;color:#d7d2ea;font-size:14.5px}
+  .tip b{color:#c3b2ff}
+  .highlight{border:1px solid #2d4a2f;border-left:3px solid var(--green);background:linear-gradient(180deg,rgba(79,211,138,.09),rgba(79,211,138,.02));
+    border-radius:10px;padding:13px 16px;margin:16px 0;color:#cfe9d7;font-size:14.5px}
+  .highlight b{color:var(--green)}
+
+  /* plugin gallery */
+  .plugs{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:14px;margin:18px 0}
+  .plugs figure{margin:0}
+  .plugs figcaption{font-size:12.5px}
+  .chips{display:flex;flex-wrap:wrap;gap:7px;margin:14px 0}
+  .chip{font-size:12.5px;color:var(--dim);border:1px solid var(--line);border-radius:999px;padding:4px 11px;background:var(--bg2)}
+
+  footer{border-top:1px solid var(--line);padding:34px 0;color:var(--dim);font-size:13.5px;text-align:center}
+</style>
+</head>
+<body>
+
+<nav class="nav"><div class="wrap">
+  <span class="brand"><span class="dot"></span> NovaDAW3</span>
+  <span class="links">
+    <a href="index.html">Inicio</a>
+    <a href="#descarga">Descargar</a>
+    <a href="#editor">Editor</a>
+    <a href="#plugins">Plugins</a>
+    <a href="#ia">IA</a>
+    <a href="https://github.com/nativedu2/NovaDAW">GitHub</a>
+  </span>
+</div></nav>
+
+<header class="hero"><div class="wrap">
+  <div class="eyebrow">Guía paso a paso · con capturas reales</div>
+  <h1>Aprende <span class="fx">NovaDAW3</span> en diez pasos</h1>
+  <p>De la instalación a tu primera mezcla: el navegador y las pistas, grabación y comping, el editor de audio con <b>recorte de loop</b>, warp, el mezclador con retornos, el lanzador de clips, los plugins VST3 propios y la IA opcional (stems y audio→MIDI).</p>
+  <div class="cta">
+    <a class="btn primary" href="#descarga">Empezar</a>
+    <a class="btn ghost" href="descargas/NovaDAW3/NovaDAW3-Instalador-Completo-con-Fuentes.exe">Descargar instalador completo</a>
+  </div>
+</div></header>
+
+<div class="wrap cols">
+
+  <aside class="toc">
+    <h4>Contenido</h4>
+    <ol>
+      <li><a href="#descarga">1 · Instalación</a></li>
+      <li><a href="#vista">2 · La vista principal</a></li>
+      <li><a href="#navegador">3 · Navegador y pistas</a></li>
+      <li><a href="#grabar">4 · Clips y comping</a></li>
+      <li><a href="#editor">5 · Editor de audio</a></li>
+      <li><a href="#loop">6 · Recortar y hacer loop</a></li>
+      <li><a href="#warp">7 · Warp y transitorios</a></li>
+      <li><a href="#mezclador">8 · Mezclador y retornos</a></li>
+      <li><a href="#lanzador">9 · Lanzador de clips</a></li>
+      <li><a href="#plugins">10 · Plugins VST3</a></li>
+      <li><a href="#ia">Extra · IA</a></li>
+    </ol>
+  </aside>
+
+  <main>
+
+    <section class="step" id="descarga">
+      <h2><span class="n">1</span> Instalación</h2>
+      <p>Descarga el <b>instalador completo</b>. En una sola ejecución deja listo todo: el programa, los plugins VST3, las herramientas de IA y, si lo quieres, el código fuente completo.</p>
+      <ul>
+        <li><b>NovaDAW3-Instalador-Completo-con-Fuentes.exe</b> — programa + plugins + IA + fuentes + documentación.</li>
+        <li>Instala los plugins en <code>C:\Program Files\Common Files\VST3</code>, visibles en cualquier DAW.</li>
+        <li>No necesita conexión ni cuentas. Windows 10/11 de 64 bits.</li>
+      </ul>
+      <div class="tip"><b>Nota:</b> si Windows SmartScreen avisa de un editor desconocido, pulsa <kbd>Más información → Ejecutar de todas formas</kbd>. El instalador va firmado por 43AYE3 (certificado en <code>descargas/</code>).</div>
+      <div class="cta">
+        <a class="btn primary" href="descargas/NovaDAW3/NovaDAW3-Instalador-Completo-con-Fuentes.exe">Instalador completo (con fuentes)</a>
+        <a class="btn ghost" href="descargas/NovaDAW3/NovaDAW3-Plugins-Instalador.zip">Solo plugins</a>
+      </div>
+    </section>
+
+    <section class="step" id="vista">
+      <h2><span class="n">2</span> La vista principal</h2>
+      <p>Al abrir verás el <b>arreglo</b>: el transporte arriba, el navegador a la izquierda, las pistas con sus ondas en el centro y, abajo, el panel de dispositivos. Es el flujo de trabajo de un estudio profesional, en una sola ventana.</p>
+      <figure>
+        <img src="img/novadaw3/01-arreglo.png" alt="Vista de arreglo de NovaDAW3 con pistas, ondas, automatización y rack de plugins">
+        <figcaption>Arreglo con comping por tomas, grupos (DEFINITIVA, VOCES), automatización de volumen en curva y el rack de plugins de la pista seleccionada.</figcaption>
+      </figure>
+      <div class="chips">
+        <span class="chip">Transporte y tempo</span><span class="chip">Pistas de audio e instrumento</span>
+        <span class="chip">Grupos plegables</span><span class="chip">Automatización Bézier</span><span class="chip">Rack de dispositivos</span>
+      </div>
+    </section>
+
+    <section class="step" id="navegador">
+      <h2><span class="n">3</span> Navegador y pistas</h2>
+      <p>El navegador de la izquierda organiza tus sonidos, instrumentos, efectos, envolventes, plugins y plantillas. Arrastra cualquier elemento a una pista para usarlo. Cada cabecera de pista lleva entrada, salida, armado, silencio y solo.</p>
+      <ul>
+        <li>Categorías: Sonidos, Baterías, Instrumentos, Efectos de audio, Efectos MIDI, Plugins, Clips…</li>
+        <li>Pulsa <kbd>+ Añadir carpeta</kbd> para incluir tus propias muestras.</li>
+      </ul>
+    </section>
+
+    <section class="step" id="grabar">
+      <h2><span class="n">4</span> Clips y comping</h2>
+      <p>Graba varias tomas sobre la misma pista y NovaDAW las guarda como <b>comp</b>: eliges el mejor tramo de cada toma y el arreglo lo monta sin duplicar audio. Arrastra el borde de un clip para alargarlo o acortarlo, y usa la tijera para partirlo.</p>
+      <div class="tip"><b>Truco:</b> mantén <kbd>Ctrl</kbd> y haz clic sobre un clip para partirlo exactamente donde está el ratón.</div>
+    </section>
+
+    <section class="step" id="editor">
+      <h2><span class="n">5</span> Editor de audio</h2>
+      <p>Haz clic en un clip para abrirlo en la pestaña <b>Editor</b>. Verás su onda a alta resolución, con zoom (rueda), desplazamiento (arrastre con el botón central) y los controles de clip a la izquierda: transposición, afinado fino, ganancia, panorama y modo de warp.</p>
+      <figure>
+        <img src="img/novadaw3/02-editor-audio.png" alt="Editor de audio de NovaDAW3 mostrando la onda del clip">
+        <figcaption>El editor carga el audio real del clip. La barra inferior reúne las acciones: Normalizar, Invertir, Loop, Recortar al tramo, Encajar tempo y la rejilla de warp.</figcaption>
+      </figure>
+    </section>
+
+    <section class="step" id="loop">
+      <h2><span class="n">6</span> Recortar y hacer loop en el editor</h2>
+      <p>Esta es la forma de quedarte solo con el trozo que te interesa. Sobre la onda aparecen dos <b>asas azules</b>, una a cada lado. Arrástralas hacia dentro para recortar por la izquierda y por la derecha: lo que queda fuera se oscurece y una etiqueta te dice la longitud del tramo en pulsos.</p>
+      <figure>
+        <img src="img/novadaw3/06-editor-loop.png" alt="Editor con las asas de recorte izquierda y derecha delimitando un tramo de loop">
+        <figcaption>Asas de recorte izquierda/derecha delimitando el tramo. Lo de fuera queda atenuado; la etiqueta superior muestra la longitud (p. ej. «33.05 pulsos»).</figcaption>
+      </figure>
+      <div class="highlight"><b>Tres botones, tres acciones:</b>
+        <ul style="margin:8px 0 0">
+          <li><b>Loop</b> — reproduce en bucle solo el tramo elegido (loop del editor, no del arreglo).</li>
+          <li><b>Recortar al tramo</b> — deja el clip permanentemente con ese tramo (recorta el audio y recalcula la onda).</li>
+          <li><b>Todo el clip</b> — devuelve las asas a los extremos.</li>
+        </ul>
+      </div>
+      <div class="tip"><b>Se guarda contigo:</b> el tramo queda memorizado en el clip y en el proyecto <code>.ndaw</code>, así que sigue ahí al cambiar de clip o reabrir el proyecto. También puedes dibujar un tramo nuevo con <kbd>Shift</kbd> + arrastre sobre la onda.</div>
+    </section>
+
+    <section class="step" id="warp">
+      <h2><span class="n">7</span> Warp y transitorios</h2>
+      <p>Pulsa <b>Detectar ataques</b> para que NovaDAW encuentre los transitorios, y <b>Warp → rejilla</b> para estirar el audio y que cada golpe caiga en el compás. La franja superior del editor lleva los marcadores de warp estilo Ableton: arrástralos para anclar un punto del audio a un sitio del compás. Modos: Beats, Tones, Texture, Re-Pitch, Complex y Complex Pro.</p>
+    </section>
+
+    <section class="step" id="mezclador">
+      <h2><span class="n">8</span> Mezclador y pistas de retorno</h2>
+      <p>La pestaña <b>Mezclador</b> muestra todas las pistas como canales de consola: entrada, salida, envíos A/B, panorama, fader y vúmetro, con el Master y el crossfader a la derecha.</p>
+      <figure>
+        <img src="img/novadaw3/03-mezclador.png" alt="Mezclador de NovaDAW3 con canales, envíos, retornos A/B y master">
+        <figcaption>Consola completa con envíos a los retornos A y B y el bus Master con crossfader.</figcaption>
+      </figure>
+      <div class="highlight"><b>Retornos arreglados:</b> los efectos de las pistas de retorno ahora suenan en la mezcla normal; ya no hace falta poner el retorno en solo para oírlos.</div>
+    </section>
+
+    <section class="step" id="lanzador">
+      <h2><span class="n">9</span> Lanzador de clips</h2>
+      <p>El botón <b>Lanzador</b> cambia a la vista de sesión: una rejilla de clips por pista que disparas en directo, como en un set. Cada columna tiene su botón <b>Detener</b> y el mezclador queda debajo para controlar niveles mientras tocas.</p>
+      <figure>
+        <img src="img/novadaw3/04-lanzador.png" alt="Lanzador de clips (vista de sesión) de NovaDAW3 con el mezclador debajo">
+        <figcaption>Vista de sesión: rejilla de clips por pista para interpretación en directo, con el mezclador integrado.</figcaption>
+      </figure>
+    </section>
+
+    <section class="step" id="plugins">
+      <h2><span class="n">10</span> Plugins VST3 propios</h2>
+      <p>NovaDAW incluye una colección de plugins VST3 diseñados a juego, con gráficas animadas, parámetros estructurados y muchos presets (incluidos presets afinados para voz y para guitarra). Funcionan dentro de NovaDAW y en cualquier otra DAW.</p>
+      <div class="plugs">
+        <figure><img src="img/NovaTune.png" alt="NovaAfina — afinador automático de voz"><figcaption>NovaAfina — afinación automática con gráfica de tono</figcaption></figure>
+        <figure><img src="img/NovaGranReal.png" alt="NovaGranReal — reverb"><figcaption>NovaGranReal — reverberación de sala</figcaption></figure>
+        <figure><img src="img/NovaFuego.png" alt="NovaFuego — saturación"><figcaption>NovaFuego — saturación y carácter</figcaption></figure>
+        <figure><img src="img/NovaValvula.png" alt="NovaVálvula — compresión"><figcaption>NovaVálvula — compresión de válvula</figcaption></figure>
+        <figure><img src="img/NovaEco.png" alt="NovaEco — delay"><figcaption>NovaEco — eco / delay</figcaption></figure>
+        <figure><img src="img/NovaSala.png" alt="NovaSala — ambiente"><figcaption>NovaSala — ambiente y espacio</figcaption></figure>
+      </div>
+      <div class="tip"><b>Presets:</b> cada plugin trae presets de fábrica y te deja <b>guardar y cargar los tuyos</b>. Los de voz y guitarra están afinados para sonar limpios desde el primer momento.</div>
+    </section>
+
+    <section class="step" id="ia">
+      <h2><span class="n">★</span> Extra · Herramientas de IA</h2>
+      <p>De forma opcional, NovaDAW integra dos utilidades de IA que corren en tu propio PC:</p>
+      <ul>
+        <li><b>Separación de stems</b> — divide una mezcla en voz, batería, bajo y resto.</li>
+        <li><b>Audio → MIDI</b> — transcribe una grabación a notas MIDI editables.</li>
+      </ul>
+      <p>El instalador deja los scripts y el <code>instalar_IA.bat</code> preparados; la primera vez descargan sus dependencias. Requiere Python; una GPU acelera el proceso pero no es imprescindible.</p>
+      <div class="cta">
+        <a class="btn primary" href="descargas/NovaDAW3/NovaDAW3-Instalador-Completo-con-Fuentes.exe">Descargar NovaDAW3 completo</a>
+        <a class="btn ghost" href="https://github.com/nativedu2/NovaDAW">Ver el código en GitHub</a>
+      </div>
+    </section>
+
+  </main>
+</div>
+
+<footer>
+  NovaDAW3 · estación de audio digital libre para Windows · hecho con Qt y un motor de audio en C.
+  <br>Código y descargas en <a href="https://github.com/nativedu2/NovaDAW">github.com/nativedu2/NovaDAW</a>.
+</footer>
+
+</body>
+</html>

@@ -450,12 +450,19 @@ void nova_render(NovaEngine*e,float*out,int nframes){
     float *sc=e->scratch;
     memset(e->busA,0,sizeof(float)*nframes*2);   /* buses de retorno a cero */
     memset(e->busB,0,sizeof(float)*nframes*2);
+    /* ¿hay un retorno A/B en solo? (para dejar que sus fuentes lo alimenten) */
+    int soloRetA=0, soloRetB=0;
+    for(int t=0;t<e->ntracks;t++){ Track*rt=&e->tracks[t];
+        if(rt->busRole==1 && rt->solo) soloRetA=1; if(rt->busRole==2 && rt->solo) soloRetB=1; }
     for(int t=0;t<e->ntracks;t++){
         Track*tr=&e->tracks[t];
         tr->level=0;
         if(tr->busRole) continue;                /* los retornos se procesan en la 2a pasada */
-        int audible = !tr->mute && (!e->anySolo || tr->solo);
-        if(!audible) continue;
+        if(tr->mute) continue;                    /* muteado: ni seco ni envios */
+        int dryAud   = (!e->anySolo || tr->solo); /* suena en seco al master */
+        int sendAudA = (!e->anySolo || tr->solo || (tr->sendA>0.0001f && soloRetA));
+        int sendAudB = (!e->anySolo || tr->solo || (tr->sendB>0.0001f && soloRetB));
+        if(!dryAud && !sendAudA && !sendAudB) continue;   /* nada que aportar */
         memset(sc,0,sizeof(float)*nframes*2);
         float tpk=0;
         /* clips -> scratch (seco, centrado) */
@@ -498,23 +505,23 @@ void nova_render(NovaEngine*e,float*out,int nframes){
         for(int k=0;k<tr->nfx;k++) nova_fx_process(&tr->fx[k],sc,nframes,e->sr);
         /* post-FX por pista (plugins CLAP, procesados en la capa C++) */
         if(e->trackFxCb) e->trackFxCb(e->trackFxUd, t, sc, nframes, e->sr);
-        /* ganancia + pan -> master */
+        /* ganancia + pan -> master (solo si suena en seco) */
         float pan=tr->pan;
         float gl=tr->gain*cosf(pan*1.5708f);
         float gr=tr->gain*sinf(pan*1.5708f);
-        for(int n=0;n<nframes;n++){ out[n*2]+=sc[n*2]*gl; out[n*2+1]+=sc[n*2+1]*gr; }
-        tr->level=tpk*tr->gain;
+        if(dryAud){ for(int n=0;n<nframes;n++){ out[n*2]+=sc[n*2]*gl; out[n*2+1]+=sc[n*2+1]*gr; }
+            tr->level=tpk*tr->gain; }
         /* envios a los buses de retorno (post-fader por defecto; pre-fader si sendPre) */
-        if(tr->sendA>0.0001f){ if(tr->sendPre) for(int n=0;n<nframes;n++){ e->busA[n*2]+=sc[n*2]*tr->sendA; e->busA[n*2+1]+=sc[n*2+1]*tr->sendA; }
+        if(sendAudA && tr->sendA>0.0001f){ if(tr->sendPre) for(int n=0;n<nframes;n++){ e->busA[n*2]+=sc[n*2]*tr->sendA; e->busA[n*2+1]+=sc[n*2+1]*tr->sendA; }
             else for(int n=0;n<nframes;n++){ e->busA[n*2]+=sc[n*2]*gl*tr->sendA; e->busA[n*2+1]+=sc[n*2+1]*gr*tr->sendA; } }
-        if(tr->sendB>0.0001f){ if(tr->sendPre) for(int n=0;n<nframes;n++){ e->busB[n*2]+=sc[n*2]*tr->sendB; e->busB[n*2+1]+=sc[n*2+1]*tr->sendB; }
+        if(sendAudB && tr->sendB>0.0001f){ if(tr->sendPre) for(int n=0;n<nframes;n++){ e->busB[n*2]+=sc[n*2]*tr->sendB; e->busB[n*2+1]+=sc[n*2+1]*tr->sendB; }
             else for(int n=0;n<nframes;n++){ e->busB[n*2]+=sc[n*2]*gl*tr->sendB; e->busB[n*2+1]+=sc[n*2+1]*gr*tr->sendB; } }
     }
     /* --- 2a pasada: pistas de RETORNO (procesan el bus con sus FX y fader) --- */
     for(int t=0;t<e->ntracks;t++){
         Track*tr=&e->tracks[t];
         if(!tr->busRole) continue;
-        int audible = !tr->mute && (!e->anySolo || tr->solo);
+        int audible = !tr->mute;                 /* retornos SOLO-SAFE: suenan siempre su bus */
         if(!audible){ tr->level=0; continue; }
         float* bus = (tr->busRole==1)? e->busA : e->busB;
         memcpy(sc, bus, sizeof(float)*nframes*2);
