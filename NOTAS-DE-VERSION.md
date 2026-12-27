@@ -5,6 +5,11 @@ Historial de cambios del proyecto. La descarga está siempre en
 
 ---
 
+## v4.93 — NovaTonalidad: detector del tono de la canción
+
+- **Nuevo plugin NovaTonalidad**: encuentra la tonalidad de una canción (24: 12 mayores + 12 menores). Analiza el audio con un banco Goertzel afinado a las notas, calcula el cromagrama y lo correla con los perfiles de Krumhansl-Schmuckler. Editor dedicado con la tonalidad grande, la relativa y el código Camelot, barra de confianza y cromagrama de 12 barras en vivo; controles de Estabilidad y Reiniciar. Es un analizador: el audio pasa intacto.
+- **Framework de plugins**: nuevo hook opcional `poll()` para que un plugin publique valores de solo lectura (como el resultado de un analizador) que la interfaz lee en vivo.
+
 ## v4.92 — Recorte de loop en el editor, retornos y presets afinados
 
 - **Recortar y hacer loop desde el editor de clips**: sobre la onda aparecen dos **asas azules** (izquierda y derecha) que arrastras hacia dentro para elegir el tramo; lo de fuera se oscurece y una etiqueta muestra su longitud en pulsos. Tres botones nuevos en la barra del editor: **Loop** (reproduce solo el tramo), **Recortar al tramo** (deja el clip con ese tramo y recalcula la onda) y **Todo el clip**. El tramo se guarda en el clip y en el proyecto `.ndaw`. (También `Shift`+arrastre para dibujar un tramo nuevo.)

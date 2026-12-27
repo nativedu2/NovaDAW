@@ -201,6 +201,8 @@ public:
         if(!iL){ iL=oL; iR=oR; }
         if(dsp && D->process) D->process(dsp, iL, iR, oL, oR, n, pplainBuf.data());
         else { if(oL!=iL) memcpy(oL,iL,n*sizeof(float)); if(oR!=iR) memcpy(oR,iR,n*sizeof(float)); }
+        /* el plugin publica valores de solo lectura (analizadores) en pnorm */
+        if(dsp && D->poll) D->poll(dsp, pnorm.data(), D->nparams);
         if(data.outputs) data.outputs[0].silenceFlags=0;
         return kResultOk;
     }

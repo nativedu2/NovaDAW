@@ -53,6 +53,7 @@ inline QColor novaPluginAccent(const QString& n){
     if(s.contains("pultec"))   return QColor(0xd8,0xc0,0x55);
     if(s.contains("glue"))     return QColor(0x7f,0xa8,0xe0);
     if(s.contains("sidechain"))return QColor(0xe0,0x6a,0xc0);
+    if(s.contains("tonalidad")||s.contains("keyfind")) return QColor(0x5a,0xc8,0xff);
     if(s.contains("tune"))     return QColor(0xb0,0x8c,0xff);
     if(s.contains("acust"))    return QColor(0xe6,0xa8,0x55);
     if(s.contains("electr"))   return QColor(0xff,0x7a,0x45);
@@ -73,6 +74,7 @@ inline QColor novaPluginAccent(const QString& n){
 }
 // Subtítulo coherente por plugin (para la cabecera del editor).
 inline QString novaPluginSubtitle(const QString& n){ QString s=n.toLower();
+    if(s.contains("tonalidad")||s.contains("keyfind")) return "DETECTOR DE TONALIDAD \u00b7 CROMAGRAMA + KRUMHANSL";
     if(s.contains("fet"))      return "COMPRESOR FET \u00b7 ESTILO 1176";
     if(s.contains("opto"))     return "COMPRESOR \u00d3PTICO \u00b7 ESTILO LA-2A";
     if(s.contains("pultec"))   return "ECUALIZADOR PASIVO \u00b7 ESTILO PULTEC";
@@ -997,12 +999,91 @@ inline QVector<NovaPreset> novaPresetsFor(const QString& pn){
     return R;
 }
 
+// ====== Editor dedicado del detector de tonalidad (NovaTonalidad) ======
+// Vista de analizador: lee en vivo P_KEY(2), P_CONF(3) y el cromagrama C0..C11(4..15),
+// que la DSP publica via poll(). Controles de entrada: Estabilidad y Reiniciar.
+class KeyFace : public QWidget {
+public:
+    QColor accent; QString keyText="\u2014"; QString keyAlt=""; double conf=0; double ch[12];
+    double animT=0; QTimer animTimer;
+    KeyFace(QColor a,QWidget* p=nullptr):QWidget(p),accent(a){
+        for(int i=0;i<12;i++)ch[i]=0;
+        setMinimumHeight(320);
+        QObject::connect(&animTimer,&QTimer::timeout,this,[this]{ animT+=0.033; if(animT>1e6)animT=0; update(); });
+        animTimer.start(33);
+    }
+    void paintEvent(QPaintEvent*) override {
+        QPainter g(this); g.setRenderHint(QPainter::Antialiasing);
+        int W=width(),H=height();
+        // fondo con leve degradado
+        QLinearGradient bg(0,0,0,H); bg.setColorAt(0,QColor(0x14,0x16,0x1c)); bg.setColorAt(1,QColor(0x0d,0x0e,0x12));
+        g.fillRect(rect(),bg);
+        // --- panel izquierdo: tonalidad grande + confianza ---
+        int lw=W*0.46; QRectF lp(14,14,lw-20,H-28);
+        g.setPen(QPen(QColor(accent.red(),accent.green(),accent.blue(),80),1));
+        g.setBrush(QColor(0x10,0x12,0x18)); g.drawRoundedRect(lp,12,12);
+        g.setPen(QColor(0x7a,0x7a,0x88)); g.setFont(QFont("",9,QFont::Bold));
+        g.drawText(QRectF(lp.x()+16,lp.y()+12,lp.width()-32,16),Qt::AlignLeft,"TONALIDAD DETECTADA");
+        // texto grande
+        QFont big("",40,QFont::Black); g.setFont(big);
+        QColor glow=accent.lighter(120);
+        g.setPen(glow);
+        g.drawText(QRectF(lp.x()+16,lp.y()+30,lp.width()-32,70),Qt::AlignLeft|Qt::AlignVCenter,keyText);
+        // relativo / Camelot
+        g.setFont(QFont("",11)); g.setPen(QColor(0x9a,0x9a,0xa8));
+        g.drawText(QRectF(lp.x()+16,lp.y()+104,lp.width()-32,20),Qt::AlignLeft,keyAlt);
+        // barra de confianza
+        double cy=lp.bottom()-54;
+        g.setFont(QFont("",9,QFont::Bold)); g.setPen(QColor(0x7a,0x7a,0x88));
+        g.drawText(QRectF(lp.x()+16,cy-18,200,16),Qt::AlignLeft,QString("CONFIANZA  %1%").arg((int)(conf*100)));
+        QRectF cb(lp.x()+16,cy,lp.width()-32,14);
+        g.setBrush(QColor(0x22,0x24,0x2c)); g.setPen(Qt::NoPen); g.drawRoundedRect(cb,7,7);
+        QRectF cf(cb.x(),cb.y(),cb.width()*qBound(0.0,conf,1.0),cb.height());
+        QLinearGradient cg(cf.topLeft(),cf.topRight()); cg.setColorAt(0,accent.darker(120)); cg.setColorAt(1,accent.lighter(130));
+        g.setBrush(cg); g.drawRoundedRect(cf,7,7);
+        // --- panel derecho: cromagrama (12 barras) ---
+        int rx=lw+6, rw=W-rx-14; QRectF rp(rx,14,rw,H-28);
+        g.setPen(QPen(QColor(accent.red(),accent.green(),accent.blue(),60),1));
+        g.setBrush(QColor(0x10,0x12,0x18)); g.drawRoundedRect(rp,12,12);
+        g.setPen(QColor(0x7a,0x7a,0x88)); g.setFont(QFont("",9,QFont::Bold));
+        g.drawText(QRectF(rp.x()+14,rp.y()+10,rp.width()-28,16),Qt::AlignLeft,"CROMAGRAMA");
+        const char* nn[12]={"Do","Do#","Re","Re#","Mi","Fa","Fa#","Sol","Sol#","La","La#","Si"};
+        // resalta la tonica detectada
+        int tonic=-1; { // deducir tonica del texto
+            for(int i=0;i<12;i++){ QString t=QString::fromUtf8(nn[i]); if(keyText.startsWith(t+" ")) tonic=i; }
+        }
+        double bx0=rp.x()+16, bw=(rp.width()-32); double barW=bw/12.0;
+        double baseY=rp.bottom()-30, topY=rp.y()+40; double hgt=baseY-topY;
+        for(int i=0;i<12;i++){
+            double v=qBound(0.0,ch[i],1.0);
+            double bh=hgt*v;
+            QRectF br(bx0+i*barW+3, baseY-bh, barW-6, bh);
+            bool hot=(i==tonic);
+            QColor c = hot? accent.lighter(130) : QColor(accent.red(),accent.green(),accent.blue(),150);
+            if(!hot && v<0.25) c=QColor(0x44,0x48,0x52);
+            g.setBrush(c); g.setPen(Qt::NoPen); g.drawRoundedRect(br,3,3);
+            // pequeño brillo animado en la tonica
+            if(hot){ double pulse=0.5+0.5*sin(animT*3.0);
+                g.setBrush(QColor(255,255,255,(int)(40*pulse))); g.drawRoundedRect(br,3,3); }
+            g.setPen(hot?accent.lighter(140):QColor(0x8a,0x8a,0x96));
+            g.setFont(QFont("",8,hot?QFont::Bold:QFont::Normal));
+            g.drawText(QRectF(bx0+i*barW,baseY+4,barW,16),Qt::AlignHCenter,QString::fromUtf8(nn[i]));
+        }
+        g.setPen(QColor(0x30,0x32,0x3a)); g.drawLine(bx0,baseY,bx0+bw,baseY);
+    }
+};
+
+inline void novaShowKeyEditor(QWidget* parent, const QString& pluginName,
+                              std::function<NovaVst3*()> resolve, Device* dev,
+                              std::function<void()> onChanged);
+
 // Abre la pantalla del plugin. resolve() devuelve el handle vivo (o null).
 inline void novaShowPluginEditor(QWidget* parent, const QString& pluginName,
                                  std::function<NovaVst3*()> resolve, Device* dev,
                                  std::function<void()> onChanged){
     // Editor dedicado y profesional para el ecualizador gráfico.
     if(pluginName.toLower().contains("eqgraf")){ novaShowEQEditor(parent,pluginName,resolve,dev,onChanged); return; }
+    if(pluginName.toLower().contains("tonalidad")||pluginName.toLower().contains("keyfind")){ novaShowKeyEditor(parent,pluginName,resolve,dev,onChanged); return; }
     NovaVst3* h0=resolve();
     if(!h0){ if(parent) if(QMainWindow*mw=qobject_cast<QMainWindow*>(parent->window())) mw->statusBar()->showMessage("Pon el plugin en una pista y pulsa reproducir para abrir su pantalla",4000); return; }
     int np=nova_vst3_param_count(h0);
@@ -1097,6 +1178,80 @@ inline void novaShowPluginEditor(QWidget* parent, const QString& pluginName,
     // ---------- pie ----------
     QLabel* hint=new QLabel("Arrastra los mandos (Shift = fino, doble clic = centro) \u00b7 Guardar crea tu propio preset");
     hint->setStyleSheet("color:#6a6a78;font-size:10px;"); v->addWidget(hint);
+    dl->show();
+}
+
+// ====== Implementación del editor del detector de tonalidad ======
+inline void novaShowKeyEditor(QWidget* parent, const QString& pluginName,
+                              std::function<NovaVst3*()> resolve, Device* dev,
+                              std::function<void()> onChanged){
+    (void)dev;(void)onChanged;
+    static const char* KEYS[24]={
+      "Do mayor","Do# mayor","Re mayor","Re# mayor","Mi mayor","Fa mayor",
+      "Fa# mayor","Sol mayor","Sol# mayor","La mayor","La# mayor","Si mayor",
+      "Do menor","Do# menor","Re menor","Re# menor","Mi menor","Fa menor",
+      "Fa# menor","Sol menor","Sol# menor","La menor","La# menor","Si menor"};
+    // Camelot (rueda armónica) por índice de tonalidad
+    static const char* CAM[24]={
+      "8B","3B","10B","5B","12B","7B","2B","9B","4B","11B","6B","1B",      // mayores Do..Si
+      "5A","12A","7A","2A","9A","4A","11A","6A","1A","8A","3A","10A"};     // menores Do..Si
+    QColor accent=novaPluginAccent(pluginName);
+    QString accCss=QString("rgb(%1,%2,%3)").arg(accent.red()).arg(accent.green()).arg(accent.blue());
+
+    QDialog* dl=new QDialog(parent); dl->setWindowTitle(pluginName+" \u2014 NovaDAW");
+    dl->setAttribute(Qt::WA_DeleteOnClose); dl->resize(760,470);
+    dl->setStyleSheet("QDialog{background:#0e0e12;} QLabel{color:#cfcfd6;}");
+    QVBoxLayout* v=new QVBoxLayout(dl); v->setContentsMargins(14,12,14,12); v->setSpacing(10);
+
+    // cabecera
+    QWidget* hdr=new QWidget; QHBoxLayout* hl=new QHBoxLayout(hdr); hl->setContentsMargins(0,0,0,0);
+    QLabel* nm=new QLabel(pluginName); nm->setStyleSheet(QString("color:%1;font-size:18px;font-weight:800;").arg(accCss));
+    QVBoxLayout* tv=new QVBoxLayout; tv->setSpacing(1);
+    QLabel* sub=new QLabel(novaPluginSubtitle(pluginName)); sub->setStyleSheet("color:#6f6f80;font-size:10px;letter-spacing:2px;");
+    tv->addWidget(nm); tv->addWidget(sub); hl->addLayout(tv); hl->addStretch();
+    v->addWidget(hdr);
+
+    KeyFace* face=new KeyFace(accent); v->addWidget(face,1);
+
+    // controles de entrada
+    QWidget* row=new QWidget; QHBoxLayout* rl=new QHBoxLayout(row); rl->setContentsMargins(2,0,2,0); rl->setSpacing(14);
+    QLabel* el=new QLabel("Estabilidad"); el->setStyleSheet("color:#9a9aa8;font-size:11px;"); rl->addWidget(el);
+    QSlider* est=new QSlider(Qt::Horizontal); est->setRange(0,100);
+    { NovaVst3* h=resolve(); double cur = h? nova_vst3_param_get(h,0):0.7; est->setValue((int)(cur*100)); }
+    est->setFixedWidth(180);
+    est->setStyleSheet(QString("QSlider::groove:horizontal{height:5px;background:#24242c;border-radius:2px;}"
+        "QSlider::handle:horizontal{width:14px;margin:-6px 0;border-radius:7px;background:%1;}"
+        "QSlider::sub-page:horizontal{background:%1;border-radius:2px;}").arg(accCss));
+    QObject::connect(est,&QSlider::valueChanged,[=](int val){ if(NovaVst3* h=resolve()) nova_vst3_param_set(h,0,val/100.0);
+        if(dev && dev->params.size()>0){ dev->params[0].norm=val/100.0; } });
+    rl->addWidget(est);
+    QLabel* eh=new QLabel("más alta = lectura más estable"); eh->setStyleSheet("color:#5f5f6c;font-size:10px;"); rl->addWidget(eh);
+    rl->addStretch();
+    QPushButton* rb=new QPushButton("Reiniciar análisis");
+    rb->setStyleSheet(QString("QPushButton{background:#1b1b22;color:#e0e0e6;border:1px solid %1;border-radius:6px;padding:6px 14px;}"
+        "QPushButton:hover{background:#24242c;}").arg(accCss));
+    QObject::connect(rb,&QPushButton::clicked,[=](){ if(NovaVst3* h=resolve()){ nova_vst3_param_set(h,1,1.0);
+        QTimer::singleShot(120,[resolve]{ if(NovaVst3* h2=resolve()) nova_vst3_param_set(h2,1,0.0); }); } });
+    rl->addWidget(rb);
+    v->addWidget(row);
+
+    QLabel* foot=new QLabel("Reproduce la canción con el plugin en la pista: la tonalidad se afina sola en unos segundos.");
+    foot->setStyleSheet("color:#6a6a78;font-size:10px;"); v->addWidget(foot);
+
+    // sondeo en vivo del resultado
+    QTimer* poll=new QTimer(dl); QObject::connect(poll,&QTimer::timeout,[=](){
+        NovaVst3* h=resolve();
+        if(!h){ face->keyText="\u2014"; face->keyAlt="Pulsa reproducir para analizar"; face->conf=0; for(int i=0;i<12;i++)face->ch[i]=0; face->update(); return; }
+        int key=(int)lround(nova_vst3_param_get(h,2)*23.0); if(key<0)key=0; if(key>23)key=23;
+        double conf=nova_vst3_param_get(h,3);
+        for(int i=0;i<12;i++) face->ch[i]=nova_vst3_param_get(h,4+i);
+        face->keyText=QString::fromUtf8(KEYS[key]);
+        // relativa
+        int rel = (key<12)? 12+((key+9)%12) : ((key-12)+3)%12;
+        face->keyAlt=QString("relativa: %1   \u00b7   Camelot %2").arg(QString::fromUtf8(KEYS[rel])).arg(CAM[key]);
+        face->conf=conf; face->update();
+    });
+    poll->start(120);
     dl->show();
 }
 

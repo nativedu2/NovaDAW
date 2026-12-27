@@ -32,6 +32,11 @@ typedef struct {
     /* p[] = valores PLANOS (ya convertidos de normalizado) de longitud nparams */
     void  (*process)(void*, const float* inL, const float* inR,
                      float* outL, float* outR, int n, const double* p);
+    /* OPCIONAL (puede ser NULL): tras process, el plugin publica valores de SOLO
+       LECTURA (p.ej. un analizador escribe el resultado detectado) en pnorm[],
+       que la interfaz lee en vivo con nova_vst3_param_get. Longitud = nparams.
+       Los plugins antiguos lo dejan a 0 (NULL) por inicialización agregada. */
+    void  (*poll)(void* state, double* pnorm, int nparams);
 } NovaPlugDef;
 
 /* Cada plugin implementa esta funcion. */
