@@ -114,6 +114,8 @@ typedef struct {
 #define NSLV 24
 static SLV g_slv[NSLV];
 static char g_slv_bank[32]="growly";
+static float g_slv_bend=1.0f;   /* MPE: multiplicador de frecuencia por pitch-bend */
+void nova_sampler_live_set_bend(float mul){ g_slv_bend = (mul>0.01f&&mul<100.0f)? mul : 1.0f; }
 
 void nova_sampler_live_set_bank(const char* bank){
     if(bank&&*bank){ strncpy(g_slv_bank,bank,sizeof(g_slv_bank)-1); g_slv_bank[sizeof(g_slv_bank)-1]=0; }
@@ -159,7 +161,7 @@ void nova_sampler_live_render(int frames, int sr, float* outLR){
             if(L->releasing){ L->relGain*=relCoef; if(L->relGain<0.0008f){ L->active=0; break; } }
             float smp=(float)(x*L->amp*L->atk*L->relGain*1.1f);
             outLR[n*2]+=smp; outLR[n*2+1]+=smp;
-            L->pos += L->ratio;
+            L->pos += L->ratio*g_slv_bend;   // MPE pitch-bend
         }
     }
 }

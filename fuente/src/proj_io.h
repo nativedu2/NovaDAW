@@ -36,10 +36,10 @@ inline bool save(const Project&P, const QString&path){
         o<<"TRACK\t"<<t.name<<"\t"<<col(t.edge)<<"\t"<<(t.isGroup?1:0)<<"\t"<<t.childCount
          <<"\t"<<(t.hasTakes?1:0)<<"\t"<<(t.autoShown?1:0)<<"\t"<<t.autoParam
          <<"\t"<<t.indent<<"\t"<<t.inputSrc<<"\t"<<t.monitor<<"\t"<<t.sendA<<"\t"<<t.sendB<<"\t"<<(t.sendPre?1:0)<<"\t"<<t.outTarget
-         <<"\t"<<t.sendC<<"\t"<<t.sendD<<"\t"<<t.tapPoint<<"\n";   // campos nuevos al final (compatibilidad)
+         <<"\t"<<t.sendC<<"\t"<<t.sendD<<"\t"<<t.tapPoint<<"\t"<<(t.rackOn?1:0)<<"\n";   // campos nuevos al final (compatibilidad)
         if(!t.sound.isEmpty()) o<<"SND\t"<<t.sound<<"\t"<<t.iTono<<"\t"<<t.iAtaque<<"\t"<<t.iLiberacion<<"\t"<<t.iPegada<<"\t"<<t.iDrive<<"\t"<<t.iNivel<<"\n";
         for(const Device&d:t.devices){   // plugins/efectos de la pista
-            o<<"DEV\t"<<d.name<<"\t"<<(d.pluginClap?1:0)<<"\t"<<d.pluginPath<<"\t"<<d.sidechainSrc<<"\n";
+            o<<"DEV\t"<<d.name<<"\t"<<(d.pluginClap?1:0)<<"\t"<<d.pluginPath<<"\t"<<d.sidechainSrc<<"\t"<<d.chain<<"\n";   // chain al final (compat)
             for(const RackZone&z:d.zones) o<<"ZONE\t"<<z.instrument<<"\t"<<z.loKey<<"\t"<<z.hiKey<<"\t"<<z.loVel<<"\t"<<z.hiVel<<"\n";
         }
         for(const Take&tk:t.takes){ o<<"TAKE\t"<<tk.name<<"\t"<<col(tk.color)<<"\t"<<(tk.warp?1:0)
@@ -50,7 +50,9 @@ inline bool save(const Project&P, const QString&path){
             if(!c.peaks.isEmpty()) o<<"PEAKS\t"<<c.peaks.size()<<"\t"<<peaksEncode(c.peaks)<<"\n";
             if(!c.onsets.isEmpty()){ o<<"ONSETS\t"<<c.onsets.size(); for(double v:c.onsets)o<<"\t"<<v; o<<"\n"; }
             if(!c.warpMarks.isEmpty()){ o<<"WMARKS\t"<<c.warpMarks.size(); for(double v:c.warpMarks)o<<"\t"<<v; o<<"\n"; }
-            if(!c.notes.isEmpty()){ o<<"NOTES\t"<<c.notes.size(); for(const ClipNote&m:c.notes) o<<"\t"<<m.pitch<<"\t"<<m.start<<"\t"<<m.len<<"\t"<<m.vel; o<<"\n"; } }
+            if(!c.notes.isEmpty()){ o<<"NOTES\t"<<c.notes.size(); for(const ClipNote&m:c.notes) o<<"\t"<<m.pitch<<"\t"<<m.start<<"\t"<<m.len<<"\t"<<m.vel; o<<"\n";
+                bool anyBend=false; for(const ClipNote&m:c.notes) if(m.bend!=0){ anyBend=true; break; }
+                if(anyBend){ o<<"NBEND\t"<<c.notes.size(); for(const ClipNote&m:c.notes) o<<"\t"<<m.bend; o<<"\n"; } } }   // MPE (compatible: línea aparte)
         for(const CompRegion&r:t.comp) o<<"COMP\t"<<r.startBeat<<"\t"<<r.endBeat<<"\t"<<r.takeIndex<<"\n";
         for(int i=0;i<t.autoPts.size();++i)
             o<<"AUTO\t"<<t.autoPts[i].x()<<"\t"<<t.autoPts[i].y()<<"\t"<<(i<t.autoCurve.size()?t.autoCurve[i]:0)<<"\n";
@@ -168,10 +170,12 @@ inline bool load(Project&P, const QString&path){
             if(p.size()>15) cur.sendC=p.value(15).toDouble();
             if(p.size()>16) cur.sendD=p.value(16).toDouble();
             if(p.size()>17) cur.tapPoint=p.value(17).toInt();
+            if(p.size()>18) cur.rackOn=(p.value(18).toInt()!=0);
             if(cur.name.isEmpty()) cur.name="Pista"; }
         else if(u.startsWith("DEV")){ if(!inT){cur=Track();inT=true;} auto p=fields(line);
             Device d; d.name=p.value(1); d.pluginClap=p.value(2).toInt(); d.pluginPath=p.value(3);
             d.sidechainSrc = p.value(4).isEmpty()? -1 : p.value(4).toInt();
+            if(p.size()>5) d.chain=p.value(5).toInt();
             d.mode=d.pluginPath.isEmpty()?"Plugin":(d.pluginClap?"CLAP":"VST3");
             d.params={ {"Mezcla","100%",1.0} }; cur.devices.push_back(d); }
         else if(u.startsWith("ZONE")){ auto p=fields(line); if(!cur.devices.isEmpty()){ RackZone z;
@@ -204,6 +208,9 @@ inline bool load(Project&P, const QString&path){
             if(!cur.clips.isEmpty()){ QVector<double> os; for(int i=2;i<p.size();++i) os.push_back(p.value(i).toDouble()); cur.clips.last().onsets=os; } }
         else if(u.startsWith("WMARKS")){ auto p=fields(line);  // marcadores de warp del ultimo CLIP
             if(!cur.clips.isEmpty()){ QVector<double> ms; for(int i=2;i<p.size();++i) ms.push_back(p.value(i).toDouble()); cur.clips.last().warpMarks=ms; } }
+        else if(u.startsWith("NBEND")){ auto p=fields(line);   // MPE: bend por nota del último CLIP
+            if(!cur.clips.isEmpty()){ QVector<ClipNote>& ns=cur.clips.last().notes;
+                for(int i=2;i<p.size();++i){ int ni=i-2; if(ni<ns.size()) ns[ni].bend=p.value(i).toFloat(); } } }
         else if(u.startsWith("NOTES")){ auto p=fields(line);   // notas MIDI del ultimo CLIP (instrumento)
             if(!cur.clips.isEmpty()){ QVector<ClipNote> ns; for(int i=2;i+3<p.size();i+=4){ ClipNote m; m.pitch=p.value(i).toInt(); m.start=p.value(i+1).toDouble(); m.len=p.value(i+2).toDouble(); m.vel=p.value(i+3).toInt(); ns.push_back(m); } cur.clips.last().notes=ns; } }
         else if(u.startsWith("SND")){ auto p=fields(line); if(inT){ cur.sound=p.value(1);   // instrumento de la pista + parámetros

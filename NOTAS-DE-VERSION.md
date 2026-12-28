@@ -5,6 +5,32 @@ Historial de cambios del proyecto. La descarga está siempre en
 
 ---
 
+## v5.16 — MPE (note expression), Rack de efectos en paralelo y sincronía de tempo
+
+Tres de las grandes piezas que faltaban frente a Ableton Live:
+
+**MPE / note expression.** Las notas de instrumento guardan su propio **bend
+(pitch por nota)**: lo que grabes con un teclado MPE (pitch-bend por nota) se
+reproduce con ese doblaje de afinación. En directo, la rueda de pitch del teclado
+también dobla el tono de las voces (sampler y sintetizador). Se guarda en el proyecto.
+
+**Rack de efectos en paralelo.** Nuevo botón **RACK ⫴** en Dispositivos: al activarlo,
+los plugins de la pista se procesan en **cadenas paralelas** (asigna cada plugin a la
+Cadena 1-4) y se **suman** a la salida, como un Audio Effect Rack de Ableton. Con los
+8 macros por pista ya existentes, tienes el rack con macros completo. Se guarda en el
+proyecto y es 100% compatible: con el rack apagado, los plugins siguen en serie.
+
+**Sincronía de tempo (MIDI Clock IN / Link).** *Opciones → Sincronizar al tempo externo*:
+NovaDAW **sigue el tempo y el play/stop** de otro equipo o app que envíe MIDI Clock
+(detección de BPM suavizada). Junto al envío de MIDI Clock que ya existía, la sincronía
+es bidireccional. (El protocolo propietario Ableton Link requiere su SDK; MIDI Clock es
+el estándar compatible con prácticamente todo.)
+
+**Además:** la automatización por puntos ahora cubre los Envíos A/B/C/D, y el Lanzador
+tiene Follow Actions (lanzar el siguiente clip o parar tras N compases).
+
+---
+
 ## v5.15 — Automatización de envíos + Follow Actions (sesión)
 
 **Automatización completa de parámetros.** La automatización por puntos (breakpoints)

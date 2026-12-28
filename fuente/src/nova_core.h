@@ -32,6 +32,9 @@ void   nova_track_arm(NovaEngine*, int i, int on);       /* armar pista (afecta 
 void   nova_track_tap(NovaEngine*, int i, int tap);      /* punto de toma del ruteo: 0=Post Mixer, 1=Pre FX, 2=Post FX */
 float  nova_track_level_rms(NovaEngine*, int i);         /* nivel RMS de la pista */
 void   nova_track_sends_cd(NovaEngine*, int i, float c, float d); /* envios a los retornos C/D (0..1) */
+void   nova_track_rack(NovaEngine*, int i, int on);              /* activa el RACK (cadenas de efectos en paralelo) */
+void   nova_track_rack_gain(NovaEngine*, int i, int ch, float g); /* ganancia de una cadena del rack */
+void   nova_track_fx_chain(NovaEngine*, int i, int fxi, int ch);  /* asigna un efecto a una cadena (0..3) */
 /* --- buses de grupo (suman pistas con fader+FX antes del master) --- */
 void   nova_set_group_count(NovaEngine*, int n);
 void   nova_group_setup(NovaEngine*, int g, float gain, float pan, int dest, int indent, int mute);

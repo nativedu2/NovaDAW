@@ -12,6 +12,7 @@ typedef struct { double b0,b1,b2,a1,a2,z1,z2; } Biquad;
 typedef struct {
     int    type;
     int    bypass;
+    int    chain;      /* cadena del RACK (0..3): efectos de la misma cadena en serie, cadenas distintas en paralelo */
     Biquad bq[2][4];   /* [canal][seccion] */
     int    nbq;
     double env[2];     /* seguidor de envolvente (dinamica) */

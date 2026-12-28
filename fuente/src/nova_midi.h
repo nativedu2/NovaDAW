@@ -20,6 +20,11 @@ const char* nova_midi_device_name(void);
 /* Reloj en milisegundos del subsistema MIDI (mismo origen que los tMs de los eventos). */
 double nova_midi_now_ms(void);
 
+/* SINCRONÍA DE TEMPO (MIDI Clock entrante): BPM estimado del maestro externo (0 si no llega
+   reloj) y estado de transporte (1 = el maestro está en marcha). Como "Link" pero por MIDI. */
+double nova_midi_clock_bpm(void);
+int    nova_midi_clock_transport(void);
+
 /* Copia hasta max eventos con tMs >= sinceMs, en orden cronológico. Devuelve cuántos copió. */
 int    nova_midi_snapshot(NovaMidiEvt* out, int max, double sinceMs);
 

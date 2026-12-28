@@ -20,6 +20,13 @@ static HMIDIIN g_hmi = NULL;
 static CRITICAL_SECTION g_cs;
 static int g_cs_init = 0;
 
+/* --- RELOJ MIDI ENTRANTE (sincronía de tempo tipo Ableton Link, vía MIDI Clock) --- */
+static volatile double g_clkBpm = 0;      /* BPM estimado del reloj entrante (0 = sin reloj) */
+static volatile int    g_clkTransport = 0;/* 1 = el maestro externo está en marcha (Start) */
+static double g_clkLastMs = 0;            /* ms del último pulso de reloj */
+static double g_clkInterval = 0;          /* intervalo suavizado entre pulsos (ms) */
+static long   g_clkCount = 0;
+
 static void CALLBACK midiCb(HMIDIIN h, UINT msg, DWORD_PTR inst, DWORD_PTR p1, DWORD_PTR p2){
     (void)h; (void)inst; (void)p2;
     if(msg != MIM_DATA) return;
@@ -27,7 +34,20 @@ static void CALLBACK midiCb(HMIDIIN h, UINT msg, DWORD_PTR inst, DWORD_PTR p1, D
     unsigned char d1     = (unsigned char)((p1 >> 8) & 0xFF);
     unsigned char d2     = (unsigned char)((p1 >> 16) & 0xFF);
     unsigned char hi = status & 0xF0;
-    /* nos quedamos con note on/off y control; ignoramos reloj/activo */
+    /* --- mensajes de sistema en tiempo real: reloj/transporte (0xF8/0xFA/0xFB/0xFC) --- */
+    if(status==0xF8){                      /* MIDI Clock: 24 pulsos por negra */
+        double now=(double)timeGetTime();
+        if(g_clkLastMs>0){ double dt=now-g_clkLastMs;
+            if(dt>0.5 && dt<200.0){        /* intervalo plausible */
+                if(g_clkInterval<=0) g_clkInterval=dt; else g_clkInterval=g_clkInterval*0.85+dt*0.15;  /* suavizado */
+                double bpm=60000.0/(g_clkInterval*24.0);
+                if(bpm>=20.0 && bpm<=320.0) g_clkBpm=bpm; } }
+        g_clkLastMs=now; g_clkCount++;
+        return;
+    }
+    if(status==0xFA || status==0xFB){ g_clkTransport=1; return; }   /* Start / Continue */
+    if(status==0xFC){ g_clkTransport=0; return; }                   /* Stop */
+    /* nos quedamos con note on/off y control; ignoramos resto de system/activo */
     if(hi != 0x80 && hi != 0x90 && hi != 0xB0 && hi != 0xE0) return;
     EnterCriticalSection(&g_cs);
     long i = g_head % NM_RING;
@@ -66,6 +86,13 @@ void nova_midi_close(void){
 }
 
 double nova_midi_now_ms(void){ return (double)timeGetTime(); }
+
+/* reloj MIDI entrante: BPM estimado (0 si no llega reloj) y estado de transporte del maestro */
+double nova_midi_clock_bpm(void){
+    if(g_clkLastMs>0 && (double)timeGetTime()-g_clkLastMs>500.0){ g_clkBpm=0; g_clkInterval=0; }  /* sin reloj reciente */
+    return g_clkBpm;
+}
+int nova_midi_clock_transport(void){ return g_clkTransport; }
 
 int nova_midi_snapshot(NovaMidiEvt* out, int max, double sinceMs){
     if(!out || max<=0) return 0;
@@ -141,6 +168,8 @@ int    nova_midi_open(void){ return 0; }
 void   nova_midi_close(void){}
 int    nova_midi_is_open(void){ return 0; }
 double nova_midi_now_ms(void){ return 0.0; }
+double nova_midi_clock_bpm(void){ return 0.0; }
+int    nova_midi_clock_transport(void){ return 0; }
 int    nova_midi_snapshot(NovaMidiEvt* out, int max, double sinceMs){ (void)out;(void)max;(void)sinceMs; return 0; }
 int    nova_midi_poll(NovaMidiEvt* out, int max){ (void)out;(void)max; return 0; }
 int    nova_midi_span(double* a, double* b){ (void)a;(void)b; return 0; }

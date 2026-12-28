@@ -467,7 +467,7 @@ static void buildContent(NovaEngine* e);
 // construye el motor desde el arreglo; si claps!=null, carga los plugins CLAP de
 // cada pista en *claps (alineado al indice de pista del motor) y engancha el post-FX.
 // un plugin externo cargado: CLAP o VST3 (solo uno de los dos no es NULL)
-struct LoadedPlugin { NovaClap* clap=nullptr; NovaVst3* vst=nullptr; };
+struct LoadedPlugin { NovaClap* clap=nullptr; NovaVst3* vst=nullptr; int chain=0; };   // chain = cadena del rack (0..3)
 // Registro de handles VST3 VIVOS del motor principal, por (pista modelo, dispositivo),
 // para que la PANTALLA del plugin controle la instancia que suena. Clave=(track<<16)|dev.
 inline QHash<quint32,NovaVst3*>& novaLiveVst3(){ static QHash<quint32,NovaVst3*> m; return m; }
@@ -488,8 +488,9 @@ struct TrackFxCtx {
     PluginChains* groupClaps=nullptr;   // cadenas de plugin por BUS DE GRUPO
     int   scSrc[64];   // por pista de motor: índice de motor de la fuente de sidechain (-1 = ninguna)
     float scAmt[64];   // profundidad del ducking por sidechain
-    TrackFxCtx(){ for(int i=0;i<64;i++){ scSrc[i]=-1; scAmt[i]=0.0f; } }
-    void reset(){ for(int i=0;i<64;i++){ scSrc[i]=-1; scAmt[i]=0.0f; } }
+    int   rackOn[64];  // por pista de motor: 1 = procesar los plugins en cadenas PARALELAS (rack)
+    TrackFxCtx(){ for(int i=0;i<64;i++){ scSrc[i]=-1; scAmt[i]=0.0f; rackOn[i]=0; } }
+    void reset(){ for(int i=0;i<64;i++){ scSrc[i]=-1; scAmt[i]=0.0f; rackOn[i]=0; } }
 };
 // Hook por GRUPO: pasa el audio del bus de grupo por sus plugins (CLAP o VST3).
 static void groupFxCb(void* ud, int g, float* st, int n, int sr){
@@ -512,12 +513,30 @@ static void trackFxCb(void* ud, int track, float* st, int n, int sr){
         const QVector<LoadedPlugin>& chain=(*ctx->claps)[track];
         if(!chain.isEmpty()){
             static thread_local float L[8192], R[8192]; int nn=n>8192?8192:n;
-            for(const LoadedPlugin& p: chain){
-                for(int i=0;i<nn;i++){ L[i]=st[i*2]; R[i]=st[i*2+1]; }
-                if(p.clap) nova_clap_process(p.clap, L, R, L, R, nn);
-                else if(p.vst) nova_vst3_process(p.vst, L, R, L, R, nn);
-                else continue;
-                for(int i=0;i<nn;i++){ st[i*2]=L[i]; st[i*2+1]=R[i]; }
+            bool rack = (track<64 && ctx->rackOn[track]);
+            if(!rack){
+                // --- cadena en SERIE (por defecto) ---
+                for(const LoadedPlugin& p: chain){
+                    for(int i=0;i<nn;i++){ L[i]=st[i*2]; R[i]=st[i*2+1]; }
+                    if(p.clap) nova_clap_process(p.clap, L, R, L, R, nn);
+                    else if(p.vst) nova_vst3_process(p.vst, L, R, L, R, nn);
+                    else continue;
+                    for(int i=0;i<nn;i++){ st[i*2]=L[i]; st[i*2+1]=R[i]; }
+                }
+            } else {
+                // --- RACK: cadenas en PARALELO (como un Audio Effect Rack de Ableton) ---
+                static thread_local float accL[8192], accR[8192];
+                for(int i=0;i<nn;i++){ accL[i]=0; accR[i]=0; }
+                for(int ch=0; ch<4; ++ch){
+                    bool has=false; for(const LoadedPlugin& p: chain) if(p.chain==ch){ has=true; break; }
+                    if(!has) continue;
+                    for(int i=0;i<nn;i++){ L[i]=st[i*2]; R[i]=st[i*2+1]; }   // cada cadena parte de la entrada
+                    for(const LoadedPlugin& p: chain){ if(p.chain!=ch) continue;
+                        if(p.clap) nova_clap_process(p.clap, L, R, L, R, nn);
+                        else if(p.vst) nova_vst3_process(p.vst, L, R, L, R, nn); }
+                    for(int i=0;i<nn;i++){ accL[i]+=L[i]; accR[i]+=R[i]; }
+                }
+                for(int i=0;i<nn;i++){ st[i*2]=accL[i]; st[i*2+1]=accR[i]; }
             }
         }
     }
@@ -887,6 +906,7 @@ class MainWindow : public QMainWindow {
     double m_midiPollMs=0;                    // último ms de MIDI procesado por el poll
     int m_learnKind=-1, m_learnIdx=-1;        // destino a aprender (si >=0) con el próximo CC
     bool m_midiClock=false; double m_clockLastBeat=-1, m_clockAccum=0;   // envío de MIDI clock (24 PPQN)
+    bool m_midiClockIn=false; double m_lastSyncBpm=0;   // sincronía al tempo externo (MIDI Clock IN)
     double m_punchStopBeat=-1;                   // beat en el que la grabacion se corta sola (punch out)
     PluginChains m_claps;                       // plugins (CLAP/VST3) cargados por pista del motor
     PluginChains m_groupClaps;                   // plugins cargados por BUS DE GRUPO
@@ -2261,6 +2281,11 @@ public:
             if(on){ if(!nova_midiout_open()){ statusBar()->showMessage("No hay salida MIDI para el clock",4000); }
                 else statusBar()->showMessage(QString("MIDI clock ON → «%1» (24 PPQN)").arg(nova_midiout_name()),4000); }
             else { nova_midiout_stop(); statusBar()->showMessage("MIDI clock OFF",2500); } }); }
+        { QAction*ms=op->addAction("Sincronizar al tempo externo (MIDI Clock IN / Link)"); ms->setCheckable(true);
+          connect(ms,&QAction::toggled,[this](bool on){ m_midiClockIn=on;
+            if(on){ if(!nova_midi_is_open()) nova_midi_open();
+                statusBar()->showMessage("Sync IN ON · NovaDAW seguirá el tempo y el play/stop del MIDI Clock entrante",5000); }
+            else statusBar()->showMessage("Sync IN OFF",2500); }); }
         op->addAction("Dispositivo de audio (ASIO / Focusrite)...", [this](){ showPrefs(); });
         op->addAction("Preferencias...", [this](){ showPrefs(); });
         // ---------- AYUDA ----------
@@ -2503,6 +2528,15 @@ public:
         auto lastTempo=std::make_shared<double>(0.0);   // ultimo BPM aplicado por la automatizacion de tempo
         connect(pt,&QTimer::timeout,[this,et,st,ui,lt,wasPlay,lastTempo](){ if(!g_engine) return;
             pollMidiCC();   // control remoto MIDI (aprende/aplica CC)
+            // --- SINCRONÍA al tempo externo (MIDI Clock IN, tipo Ableton Link) ---
+            if(m_midiClockIn){
+                double cbpm=nova_midi_clock_bpm();
+                if(cbpm>=20.0 && cbpm<=320.0 && fabs(cbpm-m_lastSyncBpm)>0.25){   // sigue el tempo del maestro
+                    m_lastSyncBpm=cbpm; proj.bpm=cbpm; nova_set_bpm(g_engine,cbpm); if(m_tr) m_tr->displayBpm(cbpm); }
+                int ext=nova_midi_clock_transport();   // sigue el play/stop del maestro
+                if(ext && m_tr && !m_tr->playing){ m_tr->startPlay(); }
+                else if(!ext && m_tr && m_tr->playing){ nova_stop(g_engine); m_tr->playing=false; }
+            }
             double eng=nova_get_pos_beat(g_engine); qint64 now=et->elapsed();
             bool playing=m_tr && m_tr->playing;
             // Play en verde mientras suena (como Ableton), sin tocar la lógica de audio
@@ -2746,7 +2780,7 @@ static void buildFromProject(NovaEngine* e, const Project& P, PluginChains* clap
             if(!c.notes.isEmpty() && !t.sound.isEmpty()){
                 QByteArray snd=t.sound.toUtf8();
                 for(const ClipNote& nt : c.notes){
-                    double freq = 440.0*std::pow(2.0,(nt.pitch-69)/12.0);
+                    double freq = 440.0*std::pow(2.0,(nt.pitch+nt.bend-69)/12.0);   // MPE: bend por nota (semitonos)
                     double nl = nt.len>0?nt.len:0.25;
                     float amp = qBound(0.05f, (float)nt.vel/127.0f, 1.0f);
                     nova_add_note_sh(e, tr, snd.constData(), freq, s+nt.start, nl, amp,
@@ -2878,9 +2912,9 @@ static void buildFromProject(NovaEngine* e, const Project& P, PluginChains* clap
             if(!d.pluginPath.isEmpty()){              // --- plugin externo (CLAP o VST3) ---
                 if(!d.bypass){
                     if(d.pluginClap){ NovaClap* h=nova_clap_open(d.pluginPath.toLocal8Bit().constData(), esr, 8192);
-                        if(h){ LoadedPlugin lp; lp.clap=h; chain.push_back(lp); } }
+                        if(h){ LoadedPlugin lp; lp.clap=h; lp.chain=qBound(0,d.chain,3); chain.push_back(lp); } }
                     else { NovaVst3* v=nova_vst3_open(d.pluginPath.toLocal8Bit().constData(), esr, 8192);
-                        if(v){ LoadedPlugin lp; lp.vst=v; chain.push_back(lp);
+                        if(v){ LoadedPlugin lp; lp.vst=v; lp.chain=qBound(0,d.chain,3); chain.push_back(lp);
                             if(mainBuild){
                                 novaLiveVst3().insert(((quint32)mti<<16)|(quint32)(di&0xffff), v);
                                 // Solo aplicar los valores guardados si encajan con los parámetros
@@ -2908,6 +2942,7 @@ static void buildFromProject(NovaEngine* e, const Project& P, PluginChains* clap
                     fxctx->scSrc[tr]=m2e[d.sidechainSrc]; fxctx->scAmt[tr]=0.7f; }
             }
         }
+        if(fxctx && tr<64) fxctx->rackOn[tr] = t.rackOn?1:0;   // RACK: plugins en paralelo si está activo
         if(claps) claps->push_back(chain);            // alineado al indice de pista del motor
         voice++;
     }

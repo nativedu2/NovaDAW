@@ -300,8 +300,19 @@ public:
     void clearBoxes(){ QLayoutItem*it; while((it=h->takeAt(0))){ if(it->widget()) it->widget()->deleteLater(); delete it; } }
     void populate(const QString& title, const QVector<Device>& devs, int engTrack, int trackIdx){
         clearBoxes();
-        QLabel *tl=new QLabel("Cadena:\n"+title); tl->setStyleSheet("color:#d0d0d0;font-weight:bold;font-size:11px;");
-        tl->setFixedWidth(78); tl->setAlignment(Qt::AlignTop|Qt::AlignLeft); h->addWidget(tl);
+        { QWidget* tw=new QWidget; QVBoxLayout* tv=new QVBoxLayout(tw); tv->setContentsMargins(0,0,0,0); tv->setSpacing(4);
+          QLabel *tl=new QLabel("Cadena:\n"+title); tl->setStyleSheet("color:#d0d0d0;font-weight:bold;font-size:11px;");
+          tl->setAlignment(Qt::AlignTop|Qt::AlignLeft); tv->addWidget(tl);
+          if(trackIdx>=0 && trackIdx<P->tracks.size()){ int ti=trackIdx;
+            QPushButton* rk=new QPushButton(QString::fromUtf8("RACK \xE2\xAB\xB4")); rk->setCheckable(true);
+            rk->setChecked(P->tracks[ti].rackOn); rk->setFixedHeight(18);
+            rk->setToolTip("Rack de efectos: procesa los plugins en cadenas PARALELAS (asigna cada plugin a una cadena 0-3)");
+            rk->setStyleSheet("QPushButton{background:#1a1a1a;border:1px solid #333;border-radius:2px;color:#aaa;font-size:9px;}"
+                              "QPushButton:checked{background:#c8921e;color:#111;font-weight:bold;}");
+            QObject::connect(rk,&QPushButton::clicked,[this,ti](bool on){ if(ti<P->tracks.size()){ P->tracks[ti].rackOn=on; novaClipEdited(); showTrack(ti);
+                novaStatus(on?"Rack ON · los plugins suenan en paralelo por cadenas":"Rack OFF · plugins en serie"); } });
+            tv->addWidget(rk); }
+          tv->addStretch(); tw->setFixedWidth(78); h->addWidget(tw); }
         if(trackIdx>=0){ MacroRack*mr=new MacroRack(P,trackIdx,engTrack); h->addWidget(mr); }   // rack de macros al principio
         // --- BLOQUE DEL INSTRUMENTO (bajo/sinte): primero en la cadena, doble clic abre su editor ---
         if(trackIdx>=0 && trackIdx<P->tracks.size() && !P->tracks[trackIdx].sound.isEmpty()){
@@ -339,7 +350,21 @@ public:
                             Device&dd=P->tracks[ti].devices[di];
                             if(!dd.pluginPath.isEmpty()&&!dd.pluginClap) novaOpenPluginUI(ti,di,dd.name); } };
                     } }
-                h->addWidget(pb); ++j; } }
+                bool rackOn = (trackIdx>=0 && trackIdx<P->tracks.size() && P->tracks[trackIdx].rackOn);
+                if(rackOn && !d.pluginPath.isEmpty()){
+                    QWidget* wrap=new QWidget; QVBoxLayout* wv=new QVBoxLayout(wrap); wv->setContentsMargins(0,0,0,0); wv->setSpacing(2);
+                    wv->addWidget(pb);
+                    QComboBox* cc=new QComboBox; cc->addItems({"Cadena 1","Cadena 2","Cadena 3","Cadena 4"});
+                    cc->setCurrentIndex(qBound(0,d.chain,3)); cc->setFixedHeight(18);
+                    cc->setStyleSheet("QComboBox{background:#141414;color:#c89;border:1px solid #7a5a2a;border-radius:2px;font-size:8px;}");
+                    cc->setToolTip("Cadena paralela del rack para este plugin");
+                    int ti=trackIdx, di=j;
+                    QObject::connect(cc,QOverload<int>::of(&QComboBox::currentIndexChanged),[this,ti,di](int idx){
+                        if(ti<P->tracks.size()&&di<P->tracks[ti].devices.size()){ P->tracks[ti].devices[di].chain=qBound(0,idx,3); novaClipEdited(); } });
+                    wv->addWidget(cc);
+                    h->addWidget(wrap);
+                } else h->addWidget(pb);
+                ++j; } }
         ClickAddLabel *plus=new ClickAddLabel; plus->setText("+"); plus->setAlignment(Qt::AlignCenter);
         plus->setFixedSize(40,120); plus->setCursor(Qt::PointingHandCursor);
         plus->setStyleSheet("color:#777;border:1px dashed #444;border-radius:3px;font-size:20px;");
@@ -1876,7 +1901,7 @@ public:
     // Carga las notas del clip ligado (piano roll <-> clip). Vacío = lienzo en blanco.
     void loadFrom(Clip* c){
         notes.clear();
-        if(c){ for(const ClipNote& m : c->notes){ N n; n.pitch=m.pitch; n.start=m.start; n.len=m.len; n.vel=m.vel; notes.push_back(n); } }
+        if(c){ for(const ClipNote& m : c->notes){ N n; n.pitch=m.pitch; n.start=m.start; n.len=m.len; n.vel=m.vel; n.bend=m.bend; notes.push_back(n); } }
         update(); scrollToContent();
     }
     // Centra el desplazamiento vertical en las notas (o en C3 si está vacío) al abrir.
@@ -1896,7 +1921,7 @@ public:
     void persist(){
         Clip* c=novaMidiClip(); if(!c) return;
         c->notes.clear();
-        for(const N& n : notes){ ClipNote m; m.pitch=n.pitch; m.start=n.start; m.len=n.len; m.vel=n.vel; c->notes.push_back(m); }
+        for(const N& n : notes){ ClipNote m; m.pitch=n.pitch; m.start=n.start; m.len=n.len; m.vel=n.vel; m.bend=n.bend; c->notes.push_back(m); }
         novaClipEdited();   // reconstruye el motor: las notas pasan a oírse
     }
     void keyPressEvent(QKeyEvent*e) override {

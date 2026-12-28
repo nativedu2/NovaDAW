@@ -154,6 +154,8 @@ typedef struct {
     int    armed;          /* pista armada para grabar */
     float  levelRMS;       /* medidor RMS (además del pico en 'level') */
     int    tapPoint;       /* punto de toma de la salida ruteada: 0=post-FX(pre-fader), 1=pre-FX, 2=post-mixer */
+    int    rackOn;         /* 1 = RACK: las cadenas de efectos se procesan en PARALELO y se suman */
+    float  chainGain[4];   /* ganancia de cada cadena paralela del rack (0..1+) */
 } Track;
 
 struct NovaEngine {
@@ -171,6 +173,7 @@ struct NovaEngine {
     int    anySolo;
     float *scratch;        /* buffer de trabajo por pista */
     float *tapbuf;         /* copia pre-FX para el punto de toma "Pre FX" del ruteo */
+    float *rackacc, *racktmp;  /* acumulador y copia por cadena para el RACK paralelo */
     int    scratchCap;     /* frames */
     float *busA, *busB, *busC, *busD;    /* buses de retorno A/B/C/D (suma de los envios) */
     /* --- buses de GRUPO (suman sus pistas con fader+FX antes del master) --- */
@@ -215,6 +218,8 @@ NovaEngine* nova_create(int sampleRate){
     e->scratchCap=8192;
     e->scratch=(float*)malloc(sizeof(float)*e->scratchCap*2);
     e->tapbuf=(float*)malloc(sizeof(float)*e->scratchCap*2);
+    e->rackacc=(float*)malloc(sizeof(float)*e->scratchCap*2);
+    e->racktmp=(float*)malloc(sizeof(float)*e->scratchCap*2);
     e->busA=(float*)malloc(sizeof(float)*e->scratchCap*2);
     e->busB=(float*)malloc(sizeof(float)*e->scratchCap*2);
     e->busC=(float*)malloc(sizeof(float)*e->scratchCap*2);
@@ -266,7 +271,7 @@ void nova_destroy(NovaEngine *e){
         }
         for(int k=0;k<e->tracks[t].nfx;k++) nova_fx_free(&e->tracks[t].fx[k]);
     }
-    free(e->scratch); free(e->tapbuf); free(e->busA); free(e->busB); free(e->busC); free(e->busD);
+    free(e->scratch); free(e->tapbuf); free(e->rackacc); free(e->racktmp); free(e->busA); free(e->busB); free(e->busC); free(e->busD);
     for(int g=0;g<NOVA_MAX_GBUS;g++) if(e->gbus[g]) free(e->gbus[g]);
     for(int t=0;t<e->ntracks;t++) if(e->tracks[t].tin) free(e->tracks[t].tin);
     if(e->capBuf) free(e->capBuf);
@@ -301,6 +306,7 @@ int nova_add_track(NovaEngine*e,const char*name){
     memset(t,0,sizeof(Track));
     strncpy(t->name,name?name:"",63);
     t->gain=0.8f; t->pan=0.5f; t->monMode=1;   /* por defecto Auto (no suprimir clips) */
+    for(int c=0;c<4;c++) t->chainGain[c]=1.0f; /* ganancias del rack por defecto a la unidad */
     t->tin=(float*)malloc(sizeof(float)*e->scratchCap*2);   // bus de entrada (routing pista->pista)
     return e->ntracks++;
 }
@@ -314,6 +320,9 @@ void nova_track_role (NovaEngine*e,int i,int role){ Track*t=tk(e,i); if(t) t->bu
 void nova_track_monitor(NovaEngine*e,int i,int mode){ Track*t=tk(e,i); if(t) t->monMode=mode; }
 void nova_track_arm    (NovaEngine*e,int i,int on){ Track*t=tk(e,i); if(t) t->armed=on?1:0; }
 void nova_track_tap    (NovaEngine*e,int i,int tap){ Track*t=tk(e,i); if(t) t->tapPoint=tap; }
+void nova_track_rack   (NovaEngine*e,int i,int on){ Track*t=tk(e,i); if(t) t->rackOn=on?1:0; }
+void nova_track_rack_gain(NovaEngine*e,int i,int ch,float g){ Track*t=tk(e,i); if(t&&ch>=0&&ch<4) t->chainGain[ch]=g<0?0:g; }
+void nova_track_fx_chain(NovaEngine*e,int i,int fxi,int ch){ Track*t=tk(e,i); if(t&&fxi>=0&&fxi<t->nfx&&ch>=0&&ch<4) t->fx[fxi].chain=ch; }
 float nova_track_level_rms(NovaEngine*e,int i){ Track*t=tk(e,i); return t?t->levelRMS:0; }
 void nova_track_out  (NovaEngine*e,int i,int target){ Track*t=tk(e,i); if(t){
     if(target<0) target=0;
@@ -523,6 +532,8 @@ static int   g_liveOn = 0;               /* ¿tocar en vivo activado? */
 static char  g_liveSound[64] = "";       /* instrumento actual */
 static int   g_liveIsSampler = 0;        /* 1 = banco muestreado; 0 = sintetizador */
 static double g_liTono=0.62,g_liLib=0.28,g_liPeg=0.5,g_liDrive=0.12,g_liNivel=0.85,g_liAtk=0.0;
+static float  g_liveBendMul=1.0f;         /* MPE: multiplicador de frecuencia por pitch-bend del teclado */
+extern void nova_sampler_live_set_bend(float mul);
 
 /* voces del sintetizador en vivo (para presets no muestreados) */
 typedef struct { int active,pitch; double ph,dp; float amp,env; int releasing; float lpf; } SynVoice;
@@ -575,7 +586,7 @@ static void syn_live_render(int frames,int sr,float* outLR){
             x=tanhf(x*drv)/tanhf(drv>1?drv:1.0f);                 /* drive */
             x*=(float)g_liNivel;
             outLR[n*2]+=x; outLR[n*2+1]+=x;
-            v->ph+=v->dp; if(v->ph>2.0*M_PI)v->ph-=2.0*M_PI;
+            v->ph+=v->dp*g_liveBendMul; if(v->ph>2.0*M_PI)v->ph-=2.0*M_PI;   // MPE pitch-bend
             if(!v->active) break;
         }
     }
@@ -591,6 +602,8 @@ static void nova_live_pump_and_mix(NovaEngine*e,float*out,int nframes){
         if(hi==0x90 && d2>0){ if(g_liveIsSampler) nova_sampler_live_on(d1,d2); else syn_note_on(d1,d2); }
         else if(hi==0x80 || (hi==0x90 && d2==0)){ if(g_liveIsSampler) nova_sampler_live_off(d1); else syn_note_off(d1); }
         else if(hi==0xB0 && d1==123){ nova_sampler_live_all_off(); for(int i=0;i<NSYNV;i++) g_sv[i].active=0; }  /* all notes off */
+        else if(hi==0xE0){ float semis=(((d2<<7)|d1)-8192)/8192.0f*2.0f;   /* MPE: ±2 semitonos */
+            g_liveBendMul=powf(2.0f, semis/12.0f); nova_sampler_live_set_bend(g_liveBendMul); }
     }
     if(g_liveIsSampler) nova_sampler_live_render(nframes,e->sr,out);
     else                syn_live_render(nframes,e->sr,out);
@@ -757,7 +770,21 @@ void nova_render(NovaEngine*e,float*out,int nframes){
         /* TOMA PRE-FX: guarda la señal ANTES de la cadena de efectos (para el ruteo "Pre FX") */
         if(tr->tapPoint==1 && e->tapbuf) memcpy(e->tapbuf, sc, sizeof(float)*nframes*2);
         /* cadena de efectos de la pista */
-        for(int k=0;k<tr->nfx;k++) nova_fx_process(&tr->fx[k],sc,nframes,e->sr);
+        /* CADENA DE EFECTOS: en serie, o en PARALELO si el rack está activo (como un Audio Effect Rack) */
+        if(!tr->rackOn){
+            for(int k=0;k<tr->nfx;k++) nova_fx_process(&tr->fx[k],sc,nframes,e->sr);
+        } else if(e->rackacc && e->racktmp){
+            memset(e->rackacc,0,sizeof(float)*nframes*2);
+            for(int ch=0; ch<4; ch++){
+                int has=0; for(int k=0;k<tr->nfx;k++) if(tr->fx[k].chain==ch){ has=1; break; }
+                if(!has) continue;
+                memcpy(e->racktmp, sc, sizeof(float)*nframes*2);        /* cada cadena parte de la señal de entrada */
+                for(int k=0;k<tr->nfx;k++) if(tr->fx[k].chain==ch) nova_fx_process(&tr->fx[k],e->racktmp,nframes,e->sr);
+                float cg = tr->chainGain[ch];
+                for(int n=0;n<nframes*2;n++) e->rackacc[n] += e->racktmp[n]*cg;   /* suma de cadenas */
+            }
+            memcpy(sc, e->rackacc, sizeof(float)*nframes*2);
+        }
         /* post-FX por pista (plugins CLAP, procesados en la capa C++) */
         if(e->trackFxCb) e->trackFxCb(e->trackFxUd, t, sc, nframes, e->sr);
         /* MEDIDOR RMS (media cuadrática del bloque, suavizada) */

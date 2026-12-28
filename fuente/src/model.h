@@ -103,6 +103,7 @@ struct Device { QString name; QString mode="Espectro"; QVector<Param> params; bo
     QString pluginPath;        // ruta del .vst3/.clap si es un plugin externo
     bool    pluginClap=false;  // true=CLAP, false=VST3 (o efecto interno si pluginPath vacio)
     int     sidechainSrc=-1;   // fuente de sidechain (índice de pista modelo), -1 = ninguna
+    int     chain=0;           // cadena del RACK (0..3): plugins de la misma cadena en serie, cadenas distintas en paralelo
     QVector<RackZone> zones;   // zonas (solo en un rack de instrumentos)
 };
 // nombres de pista en caché (para los selectores de sidechain de los dispositivos)
@@ -135,7 +136,7 @@ struct CompRegion {
 
 // --- Clip de audio/MIDI colocado en el arreglo ---
 // Nota MIDI de un clip de instrumento (para que el piano roll SE REPRODUZCA).
-struct ClipNote { int pitch=60; double start=0, len=1; int vel=100; };
+struct ClipNote { int pitch=60; double start=0, len=1; int vel=100; float bend=0; };   // bend = note expression MPE (semitonos)
 
 struct Clip {
     QString name;
@@ -188,6 +189,7 @@ struct Track {
     int       outTarget=-1;              // destino: -1=auto(grupo/master), 0=Master, 1=Retorno A, 2=Retorno B, 10+g=Grupo g
     int       monitor=1;                  // 0=In  1=Auto  2=Off
     int       tapPoint=0;                 // punto de toma del ruteo: 0=Post Mixer, 1=Pre FX, 2=Post FX
+    bool      rackOn=false;               // RACK: procesar los plugins de la pista en cadenas PARALELAS
     double    sendA=0.0, sendB=0.0, sendC=0.0, sendD=0.0;   // ENVIOS A / B / C / D (0..1)
     bool      sendPre=false;               // envíos pre-fader (true) o post-fader (false)
     // grupo
