@@ -840,9 +840,9 @@ protected:
             for (int i=0;i<P->tracks.size();++i){ if(isHidden(i)) continue;
                 Track &t=P->tracks[i]; if(!t.autoShown) continue;
                 if (QRect(4,autoStripTop(i)+4,HDR-14,18).contains(e->pos())){
-                    static const char* ps[]={"Volumen","Panorama","Env\u00EDo A","Env\u00EDo B"};
-                    int cur=0; for(int k=0;k<4;k++) if(t.autoParam==ps[k]) cur=k;
-                    t.autoParam=ps[(cur+1)%4]; update(); return;
+                    static const char* ps[]={"Volumen","Panorama","Env\u00EDo A","Env\u00EDo B","Env\u00EDo C","Env\u00EDo D"};
+                    int cur=0; for(int k=0;k<6;k++) if(t.autoParam==ps[k]) cur=k;
+                    t.autoParam=ps[(cur+1)%6]; update(); return;
                 }
             }
         }

@@ -5,6 +5,24 @@ Historial de cambios del proyecto. La descarga está siempre en
 
 ---
 
+## v5.15 — Automatización de envíos + Follow Actions (sesión)
+
+**Automatización completa de parámetros.** La automatización por puntos (breakpoints)
+del arreglo ahora controla, además de Volumen y Panorama, los **Envíos A / B / C / D**.
+En la cabecera de pista, el selector de parámetro cicla por los seis. El motor aplica
+el valor automatizado en tiempo real durante la reproducción.
+
+**Follow Actions (acciones de seguimiento) en el Lanzador.** Clic derecho en un clip
+de sesión → *Follow Action*: que tras 1, 2 o 4 compases lance automáticamente el
+**siguiente clip** de la pista (encadena secciones), o que **pare**. Un indicador
+(↪ / ■) marca los clips con acción. Como en Ableton Live.
+
+> Nota: tras revisar el motor, varias funciones que parecían faltar YA existían en
+> NovaDAW: Capture MIDI (menú Crear), Groove Pool (swing/plantillas) y los seis modos
+> de warp (Beats, Tones, Texture, Re-Pitch, Complex, Complex Pro).
+
+---
+
 ## v5.14 — Envíos y retornos A/B/C/D (punto 4 completo)
 
 **Más envíos/retornos, como Ableton.** Además de los retornos A y B, ahora puedes

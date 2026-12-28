@@ -2551,8 +2551,14 @@ public:
                 for(int i=0;i<proj.tracks.size();++i){ if(proj.tracks[i].isGroup) continue; int myE=eidx++;
                     Track&t=proj.tracks[i];
                     if(t.autoPts.size()>=2){ double v=envAt(t.autoPts,b); if(v>=0){
+                        float vv=(float)qBound(0.0,v,1.0);
                         if(t.autoParam=="Volumen") nova_track_gain(g_engine,myE,(float)qBound(0.0,v*1.2,1.2));
-                        else if(t.autoParam=="Panorama") nova_track_pan(g_engine,myE,(float)qBound(0.0,v,1.0)); } } } }
+                        else if(t.autoParam=="Panorama") nova_track_pan(g_engine,myE,vv);
+                        else if(t.autoParam=="Env\u00EDo A") nova_track_sends(g_engine,myE,vv,(float)t.sendB);
+                        else if(t.autoParam=="Env\u00EDo B") nova_track_sends(g_engine,myE,(float)t.sendA,vv);
+                        else if(t.autoParam=="Env\u00EDo C") nova_track_sends_cd(g_engine,myE,vv,(float)t.sendD);
+                        else if(t.autoParam=="Env\u00EDo D") nova_track_sends_cd(g_engine,myE,(float)t.sendC,vv);
+                    } } } }
             if(m_arr)m_arr->setPlayhead(b);
             if(m_tr){ m_tr->updatePlayhead(b,proj.tsNum); m_tr->setLevel(nova_master_level(g_engine)); }
             for(auto&mm:novaMeters()){ if(!mm.second) continue;

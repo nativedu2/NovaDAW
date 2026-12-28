@@ -1653,8 +1653,10 @@ private:
     int colW=130, hdrH=26, slotH=34, x0=10, y0=10, scenes=6;
     QHash<int,int> playingOf;                 // pista -> escena en reproduccion (-1 si ninguna)
     struct Cell{ bool filled=false; QString name; QColor color=QColor(0x3a,0x9a,0xd0);
-                 QVector<float> pcm; int pcmCh=2; double lenBeat=4; };   // audio opcional del clip de sesión
+                 QVector<float> pcm; int pcmCh=2; double lenBeat=4;
+                 int faMode=0; double faBars=0; };   // Follow Action: 0=off,1=siguiente,2=parar · tras faBars compases
     QHash<int,Cell> cells;                     // clips de sesion, clave = track*1000+scene
+    QHash<int,double> playStartBeat;           // pista -> beat en que empezó el clip actual (para Follow Actions)
     QHash<int,int> pending;                    // pista -> escena pendiente de lanzar (cuantizado)
     double pendingAtBeat=-1;                   // beat al que se cometen los lanzamientos pendientes
     double lastLaunchBeat=0;                   // beat anterior (para detectar la vuelta del reloj)
@@ -1671,10 +1673,30 @@ private:
         if(q>0 && novaPlaying()){ pending[i]=s;
             double now=novaSongBeat(); pendingAtBeat=(std::floor(now/q)+1.0)*q;   // próximo límite de rejilla
             novaStatus(QString("Clip en cola (lanza en el pulso %1)").arg(pendingAtBeat,0,'f',1)); update(); }
-        else { playingOf[i]=s; novaStatus("Clip lanzado"); syncSessionAudio(); update(); }
+        else { playingOf[i]=s; playStartBeat[i]=novaSongBeat(); novaStatus("Clip lanzado"); syncSessionAudio(); update(); }
     }
-    void commitPending(){ for(auto it=pending.begin();it!=pending.end();++it) playingOf[it.key()]=it.value();
+    void commitPending(){ double now=novaSongBeat();
+        for(auto it=pending.begin();it!=pending.end();++it){ playingOf[it.key()]=it.value(); playStartBeat[it.key()]=now; }
         pending.clear(); pendingAtBeat=-1; syncSessionAudio(); update(); }
+    // --- FOLLOW ACTIONS (como Ableton): tras N compases, el clip lanza el siguiente o se para ---
+    void checkFollowActions(double b){
+        if(!novaPlaying()) return;
+        int tsNum = P? P->tsNum : 4;   // compás (beats por compás)
+        QVector<int> toNext, toStop;
+        for(auto it=playingOf.begin(); it!=playingOf.end(); ++it){ int i=it.key(), s=it.value();
+            const Cell& c=cells.value(K(i,s)); if(!c.filled || c.faMode==0 || c.faBars<=0) continue;
+            double startB = playStartBeat.value(i, b);
+            if(b - startB >= c.faBars*tsNum - 1e-6){
+                if(c.faMode==1) toNext.push_back(i); else if(c.faMode==2) toStop.push_back(i);
+            }
+        }
+        for(int i: toStop){ playingOf.remove(i); playStartBeat.remove(i); }
+        for(int i: toNext){ int cur=playingOf.value(i,-1); int ns=-1;
+            for(int k=1;k<=scenes;k++){ int cand=(cur+k)%scenes; if(filledAt(i,cand)){ ns=cand; break; } }
+            if(ns>=0){ playingOf[i]=ns; playStartBeat[i]=b; } else { playingOf.remove(i); playStartBeat.remove(i); }
+        }
+        if(!toNext.isEmpty()||!toStop.isEmpty()){ syncSessionAudio(); update(); }
+    }
     // reconstruye el mapa de audio de sesión del motor a partir de lo que suena, y pide reconstruir
     void syncSessionAudio(){
         novaSessionCells().clear();
@@ -1703,6 +1725,7 @@ public:
                 else if(b>=pendingAtBeat-1e-3) commitPending();           // llegó al límite de rejilla
                 else if(b < lastLaunchBeat-0.5) commitPending();          // el reloj dio la vuelta (bucle): lanzar
             }
+            checkFollowActions(b);   // Follow Actions: lanzar siguiente / parar tras N compases
             lastLaunchBeat=b;
         });
         launchTimer.start(25);
@@ -1740,7 +1763,24 @@ public:
         m.addSeparator();
         QAction*ren=f?m.addAction("Renombrar clip..."):nullptr; QAction*col=f?m.addAction("Color..."):nullptr;
         QAction*del=f?m.addAction("Borrar clip"):nullptr;
+        // --- Follow Action (acción de seguimiento, como Ableton) ---
+        QAction *faOff=nullptr,*faN1=nullptr,*faN2=nullptr,*faN4=nullptr,*faStop=nullptr;
+        if(f){ m.addSeparator(); QMenu* fm=m.addMenu("Follow Action (acci\u00F3n de seguimiento)");
+            const Cell& cc=cells[K(i,s)];
+            auto mk=[&](QMenu*mn,const QString&t,bool on){ QAction*x=mn->addAction(t); x->setCheckable(true); x->setChecked(on); return x; };
+            faOff =mk(fm,"Ninguna", cc.faMode==0);
+            fm->addSeparator();
+            faN1  =mk(fm,"Siguiente clip tras 1 comp\u00E1s",  cc.faMode==1 && (int)cc.faBars==1);
+            faN2  =mk(fm,"Siguiente clip tras 2 compases",   cc.faMode==1 && (int)cc.faBars==2);
+            faN4  =mk(fm,"Siguiente clip tras 4 compases",   cc.faMode==1 && (int)cc.faBars==4);
+            faStop=mk(fm,"Parar tras 4 compases",            cc.faMode==2 && (int)cc.faBars==4);
+        }
         QAction*a=m.exec(gp); if(!a)return;
+        if(faOff&&a==faOff){ cells[K(i,s)].faMode=0; cells[K(i,s)].faBars=0; update(); return; }
+        if(faN1&&a==faN1){ cells[K(i,s)].faMode=1; cells[K(i,s)].faBars=1; update(); return; }
+        if(faN2&&a==faN2){ cells[K(i,s)].faMode=1; cells[K(i,s)].faBars=2; update(); return; }
+        if(faN4&&a==faN4){ cells[K(i,s)].faMode=1; cells[K(i,s)].faBars=4; update(); return; }
+        if(faStop&&a==faStop){ cells[K(i,s)].faMode=2; cells[K(i,s)].faBars=4; update(); return; }
         if(a==lau){ if(f) launch(i,s); else { Cell c; c.filled=true; c.name=QString("Clip %1.%2").arg(i+1).arg(s+1);
             if(i<P->tracks.size()) c.color=P->tracks[i].edge; cells[K(i,s)]=c; } }
         else if(stp&&a==stp){ playingOf.remove(i); pending.remove(i); syncSessionAudio(); }
@@ -1775,6 +1815,9 @@ public:
                     else { g.setBrush(ce); QPolygon tri; tri<<QPoint(x+8,y+9)<<QPoint(x+8,y+slotH-9)<<QPoint(x+17,y+slotH/2); g.drawPolygon(tri); }
                     g.setBrush(Qt::NoBrush);
                     g.setPen(QColor(0xf2,0xf2,0xf2)); g.drawText(x+23,y+slotH/2+4, cc.name.isEmpty()?clipNames[s%6]:cc.name);
+                    if(cc.faMode>0){   // indicador de Follow Action (esquina derecha)
+                        g.setPen(QColor(0xe8,0xb2,0x00));
+                        g.drawText(QRectF(x+colW-28,y,20,slotH), Qt::AlignRight|Qt::AlignVCenter, cc.faMode==2?"\u25A0":"\u21AA"); }
                 } else {
                     g.setPen(QColor(novaLight()?0x80:0x33,novaLight()?0x80:0x33,novaLight()?0x86:0x33));
                     g.setBrush(Qt::NoBrush); g.drawRoundedRect(cell,4,4);
