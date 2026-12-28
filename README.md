@@ -11,14 +11,14 @@
 </p>
 
 <p align="center">
-  <a href="descargas/NovaDAW3/NovaDAW3-Instalador.exe"><b>⬇️ Descargar NovaDAW3 (instalador)</b></a> &nbsp;·&nbsp;
-  <a href="descargas/NovaDAW3/NovaDAW3-v4.91.zip"><b>📦 Portátil (.zip)</b></a> &nbsp;·&nbsp;
+  <a href="descargas/NovaDAW3/NovaDAW3-Instalador-Completo-con-Fuentes.exe"><b>⬇️ Descargar NovaDAW3 (instalador completo)</b></a> &nbsp;·&nbsp;
+  <a href="docs/NovaDAW3/NOVEDADES-v5.10.md"><b>✨ Novedades v5.10</b></a> &nbsp;·&nbsp;
   <a href="docs/NovaDAW3/MANUAL.md"><b>📖 Manual ilustrado</b></a> &nbsp;·&nbsp;
   <a href="fuente/"><b>💻 Código fuente</b></a>
 </p>
 
 <p align="center">
-  <img alt="Versión" src="https://img.shields.io/badge/NovaDAW3-v4.91-f5c400">
+  <img alt="Versión" src="https://img.shields.io/badge/NovaDAW3-v5.10-f5c400">
   <img alt="Estable" src="https://img.shields.io/badge/la%20build%20m%C3%A1s%20estable-brightgreen">
   <img alt="Plataforma" src="https://img.shields.io/badge/Windows-x64-2d2d2d">
   <img alt="Formatos" src="https://img.shields.io/badge/VST3%20%C2%B7%20CLAP-gold">
@@ -84,6 +84,35 @@ Diseños 100 % propios de NovaDAW, no copias de productos comerciales. Se cargan
 
 > El instalador no está firmado con certificado de pago: Windows SmartScreen puede avisar la
 > primera vez → *Más información → Ejecutar de todas formas*.
+
+---
+
+## ✨ Novedades de v5.10 — tocar en vivo con MIDI + piano roll a toda altura
+
+> Detalle completo con imágenes: **[Novedades v5.10](docs/NovaDAW3/NOVEDADES-v5.10.md)**
+
+- **🎹 Tocar en vivo con teclado/controlador MIDI.** Nuevo botón **EN VIVO** en el
+  transporte: el teclado hace sonar en tiempo real el instrumento de la pista
+  seleccionada (bajos muestreados Growly/Swag o sintetizador). Motor polifónico de
+  **24 voces**, con velocidad, ataque anti-clic y liberación suave; respeta los
+  mandos del instrumento y los cambios se oyen al instante.
+
+  <img src="img/novadaw3/v510-transporte-envivo.png" alt="Botón EN VIVO" width="55%">
+
+- **Piano roll a toda altura.** El editor de piano llena todo el panel y se
+  desplaza por un rango completo (**C1–B6**); al abrir un clip se **centra solo**
+  en sus notas.
+
+  <img src="img/novadaw3/v510-pianoroll-octavas.png" alt="Piano roll con octavas" width="100%">
+
+- **Octava siempre visible.** Cada tecla blanca muestra su nombre + octava
+  (C3, D3, E3…), con el *do* en negrita.
+
+- **Recordatorio:** el instrumento aparece en **Dispositivos** y su editor
+  (selector de voz + 6 mandos: tono, ataque, liberación, pegada, drive, nivel)
+  abre con doble clic.
+
+  <img src="img/novadaw3/v510-editor-bajo.png" alt="Editor del bajo" width="55%">
 
 ---
 
