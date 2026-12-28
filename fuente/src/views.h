@@ -302,7 +302,20 @@ public:
         QLabel *tl=new QLabel("Cadena:\n"+title); tl->setStyleSheet("color:#d0d0d0;font-weight:bold;font-size:11px;");
         tl->setFixedWidth(78); tl->setAlignment(Qt::AlignTop|Qt::AlignLeft); h->addWidget(tl);
         if(trackIdx>=0){ MacroRack*mr=new MacroRack(P,trackIdx,engTrack); h->addWidget(mr); }   // rack de macros al principio
-        if(devs.isEmpty()){ QLabel*e=new QLabel("...sin dispositivos en esta pista."); e->setStyleSheet("color:#777;"); h->addWidget(e); }
+        // --- BLOQUE DEL INSTRUMENTO (bajo/sinte): primero en la cadena, doble clic abre su editor ---
+        if(trackIdx>=0 && trackIdx<P->tracks.size() && !P->tracks[trackIdx].sound.isEmpty()){
+            const QString snd=P->tracks[trackIdx].sound; int ti=trackIdx;
+            struct InstBox : QFrame { int ti; InstBox(int t):ti(t){} void mouseDoubleClickEvent(QMouseEvent*) override { novaOpenInstrument(ti); } };
+            InstBox* ib=new InstBox(ti); ib->setFixedWidth(150); ib->setCursor(Qt::PointingHandCursor);
+            ib->setStyleSheet("QFrame{background:#2a2320;border:1px solid #7a5a2a;border-radius:4px;}");
+            QVBoxLayout* iv=new QVBoxLayout(ib); iv->setContentsMargins(8,6,8,6);
+            QLabel* cap=new QLabel("INSTRUMENTO"); cap->setStyleSheet("color:#c8921e;font-size:9px;font-weight:bold;letter-spacing:1px;border:0;");
+            QLabel* nm=new QLabel(snd); nm->setWordWrap(true); nm->setStyleSheet("color:#f0e6d6;font-size:12px;font-weight:bold;border:0;");
+            QLabel* hint=new QLabel("doble clic: editar sonido"); hint->setStyleSheet("color:#9a8a6a;font-size:9px;border:0;");
+            iv->addWidget(cap); iv->addWidget(nm); iv->addStretch(); iv->addWidget(hint);
+            h->addWidget(ib);
+        }
+        if(devs.isEmpty()){ QLabel*e=new QLabel(P&&trackIdx>=0&&trackIdx<P->tracks.size()&&!P->tracks[trackIdx].sound.isEmpty()?"  (efectos: pulsa +)":"...sin dispositivos en esta pista."); e->setStyleSheet("color:#777;"); h->addWidget(e); }
         else { int j=0; for(const Device&d:devs){ PluginBox*pb=new PluginBox(d,j,engTrack); pb->myIndex=j;
                 if(trackIdx>=0){ int ti=trackIdx, di=j;
                     pb->onRemove=[this,ti,di]{ if(ti<P->tracks.size()&&di<P->tracks[ti].devices.size()){ P->tracks[ti].devices.remove(di); showTrack(ti);} };
@@ -1722,7 +1735,7 @@ class PianoRoll : public QWidget {
     struct N{ int pitch; double start,len; int vel=100; bool sel=false; double prob=1.0; float bend=0; }; // bend = MPE (semitonos)
     QVector<N> notes;
     bool boxing=false; QPoint bx0,bx1;   /* marco de seleccion (Ctrl+arrastrar) */
-    int keyW=46, lo=55, hi=74;     /* rango centrado en la melodia demo */
+    int keyW=52, lo=24, hi=96;     /* C1..B6: teclado completo que llena el panel y se desplaza */
     double pxPerBeat=48;
     int rz=-1;                      /* nota en redimension */
     int mv=-1; double grabOff=0;    /* nota en movimiento + desfase de agarre (beats) */
@@ -1747,8 +1760,21 @@ public:
     void loadFrom(Clip* c){
         notes.clear();
         if(c){ for(const ClipNote& m : c->notes){ N n; n.pitch=m.pitch; n.start=m.start; n.len=m.len; n.vel=m.vel; notes.push_back(n); } }
-        update();
+        update(); scrollToContent();
     }
+    // Centra el desplazamiento vertical en las notas (o en C3 si está vacío) al abrir.
+    void scrollToContent(){
+        QWidget* w=parentWidget();
+        while(w && !qobject_cast<QAbstractScrollArea*>(w)) w=w->parentWidget();
+        QAbstractScrollArea* sa=qobject_cast<QAbstractScrollArea*>(w);
+        if(!sa) return;
+        int center=48; // C3 por defecto
+        if(!notes.isEmpty()){ long s=0; for(const N&n:notes) s+=n.pitch; center=int(s/notes.size()); }
+        int y=pitchY(center)+noteH()/2;
+        int vh=sa->viewport()->height();
+        sa->verticalScrollBar()->setValue(qMax(0, y - vh/2));
+    }
+    void showEvent(QShowEvent*e) override { QWidget::showEvent(e); scrollToContent(); }
     // Guarda las notas en el clip ligado y reconstruye el motor (para que SUENEN).
     void persist(){
         Clip* c=novaMidiClip(); if(!c) return;
@@ -1860,7 +1886,14 @@ public:
             g.fillRect(0,y,keyW,noteH(), blk?QColor(0x1a,0x1a,0x1a):QColor(0xdd,0xdd,0xdd));
             g.setPen(L?QColor(0xa6,0xa6,0xac):QColor(0x2a,0x2a,0x2a)); g.drawLine(0,y,width(),y);
             g.fillRect(keyW,y,width()-keyW,noteH(), blk?laneLo:laneHi);
-            if(n==0){ g.setPen(T_TEXTDIM()); g.drawText(4,y+noteH()-2, QString("C%1").arg(pit/12-1)); }
+            if(!blk){ // nombre de nota + octava en cada tecla blanca (para ver siempre la octava)
+                static const char* NM[12]={"C","","D","","E","F","","G","","A","","B"};
+                int oct=pit/12-1; QString lbl=QString("%1%2").arg(NM[n]).arg(oct);
+                if(n==0){ QFont f=g.font(); f.setBold(true); g.setFont(f);
+                    g.setPen(QColor(0x30,0x30,0x30)); g.drawText(4,y+noteH()-2, lbl);
+                    f.setBold(false); g.setFont(f); }
+                else { g.setPen(QColor(0x66,0x66,0x66)); g.drawText(4,y+noteH()-2, lbl); }
+            }
         }
         for(int b=0;b<32;b++){ int x=keyW+int(b*pxPerBeat);
             g.setPen(L?QColor(b%4==0?0x80:0xa4,0xa4,0xaa):QColor(b%4==0?0x44:0x26,0x26,0x26)); g.drawLine(x,0,x,H); }

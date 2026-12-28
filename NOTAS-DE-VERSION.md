@@ -5,6 +5,25 @@ Historial de cambios del proyecto. La descarga está siempre en
 
 ---
 
+## v5.10 — Tocar en vivo con teclado MIDI + piano roll a toda altura
+
+**Tocar en vivo con un teclado/controlador MIDI.** Nuevo botón **🎹 EN VIVO**
+en la barra de transporte: al activarlo, el teclado MIDI hace sonar en tiempo
+real el instrumento de la pista seleccionada (bajos muestreados Growly/Swag o el
+sintetizador). Motor de voces polifónico (24 voces) con ataque anti-clic y
+liberación suave; respeta tono, ataque, liberación, pegada, drive y nivel del
+instrumento, y los cambios de los mandos se oyen al instante. Note-on/off,
+velocidad y *all-notes-off* (CC 123) soportados.
+
+**Piano roll a toda altura.** El editor de piano ahora ocupa todo el panel y se
+desplaza por un rango completo (C1–B6) en vez de verse solo un trozo. Al abrir un
+clip se centra automáticamente en sus notas (o en C3 si está vacío).
+
+**Octava siempre visible.** Cada tecla blanca muestra su nombre + octava
+(C3, D3, E3…), con el *do* en negrita, para no perder nunca la referencia.
+
+---
+
 ## v5.09 — Instrumentos tocables: piano roll → sonido (se cierra el círculo)
 
 - **Las notas del piano roll ahora SUENAN** con el instrumento de la pista. Antes el piano roll era solo un editor: las notas no se guardaban ni se reproducían. Ahora:

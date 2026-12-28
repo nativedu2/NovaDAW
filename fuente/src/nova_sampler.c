@@ -106,6 +106,64 @@ void nova_sampler_render(double freq,int frames,int sr,float amp,float* out){
     nova_sampler_render_bank("growly",freq,frames,sr,amp,out);
 }
 
+/* ================= VOCES EN VIVO (tocar con teclado MIDI) ================= */
+typedef struct {
+    int active, pitch; const Smp* s; double pos, ratio; float amp;
+    int releasing; float relGain, atk;
+} SLV;
+#define NSLV 24
+static SLV g_slv[NSLV];
+static char g_slv_bank[32]="growly";
+
+void nova_sampler_live_set_bank(const char* bank){
+    if(bank&&*bank){ strncpy(g_slv_bank,bank,sizeof(g_slv_bank)-1); g_slv_bank[sizeof(g_slv_bank)-1]=0; }
+}
+const char* nova_sampler_live_bank(void){ return g_slv_bank; }
+
+void nova_sampler_live_on(int pitch, int vel){
+    if(!g_loaded) return;
+    Bank* b=find_bank(g_slv_bank); if(!b||b->n<=0) return;
+    int v = vel<51?0:(vel<96?1:2);
+    int rr=(b->rrcount++ %2)+1;
+    Smp* s=pick(b, pitch, v, rr); if(!s) return;
+    int idx=-1;
+    for(int i=0;i<NSLV;i++){ if(g_slv[i].active && g_slv[i].pitch==pitch){ idx=i; break; } }
+    if(idx<0) for(int i=0;i<NSLV;i++){ if(!g_slv[i].active){ idx=i; break; } }
+    if(idx<0){ idx=0; for(int i=1;i<NSLV;i++) if(g_slv[i].pos>g_slv[idx].pos) idx=i; }
+    SLV* L=&g_slv[idx];
+    L->active=1; L->pitch=pitch; L->s=s; L->pos=0;
+    L->ratio=midi_freq(pitch)/midi_freq(s->midi);
+    L->amp=0.25f+0.75f*(vel/127.0f);
+    L->releasing=0; L->relGain=1.0f; L->atk=0.0f;
+}
+void nova_sampler_live_off(int pitch){
+    for(int i=0;i<NSLV;i++) if(g_slv[i].active && g_slv[i].pitch==pitch && !g_slv[i].releasing) g_slv[i].releasing=1;
+}
+void nova_sampler_live_all_off(void){ for(int i=0;i<NSLV;i++) g_slv[i].active=0; }
+int  nova_sampler_live_active(void){ int c=0; for(int i=0;i<NSLV;i++) if(g_slv[i].active)c++; return c; }
+
+/* Mezcla las voces vivas en 'outLR' (estéreo intercalado) de 'frames'. */
+void nova_sampler_live_render(int frames, int sr, float* outLR){
+    if(!g_loaded||!outLR||frames<=0) return;
+    float relCoef = 1.0f - 6.0f/(float)sr;    /* release ~0.16 s */
+    float atkStep = 1.0f/(0.004f*sr);         /* ataque ~4 ms (anti-clic) */
+    for(int i=0;i<NSLV;i++){
+        SLV* L=&g_slv[i]; if(!L->active) continue;
+        const Smp* s=L->s; if(!s){ L->active=0; continue; }
+        for(int n=0;n<frames;n++){
+            long i0=(long)L->pos; double fr=L->pos-i0; double x=0;
+            if(i0+1 < s->frames) x=s->pcm[i0]*(1-fr)+s->pcm[i0+1]*fr;
+            else if(i0 < s->frames) x=s->pcm[i0];
+            else { L->active=0; break; }
+            if(L->atk<1.0f){ L->atk+=atkStep; if(L->atk>1.0f)L->atk=1.0f; }
+            if(L->releasing){ L->relGain*=relCoef; if(L->relGain<0.0008f){ L->active=0; break; } }
+            float smp=(float)(x*L->amp*L->atk*L->relGain*1.1f);
+            outLR[n*2]+=smp; outLR[n*2+1]+=smp;
+            L->pos += L->ratio;
+        }
+    }
+}
+
 void nova_sampler_free(void){
     for(int i=0;i<g_nbank;i++) for(int k=0;k<g_bank[i].n;k++) free(g_bank[i].smp[k].pcm);
     g_nbank=0; g_loaded=0;

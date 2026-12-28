@@ -2,6 +2,7 @@
 #include "nova_core.h"
 #include "nova_synth.h"
 #include "nova_fx.h"
+#include "nova_midi.h"
 #include <stdlib.h>
 #include <string.h>
 #include <math.h>
@@ -479,29 +480,152 @@ extern int  nova_sampler_ready(void);
 extern int  nova_sampler_has(const char* bank);
 extern void nova_sampler_render_bank(const char* bank,double freq,int frames,int sr,float amp,float*out);
 
-int nova_add_note(NovaEngine*e,int i,const char*preset,double freq,double startBeat,double lenBeats,float amp){
-    Track*t=tk(e,i);
-    if(!t) return -1;
-    int frames=(int)(lenBeats*spb(e));
-    if(frames<=0) return -1;
-    /* ¿instrumento MUESTREADO? elige el banco por el nombre del preset */
+/* Rellena buf (frames mono) con la nota: sampler si el preset es muestreado, si no el sintetizador.
+   Devuelve 1 si produjo algo. */
+static int nova_render_note(NovaEngine*e,const char*preset,double freq,int frames,int sr,float amp,float*buf){
     const char* bank=0;
     if(preset && nova_sampler_ready()){
         if(strstr(preset,"Growly")||strstr(preset,"growly")) bank="growly";
         else if(strstr(preset,"Swag")||strstr(preset,"swag"))  bank="swag";
         if(bank && !nova_sampler_has(bank)) bank=0;
     }
-    if(bank){
-        float*buf=(float*)malloc(sizeof(float)*frames);
-        nova_sampler_render_bank(bank,freq,frames,e->sr,amp,buf);
-        int r=nova_add_clip(e,i,buf,frames,1,startBeat);
-        free(buf);
-        return r;
-    }
+    if(bank){ nova_sampler_render_bank(bank,freq,frames,sr,amp,buf); return 1; }
     const SynthPreset*p=nova_synth_find(preset);
-    if(!p) return -1;
+    if(!p){ for(int n=0;n<frames;n++) buf[n]=0; return 0; }
+    nova_synth_render(p,freq,frames,sr,amp,buf);
+    return 1;
+}
+
+/* ===================== TOCAR EN VIVO CON TECLADO MIDI =====================
+   El motor principal, al renderizar, consume los eventos MIDI nuevos y hace
+   sonar el instrumento seleccionado en tiempo real (sampler o sintetizador). */
+extern void nova_sampler_live_set_bank(const char* bank);
+extern void nova_sampler_live_on(int pitch,int vel);
+extern void nova_sampler_live_off(int pitch);
+extern void nova_sampler_live_all_off(void);
+extern void nova_sampler_live_render(int frames,int sr,float* outLR);
+
+static NovaEngine* g_liveEng = NULL;     /* motor que suena en vivo (el principal) */
+static int   g_liveOn = 0;               /* ¿tocar en vivo activado? */
+static char  g_liveSound[64] = "";       /* instrumento actual */
+static int   g_liveIsSampler = 0;        /* 1 = banco muestreado; 0 = sintetizador */
+static double g_liTono=0.62,g_liLib=0.28,g_liPeg=0.5,g_liDrive=0.12,g_liNivel=0.85,g_liAtk=0.0;
+
+/* voces del sintetizador en vivo (para presets no muestreados) */
+typedef struct { int active,pitch; double ph,dp; float amp,env; int releasing; float lpf; } SynVoice;
+#define NSYNV 24
+static SynVoice g_sv[NSYNV];
+
+void nova_live_attach(NovaEngine* e){ g_liveEng=e; }
+void nova_live_enable(int on){ g_liveOn=on?1:0; if(!on){ for(int i=0;i<NSYNV;i++) g_sv[i].active=0; nova_sampler_live_all_off(); } }
+int  nova_live_enabled(void){ return g_liveOn; }
+
+void nova_live_set_instrument(const char* sound,double tono,double ataque,double liberacion,double pegada,double drive,double nivel){
+    if(sound){ strncpy(g_liveSound,sound,sizeof(g_liveSound)-1); g_liveSound[sizeof(g_liveSound)-1]=0; }
+    g_liTono=tono; g_liAtk=ataque; g_liLib=liberacion; g_liPeg=pegada; g_liDrive=drive; g_liNivel=nivel;
+    const char* bank=0;
+    if(nova_sampler_ready() && g_liveSound[0]){
+        if(strstr(g_liveSound,"Growly")||strstr(g_liveSound,"growly")) bank="growly";
+        else if(strstr(g_liveSound,"Swag")||strstr(g_liveSound,"swag")) bank="swag";
+        if(bank && !nova_sampler_has(bank)) bank=0;
+    }
+    g_liveIsSampler = bank?1:0;
+    if(bank) nova_sampler_live_set_bank(bank);
+}
+
+static void syn_note_on(int pitch,int vel){
+    int idx=-1;
+    for(int i=0;i<NSYNV;i++){ if(g_sv[i].active && g_sv[i].pitch==pitch){ idx=i; break; } }
+    if(idx<0) for(int i=0;i<NSYNV;i++){ if(!g_sv[i].active){ idx=i; break; } }
+    if(idx<0) idx=0;
+    SynVoice* v=&g_sv[idx];
+    v->active=1; v->pitch=pitch; v->ph=0; v->releasing=0; v->lpf=0;
+    v->dp=2.0*M_PI*(440.0*pow(2.0,(pitch-69)/12.0))/(g_liveEng?g_liveEng->sr:48000);
+    v->amp=0.20f+0.80f*(vel/127.0f); v->env=0.0f;
+}
+static void syn_note_off(int pitch){ for(int i=0;i<NSYNV;i++) if(g_sv[i].active&&g_sv[i].pitch==pitch&&!g_sv[i].releasing) g_sv[i].releasing=1; }
+
+/* saw simple + LPF (tono) + pegada + drive + nivel; mezcla en outLR. */
+static void syn_live_render(int frames,int sr,float* outLR){
+    float fc=350.0f*powf(9000.0f/350.0f,(float)g_liTono);         /* corte del tono */
+    float a=1.0f-expf(-2.0f*3.14159f*fc/sr);
+    float atkStep=1.0f/((0.003f+0.15f*(float)g_liAtk)*sr);
+    float relStep=1.0f/((0.04f+0.6f*(float)g_liLib)*sr);
+    float drv=1.0f+6.0f*(float)g_liDrive;
+    for(int i=0;i<NSYNV;i++){ SynVoice* v=&g_sv[i]; if(!v->active) continue;
+        for(int n=0;n<frames;n++){
+            double t=v->ph/(2.0*M_PI); float saw=(float)(2.0*(t-floor(t+0.5)));  /* -1..1 */
+            v->lpf += a*(saw - v->lpf);
+            if(!v->releasing){ v->env+=atkStep; if(v->env>1.0f)v->env=1.0f; }
+            else { v->env-=relStep; if(v->env<=0.0f){ v->env=0; v->active=0; } }
+            float x=v->lpf*v->amp*v->env;
+            x=tanhf(x*drv)/tanhf(drv>1?drv:1.0f);                 /* drive */
+            x*=(float)g_liNivel;
+            outLR[n*2]+=x; outLR[n*2+1]+=x;
+            v->ph+=v->dp; if(v->ph>2.0*M_PI)v->ph-=2.0*M_PI;
+            if(!v->active) break;
+        }
+    }
+}
+
+/* Consume los eventos MIDI nuevos y mezcla las voces vivas en 'out' (solo motor principal). */
+static void nova_live_pump_and_mix(NovaEngine*e,float*out,int nframes){
+    if(!g_liveOn || e!=g_liveEng) return;
+    NovaMidiEvt ev[256];
+    int got=nova_midi_poll(ev,256);
+    for(int k=0;k<got;k++){
+        unsigned char hi=ev[k].status&0xF0, d1=ev[k].data1, d2=ev[k].data2;
+        if(hi==0x90 && d2>0){ if(g_liveIsSampler) nova_sampler_live_on(d1,d2); else syn_note_on(d1,d2); }
+        else if(hi==0x80 || (hi==0x90 && d2==0)){ if(g_liveIsSampler) nova_sampler_live_off(d1); else syn_note_off(d1); }
+        else if(hi==0xB0 && d1==123){ nova_sampler_live_all_off(); for(int i=0;i<NSYNV;i++) g_sv[i].active=0; }  /* all notes off */
+    }
+    if(g_liveIsSampler) nova_sampler_live_render(nframes,e->sr,out);
+    else                syn_live_render(nframes,e->sr,out);
+}
+
+int nova_add_note(NovaEngine*e,int i,const char*preset,double freq,double startBeat,double lenBeats,float amp){
+    Track*t=tk(e,i);
+    if(!t) return -1;
+    int frames=(int)(lenBeats*spb(e));
+    if(frames<=0) return -1;
     float*buf=(float*)malloc(sizeof(float)*frames);
-    nova_synth_render(p,freq,frames,e->sr,amp,buf);
+    if(!nova_render_note(e,preset,freq,frames,e->sr,amp,buf)){ free(buf); return -1; }
+    int r=nova_add_clip(e,i,buf,frames,1,startBeat);
+    free(buf);
+    return r;
+}
+
+/* Variante con el EDITOR DE INSTRUMENTO: aplica tono, ataque, liberación, pegada, drive y nivel. */
+int nova_add_note_sh(NovaEngine*e,int i,const char*preset,double freq,double startBeat,double lenBeats,float amp,
+                     double tono,double ataque,double liberacion,double pegada,double drive,double nivel){
+    Track*t=tk(e,i);
+    if(!t) return -1;
+    int frames=(int)(lenBeats*spb(e));
+    if(frames<=0) return -1;
+    int sr=e->sr;
+    float*buf=(float*)malloc(sizeof(float)*frames);
+    if(!nova_render_note(e,preset,freq,frames,sr,amp,buf)){ free(buf); return -1; }
+    /* TONO: paso-bajo de un polo. tono 0 -> oscuro (~350 Hz), 1 -> brillante (~9 kHz) */
+    double fc = 350.0 * pow(9000.0/350.0, tono<0?0:(tono>1?1:tono));
+    double a = 1.0 - exp(-2.0*3.14159265*fc/sr); double lp=0;
+    /* ATAQUE (hasta 120 ms) y LIBERACIÓN (hasta 400 ms) */
+    int aS=(int)(ataque*0.120*sr), rS=(int)(liberacion*0.400*sr);
+    if(rS>frames) rS=frames; int relStart=frames-rS; if(relStart<0)relStart=0;
+    double g=1.0+drive*5.0, gc=1.0/(1.0+drive*0.8);
+    double pickHp=0;
+    for(int n=0;n<frames;n++){
+        double x=buf[n];
+        /* pegada: click de ataque (ruido filtrado) muy corto */
+        if(pegada>0.001){ double tms=1000.0*n/sr; if(tms<10.0){ double dec=exp(-tms/2.5);
+            double nz=(double)rand()/RAND_MAX*2.0-1.0; double clk=nz-pickHp; pickHp=nz*0.5+pickHp*0.5;
+            x += clk*dec*pegada*0.5; } }
+        lp += a*(x-lp); x=lp;                       /* tono */
+        if(drive>0.001) x = tanh(x*g)*gc;           /* drive */
+        float env=1.0f;
+        if(n<aS) env=aS?(float)n/aS:1.0f;
+        else if(n>=relStart) env=rS?(float)(frames-n)/rS:0.0f;
+        buf[n]=(float)(x*env*nivel*1.1);
+    }
     int r=nova_add_clip(e,i,buf,frames,1,startBeat);
     free(buf);
     return r;
@@ -699,6 +823,8 @@ void nova_render(NovaEngine*e,float*out,int nframes){
             }
         }
     }
+    /* voces en vivo (teclado MIDI): se suman antes del limitador master */
+    nova_live_pump_and_mix(e,out,nframes);
     /* limitador master + medidor + avance del cabezal */
     for(int n=0;n<nframes;n++){
         float gl=out[n*2]*e->masterGain, gr=out[n*2+1]*e->masterGain;

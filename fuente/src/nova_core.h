@@ -72,8 +72,16 @@ void nova_stream_start(NovaEngine*);
 int  nova_add_tone(NovaEngine*, int track, double freq, double startBeat, double lenBeats, float amp);
 /* nota de instrumento: sintetiza el preset del navegador y la coloca como clip */
 int  nova_add_note(NovaEngine*, int track, const char* preset, double freq, double startBeat, double lenBeats, float amp);
+int  nova_add_note_sh(NovaEngine*, int track, const char* preset, double freq, double startBeat, double lenBeats, float amp,
+                      double tono, double ataque, double liberacion, double pegada, double drive, double nivel);
 /* golpe de bateria: sintetiza la percusion y la coloca como clip */
 int  nova_add_drum(NovaEngine*, int track, const char* drum, double startBeat, float amp);
+
+/* --- Tocar en vivo con teclado MIDI (el motor principal suena en tiempo real) --- */
+void nova_live_attach(NovaEngine*);   /* marca cuál es el motor que suena en vivo */
+void nova_live_enable(int on);        /* activa/desactiva tocar en vivo */
+int  nova_live_enabled(void);
+void nova_live_set_instrument(const char* sound,double tono,double ataque,double liberacion,double pegada,double drive,double nivel);
 
 /* efectos de pista (tipos en nova_fx.h: FX_EQ, FX_TONO, FX_ESP, FX_GTR, FX_DUCK) */
 int  nova_track_add_fx(NovaEngine*, int track, int fxType);

@@ -178,6 +178,7 @@ public:
     QButtonGroup *viewGroup=nullptr;
     std::function<void()> onBeforePlay;   // reconstruir el motor desde el arreglo antes de sonar
     std::function<void(double)> onBpm;    // al cambiar el tempo (actualizar proyecto + warp)
+    std::function<void(bool)> onLive;     // al activar "EN VIVO" (aplicar el instrumento de la pista)
     std::function<void()> onRecord;       // alternar grabacion por la entrada
     bool recording=false;
     void setLevel(float l){ if(meter) meter->setValue(int(l*100)); }
@@ -233,6 +234,18 @@ public:
         TButton *follow=new TButton(QChar(0x21E5)); follow->setCheckable(true); follow->setToolTip("Seguir la reproducci\u00F3n"); h->addWidget(follow);
         QObject::connect(follow,&QPushButton::toggled,[say](bool on){ if(g_arranger) g_arranger->setFollow(on);
             say(on?"Seguir reproducci\u00F3n: ON (el arreglo sigue el cabezal)":"Seguir reproducci\u00F3n: OFF"); });
+        // --- EN VIVO: tocar el instrumento seleccionado con un teclado/controlador MIDI ---
+        TButton *live=new TButton(QString::fromUtf8("\xF0\x9F\x8E\xB9"));   // 🎹
+        live->setCheckable(true); live->setToolTip("Tocar en vivo con teclado MIDI (toca el instrumento de la pista seleccionada)");
+        h->addWidget(live);
+        QObject::connect(live,&QPushButton::toggled,[this,say](bool on){
+            if(on){
+                bool hay = nova_midi_is_open() || nova_midi_open();
+                nova_live_enable(1); if(onLive) onLive(true);
+                say(hay? QString::fromUtf8("EN VIVO: ON — teclado: %1").arg(nova_midi_device_name())
+                       : "EN VIVO: ON — conecta un teclado MIDI y vuelve a activarlo");
+            } else { nova_live_enable(0); say("EN VIVO: OFF"); }
+        });
         h->addSpacing(6);
         StatTile *tTempo=nullptr, *tComp=nullptr;
         h->addWidget(field("TEMPO", QString::number(P.bpm,'f',1), Col::textHi, &bpmLbl, &tTempo));
@@ -1158,9 +1171,20 @@ private:
         g_engine = nova_create(48000);
         buildFromProject(g_engine, proj, &m_claps, &m_fxCtx, &m_groupClaps);
         nova_set_pos_beat(g_engine, keepBeat);   // el motor nuevo arranca donde estaba (no en 0)
+        nova_live_attach(g_engine);              // el motor nuevo es el que suena en vivo (teclado MIDI)
         novaOutStart(g_engine, 48000);
         if(wasPlaying) nova_play(g_engine);
         needEngineRebuild=false;
+        updateLiveInstrument();                  // reaplica el instrumento en vivo tras recrear el motor
+    }
+    // Ajusta el instrumento que suena en vivo según la pista seleccionada (si es de instrumento).
+    void updateLiveInstrument(){
+        int sel = m_arr? m_arr->selectedTrack() : -1;
+        if(sel<0 || sel>=proj.tracks.size()) return;
+        const Track& t = proj.tracks[sel];
+        if(t.kind!=TrackKind::Instrument || t.sound.isEmpty()) return;
+        nova_live_set_instrument(t.sound.toUtf8().constData(),
+            t.iTono,t.iAtaque,t.iLiberacion,t.iPegada,t.iDrive,t.iNivel);
     }
 public:
     // --- Guardar el proyecto + el AUDIO de las tomas en WAVs anexos (carpeta "<proyecto>_tomas") ---
@@ -1272,6 +1296,7 @@ public:
     }
     bool testOpen(const QString& path){ return openProjectFrom(path); }
     void testSetBpm(double b){ proj.bpm=b; if(m_tr) m_tr->setBpm(b); needEngineRebuild=true; }
+    void testSelTrk(int i){ if(m_arr) m_arr->setSelectedTrack(i); }
     void testAddClapToTrack0(const QString& path){   // solo para verificacion headless
         bool clap = path.endsWith(".clap",Qt::CaseInsensitive);   // si no, VST3
         for(Track& t: proj.tracks){ if(t.isGroup) continue;
@@ -1860,14 +1885,17 @@ private:
             if(t.clips.isEmpty()) t.clips.push_back(Clip{sound,0,8,t.edge,false,{}});
             needEngineRebuild=true; dirty=true;
             if(m_arr) m_arr->update();
-            statusBar()->showMessage(QString("Instrumento «%1» asignado a «%2» · doble clic en el clip para abrir el piano roll").arg(sound).arg(t.name),5000);
+            if(DevicesView::instance) DevicesView::instance->showTrack(sel);   // muestra el instrumento en Dispositivos
+            statusBar()->showMessage(QString("Instrumento «%1» asignado a «%2» · aparece en Dispositivos · doble clic en el clip = piano roll").arg(sound).arg(t.name),5000);
             return;
         }
         Track t; t.name=sound; t.kind=TrackKind::Instrument; t.sound=sound; t.edge=QColor(0x6a,0x8a,0xc8);
         t.clips.push_back(Clip{sound,0,8,t.edge,false,{}});
         proj.tracks.push_back(t);
+        int newIdx=proj.tracks.size()-1;
         needEngineRebuild=true; dirty=true;
-        if(m_arr){ m_arr->updateGeometry(); m_arr->update(); }
+        if(m_arr){ m_arr->updateGeometry(); m_arr->setSelectedTrack(newIdx); m_arr->update(); }
+        if(DevicesView::instance) DevicesView::instance->showTrack(newIdx);   // muestra el instrumento en Dispositivos
         if(MixerView::instance) MixerView::instance->rebuild();
         statusBar()->showMessage(QString("Pista de instrumento «%1» añadida · doble clic en su clip para dibujar notas").arg(sound),5000);
     }
@@ -1915,6 +1943,49 @@ public:
             // aplicar YA: si está sonando, reconstruir en vivo; si no, en el próximo Play
             if(m_tr && m_tr->playing) rebuildEngineFromProject(); };
         // ---------- PANTALLA DE PLUGIN (cada plugin su gráfica) ----------
+        // ---------- EDITOR DEL INSTRUMENTO (BAJO): interfaz con mandos de sonido ----------
+        novaOpenInstrumentFn()=[this](int track){
+            if(track<0||track>=proj.tracks.size()) return;
+            Track& t=proj.tracks[track];
+            QDialog* dl=new QDialog(this); dl->setWindowTitle("Instrumento · "+t.name);
+            dl->setMinimumWidth(620);
+            dl->setStyleSheet("QDialog{background:#17130f;} QLabel{color:#e8dcc8;} "
+                "QComboBox{background:#2a2017;color:#f0e6d6;border:1px solid #7a5a2a;border-radius:4px;padding:3px 8px;}");
+            QVBoxLayout* V=new QVBoxLayout(dl); V->setContentsMargins(18,16,18,16); V->setSpacing(12);
+            // cabecera con estética de bajo
+            QFrame* head=new QFrame; head->setStyleSheet("QFrame{background:qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 #3a2a18,stop:1 #221a12);border:1px solid #8a6a3a;border-radius:6px;}");
+            QHBoxLayout* hh=new QHBoxLayout(head); hh->setContentsMargins(16,12,16,12);
+            QLabel* bigt=new QLabel("\xF0\x9F\x8E\xB8  BAJO"); bigt->setStyleSheet("color:#e0b43c;font-size:22px;font-weight:bold;letter-spacing:2px;border:0;");
+            hh->addWidget(bigt); hh->addStretch();
+            QComboBox* voz=new QComboBox;
+            voz->addItems({"Bajo Growly (muestreado)","Bajo Swag (muestreado)","Bajo el\u00E9ctrico p\u00FAa","Bajo el\u00E9ctrico dedos","Bajo el\u00E9ctrico pisado","Bajo el\u00E9ctrico brillante","Bajo sub redondo","Bajo saturado","Reese"});
+            int vi=voz->findText(t.sound); if(vi>=0) voz->setCurrentIndex(vi);
+            QLabel* vl=new QLabel("Voz:"); vl->setStyleSheet("color:#c8921e;font-weight:bold;border:0;");
+            hh->addWidget(vl); hh->addWidget(voz);
+            V->addWidget(head);
+            // fila de mandos
+            QFrame* panel=new QFrame; panel->setStyleSheet("QFrame{background:#1f1813;border:1px solid #4a3a28;border-radius:6px;}");
+            QHBoxLayout* kl=new QHBoxLayout(panel); kl->setContentsMargins(16,16,16,16); kl->setSpacing(10);
+            auto accent=QColor(0xd0,0x92,0x2a);
+            auto mkKnob=[&](const QString&cap,double val,std::function<void(double)> set){
+                Knob* k=new Knob(cap, QString::number((int)(val*100))+"%", val); k->setAccent(accent); k->rad=20; k->setFixedSize(84,78);
+                k->onChange=[k,set](float n){ k->setVal(QString::number((int)(n*100))+"%"); set(n); };
+                kl->addWidget(k); };
+            mkKnob("TONO",      t.iTono,       [this,&t](double n){ t.iTono=n; needEngineRebuild=true; dirty=true; if(m_tr&&m_tr->playing) rebuildEngineFromProject(); updateLiveInstrument(); });
+            mkKnob("ATAQUE",    t.iAtaque,     [this,&t](double n){ t.iAtaque=n; needEngineRebuild=true; dirty=true; if(m_tr&&m_tr->playing) rebuildEngineFromProject(); updateLiveInstrument(); });
+            mkKnob("LIBERACI\u00D3N",t.iLiberacion,[this,&t](double n){ t.iLiberacion=n; needEngineRebuild=true; dirty=true; if(m_tr&&m_tr->playing) rebuildEngineFromProject(); updateLiveInstrument(); });
+            mkKnob("PEGADA",    t.iPegada,     [this,&t](double n){ t.iPegada=n; needEngineRebuild=true; dirty=true; if(m_tr&&m_tr->playing) rebuildEngineFromProject(); updateLiveInstrument(); });
+            mkKnob("DRIVE",     t.iDrive,      [this,&t](double n){ t.iDrive=n; needEngineRebuild=true; dirty=true; if(m_tr&&m_tr->playing) rebuildEngineFromProject(); updateLiveInstrument(); });
+            mkKnob("NIVEL",     t.iNivel,      [this,&t](double n){ t.iNivel=n; needEngineRebuild=true; dirty=true; if(m_tr&&m_tr->playing) rebuildEngineFromProject(); updateLiveInstrument(); });
+            V->addWidget(panel);
+            QLabel* tip=new QLabel("TONO: brillo \u00B7 ATAQUE/LIBERACI\u00D3N: envolvente \u00B7 PEGADA: p\u00FAa \u00B7 DRIVE: carácter \u00B7 NIVEL: volumen");
+            tip->setStyleSheet("color:#9a8a6a;font-size:10px;"); tip->setWordWrap(true); V->addWidget(tip);
+            connect(voz,QOverload<int>::of(&QComboBox::currentIndexChanged),[this,&t,voz,track](int){
+                t.sound=voz->currentText(); needEngineRebuild=true; dirty=true;
+                if(DevicesView::instance) DevicesView::instance->showTrack(track);
+                if(m_tr&&m_tr->playing) rebuildEngineFromProject(); });
+            dl->show();
+        };
         novaOpenPluginUIFn()=[this](int track,int dev,QString name){
             if(track<0||track>=proj.tracks.size()) return;
             if(dev<0||dev>=proj.tracks[track].devices.size()) return;
@@ -2126,6 +2197,7 @@ public:
         QTimer::singleShot(0,this,[]{ if(g_backendBtn) g_backendBtn->setText("Audio: "+novaBackendLabel()); });
         // al pulsar Play, si el arreglo cambio, reconstruye el motor para que suene lo editado
         m_tr->onBeforePlay=[this]{ if(needEngineRebuild) rebuildEngineFromProject(); };
+        m_tr->onLive=[this](bool){ updateLiveInstrument(); };
         // al cambiar el tempo: actualiza el proyecto y marca para rehacer (warpea los clips)
         m_tr->onBpm=[this](double b){ if(b>0 && std::fabs(proj.bpm-b)>0.001){ proj.bpm=b; needEngineRebuild=true; } };
         m_tr->onRecord=[this]{ toggleRecord(); };
@@ -2244,9 +2316,10 @@ public:
         body->setHandleWidth(7); body->setOpaqueResize(true); body->setChildrenCollapsible(true);
         root->addWidget(vert,1);
         // seleccionar una pista en el arreglo -> el rack muestra SUS dispositivos
-        if(m_arr) m_arr->onSelect=[btabs](int i){
+        if(m_arr) m_arr->onSelect=[this,btabs](int i){
             if(DevicesView::instance) DevicesView::instance->showTrack(i);
             if(btabs) btabs->setCurrentIndex(0);
+            updateLiveInstrument();   // el teclado MIDI toca el instrumento de la pista seleccionada
         };
         // snapshot para deshacer antes de cualquier edicion con el raton
         if(m_arr) m_arr->onBeforeEdit=[this]{ pushUndo(); };
@@ -2574,7 +2647,8 @@ static void buildFromProject(NovaEngine* e, const Project& P, PluginChains* clap
                     double freq = 440.0*std::pow(2.0,(nt.pitch-69)/12.0);
                     double nl = nt.len>0?nt.len:0.25;
                     float amp = qBound(0.05f, (float)nt.vel/127.0f, 1.0f);
-                    nova_add_note(e, tr, snd.constData(), freq, s+nt.start, nl, amp);
+                    nova_add_note_sh(e, tr, snd.constData(), freq, s+nt.start, nl, amp,
+                                     t.iTono, t.iAtaque, t.iLiberacion, t.iPegada, t.iDrive, t.iNivel);
                 }
             }
             if(!c.pcm.isEmpty()){                 // clip con AUDIO REAL (grabado/importado)
@@ -2855,6 +2929,7 @@ int main(int argc, char **argv) {
     if(splash){ step(100,"Listo"); splash->close(); splash->deleteLater(); }
     if (qEnvironmentVariableIsSet("NOVA_OPEN")) w.testOpen(qEnvironmentVariable("NOVA_OPEN"));
     if (qEnvironmentVariableIsSet("NOVA_BPM"))  w.testSetBpm(qEnvironmentVariable("NOVA_BPM").toDouble());
+    if (qEnvironmentVariableIsSet("NOVA_SELTRK")) w.testSelTrk(qEnvironmentVariable("NOVA_SELTRK").toInt());
     if (qEnvironmentVariableIsSet("NOVA_CLAPADD")) {   // anadir un .clap a la pista 0 (verificacion)
         w.testAddClapToTrack0(qEnvironmentVariable("NOVA_CLAPADD"));
     }

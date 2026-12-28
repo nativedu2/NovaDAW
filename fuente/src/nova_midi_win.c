@@ -7,6 +7,7 @@
 static NovaMidiEvt g_ring[NM_RING];
 static volatile long g_head = 0;     /* siguiente posición de escritura */
 static volatile long g_count = 0;    /* total recibidos desde open */
+static volatile long g_read = 0;     /* cursor de consumo en vivo (nova_midi_poll) */
 static char  g_devname[128] = "";
 static int   g_open = 0;
 
@@ -52,7 +53,7 @@ int nova_midi_open(void){
     if(midiInOpen(&g_hmi, 0, (DWORD_PTR)midiCb, 0, CALLBACK_FUNCTION) != MMSYSERR_NOERROR){
         g_hmi = NULL; return 0;
     }
-    g_head = 0; g_count = 0;
+    g_head = 0; g_count = 0; g_read = 0;
     midiInStart(g_hmi);
     g_open = 1;
     return 1;
@@ -98,6 +99,20 @@ int nova_midi_span(double* firstMs, double* lastMs){
 
 long nova_midi_count(void){ return g_count; }
 
+int nova_midi_poll(NovaMidiEvt* out, int max){
+    if(!out || max<=0) return 0;
+    int got=0;
+    EnterCriticalSection(&g_cs);
+    if(g_head - g_read > NM_RING) g_read = g_head - NM_RING;  /* se perdieron: saltar a lo disponible */
+    while(g_read < g_head && got < max){
+        long idx = g_read % NM_RING; if(idx<0) idx+=NM_RING;
+        out[got++] = g_ring[idx];
+        g_read++;
+    }
+    LeaveCriticalSection(&g_cs);
+    return got;
+}
+
 int nova_midi_is_open(void){ return g_open; }
 
 /* --- salida MIDI --- */
@@ -127,6 +142,7 @@ void   nova_midi_close(void){}
 int    nova_midi_is_open(void){ return 0; }
 double nova_midi_now_ms(void){ return 0.0; }
 int    nova_midi_snapshot(NovaMidiEvt* out, int max, double sinceMs){ (void)out;(void)max;(void)sinceMs; return 0; }
+int    nova_midi_poll(NovaMidiEvt* out, int max){ (void)out;(void)max; return 0; }
 int    nova_midi_span(double* a, double* b){ (void)a;(void)b; return 0; }
 long   nova_midi_count(void){ return 0; }
 int    nova_midiout_open(void){ return 0; }

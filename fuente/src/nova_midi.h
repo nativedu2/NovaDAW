@@ -29,6 +29,10 @@ int    nova_midi_span(double* firstMs, double* lastMs);
 /* Número de eventos recibidos desde que se abrió (para saber si "ha entrado algo"). */
 long   nova_midi_count(void);
 
+/* Consume SOLO los eventos nuevos desde la última llamada (cursor interno). Para tocar en vivo
+   desde el hilo de audio. Devuelve cuántos copió en 'out' (máximo 'max'). */
+int    nova_midi_poll(NovaMidiEvt* out, int max);
+
 /* --- SALIDA MIDI (para enviar MIDI clock de sincronización) --- */
 int    nova_midiout_open(void);       /* abre la salida MIDI por defecto; 1 ok */
 void   nova_midiout_close(void);
