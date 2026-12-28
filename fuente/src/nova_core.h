@@ -27,6 +27,10 @@ int    nova_get_metro(NovaEngine*);
 void   nova_set_ts_num(NovaEngine*, int n);
 int    nova_get_ts_num(NovaEngine*);   /* pulsos por compas (numerador); 4 por defecto */
 void   nova_track_out(NovaEngine*, int i, int target);  /* salida seca: 0=Master, 1=Retorno A, 2=Retorno B, 10+g=Grupo g */
+void   nova_track_monitor(NovaEngine*, int i, int mode); /* monitorización: 0=In, 1=Auto, 2=Off */
+void   nova_track_arm(NovaEngine*, int i, int on);       /* armar pista (afecta a la monitorización Auto) */
+void   nova_track_tap(NovaEngine*, int i, int tap);      /* punto de toma del ruteo: 0=Post Mixer, 1=Pre FX, 2=Post FX */
+float  nova_track_level_rms(NovaEngine*, int i);         /* nivel RMS de la pista */
 /* --- buses de grupo (suman pistas con fader+FX antes del master) --- */
 void   nova_set_group_count(NovaEngine*, int n);
 void   nova_group_setup(NovaEngine*, int g, float gain, float pan, int dest, int indent, int mute);

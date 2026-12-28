@@ -5,6 +5,32 @@ Historial de cambios del proyecto. La descarga está siempre en
 
 ---
 
+## v5.13 — Más cerca de Ableton: monitorización real, RMS, puntos de toma y freeze
+
+Tras estudiar el motor interno de Ableton Live, cuatro mejoras para igualar su flujo:
+
+**Monitorización In / Auto / Off real.** Como en Ableton: **In** convierte la pista
+en un *aux* (pasa su ENTRADA/resample y silencia sus clips), **Auto** monitoriza la
+entrada solo cuando la pista está armada, **Off** reproduce siempre los clips. Los
+botones del mezclador y de la cabecera están sincronizados y afectan al motor en vivo.
+
+**Puntos de toma del ruteo (Pre FX / Post FX / Post Mixer).** Al rutear una pista a
+otra puedes elegir dónde se toma la señal: **Post Mixer** (tras fader y pan, por
+defecto), **Pre FX** (antes de los efectos) o **Post FX** (tras los efectos, antes del
+fader). Selector "Toma:" en cada tira del mezclador.
+
+**Medidores con RMS + pico.** Los medidores muestran ahora la barra clara de RMS
+(sensación de volumen) además de la línea de pico, como los de Ableton.
+
+**Congelar / Aplanar pista a audio.** (Ya disponible) Clic derecho en la cabecera →
+*Congelar* (reversible) o *Aplanar a audio* (integra los efectos en un clip).
+
+> Envíos/retornos: además de los retornos A y B con sus mandos, puedes crear tantos
+> buses de efectos como quieras ruteando varias pistas a una pista-bus (ahora que el
+> ruteo pista→pista funciona). Mandos de envío dedicados C/D: próximamente.
+
+---
+
 ## v5.12 — Arreglado el ruteo pista→pista (resample) + varias fuentes a un destino
 
 **Corregido el resample que salía EN BLANCO.** Al rutear una pista hacia otra

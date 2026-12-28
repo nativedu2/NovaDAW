@@ -652,7 +652,16 @@ void novaTrackSetSolo(int modelIdx, bool on){ if(!g_proj) return; Project* P=(Pr
     if(modelIdx<0||modelIdx>=P->tracks.size()) return; P->tracks[modelIdx].solo=on;
     int e=novaModelToEngIdx(modelIdx); if(g_engine&&e>=0) nova_track_solo(g_engine,e,on); novaSyncTrackPanels(); }
 void novaTrackSetArm(int modelIdx, bool on){ if(!g_proj) return; Project* P=(Project*)g_proj;
-    if(modelIdx<0||modelIdx>=P->tracks.size()) return; P->tracks[modelIdx].armed=on; novaSyncTrackPanels(); }
+    if(modelIdx<0||modelIdx>=P->tracks.size()) return; P->tracks[modelIdx].armed=on;
+    int e=novaModelToEngIdx(modelIdx); if(g_engine&&e>=0) nova_track_arm(g_engine,e,on?1:0); novaSyncTrackPanels(); }
+// Monitorización In/Auto/Off (como Ableton): aplica al motor en vivo y sincroniza las vistas.
+void novaTrackSetMonitor(int modelIdx, int mode){ if(!g_proj) return; Project* P=(Project*)g_proj;
+    if(modelIdx<0||modelIdx>=P->tracks.size()) return; P->tracks[modelIdx].monitor=mode;
+    int e=novaModelToEngIdx(modelIdx); if(g_engine&&e>=0) nova_track_monitor(g_engine,e,mode); novaSyncTrackPanels(); }
+// Punto de toma del ruteo (Post Mixer/Pre FX/Post FX).
+void novaTrackSetTap(int modelIdx, int tap){ if(!g_proj) return; Project* P=(Project*)g_proj;
+    if(modelIdx<0||modelIdx>=P->tracks.size()) return; P->tracks[modelIdx].tapPoint=tap;
+    int e=novaModelToEngIdx(modelIdx); if(g_engine&&e>=0) nova_track_tap(g_engine,e,tap); novaSyncTrackPanels(); }
 // Lista de pistas que pueden ser FUENTE de otra (para el selector "Audio From"): {nombre, modelIdx}.
 QVector<QPair<QString,int>> novaInputTrackSources(int destModelIdx){
     QVector<QPair<QString,int>> r; if(!g_proj) return r; Project* P=(Project*)g_proj;
@@ -2546,7 +2555,8 @@ public:
             if(m_tr){ m_tr->updatePlayhead(b,proj.tsNum); m_tr->setLevel(nova_master_level(g_engine)); }
             for(auto&mm:novaMeters()){ if(!mm.second) continue;
                 float lv = mm.first==-1? nova_master_level(g_engine) : (mm.first>=0? nova_track_level(g_engine,mm.first):0.0f);
-                mm.second->setLevel(lv); } });
+                float rv = mm.first>=0? nova_track_level_rms(g_engine,mm.first) : -1.0f;
+                mm.second->setLevel(lv, rv); } });
         pt->start(33);
     }
 };
@@ -2704,6 +2714,9 @@ static void buildFromProject(NovaEngine* e, const Project& P, PluginChains* clap
         int tr=nova_add_track(e, t.name.toUtf8().constData());
         nova_track_gain(e,tr,(float)t.volume);
         nova_track_pan (e,tr,(float)t.pan);
+        nova_track_monitor(e,tr,t.monitor);   // monitorización In/Auto/Off (como Ableton)
+        nova_track_arm(e,tr,t.armed?1:0);     // armado (afecta a la monitorización Auto)
+        nova_track_tap(e,tr,t.tapPoint);      // punto de toma del ruteo (Post Mixer/Pre FX/Post FX)
         // --- rol de retorno (A/B) y envios de la pista ---
         bool isRet = (t.kind==TrackKind::Return) || t.name.toLower().startsWith("retorno");
         if(isRet){ nova_track_role(e,tr, retCount==0?1:2); retCount++; }

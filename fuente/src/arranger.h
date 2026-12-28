@@ -861,7 +861,7 @@ protected:
                         if(t.autoShown && t.autoPts.isEmpty()){ double v=(t.autoParam=="Panorama")?t.pan:t.volume;
                             t.autoPts={QPointF(0,v),QPointF(16,v)}; t.autoCurve={0,0}; }   // plano al valor REAL (no salta)
                         updateGeometry(); update(); return; }
-                    if (!ret && hdInRect(i).contains(e->pos())){ t.monitor=(t.monitor+1)%3; update(); return; }   // IN/AU/OF
+                    if (!ret && hdInRect(i).contains(e->pos())){ novaTrackSetMonitor(i,(t.monitor+1)%3); return; }   // IN/AU/OF (motor + sincronía)
                     if (!ret && hdArmRect(i).contains(e->pos())){ t.armed=!t.armed; novaSyncTrackPanels(); update(); return; }  // armar
                     if (!ret && hdEntRect(i).contains(e->pos())){                                                 // ENTRADA (Audio From)
                         QMenu m;

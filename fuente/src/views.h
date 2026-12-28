@@ -1297,14 +1297,15 @@ class ChannelMeter;
 inline QVector<QPair<int,ChannelMeter*>>& novaMeters();   // registro global de medidores
 class ChannelMeter : public QWidget {
 public:
-    float level=0, peak=0, peakHold=0; bool clip=false;
+    float level=0, peak=0, peakHold=0, rms=0; bool clip=false;
     ChannelMeter(QWidget*p=nullptr):QWidget(p){ setFixedWidth(9);
-        setToolTip("Medidor de canal \u00B7 clic para reiniciar el pico/clip"); setCursor(Qt::PointingHandCursor); }
+        setToolTip("Medidor de canal \u00B7 barra clara = RMS, l\u00EDnea = pico \u00B7 clic para reiniciar"); setCursor(Qt::PointingHandCursor); }
     ~ChannelMeter() override {   // autodesregistro: nunca dejar un puntero colgante en el registro
         QVector<QPair<int,ChannelMeter*>>& v=novaMeters();
         for(int i=v.size()-1;i>=0;--i) if(v[i].second==this) v.removeAt(i);
     }
-    void setLevel(float l){ if(l<0)l=0; if(l>1.5f)l=1.5f; level=level*0.55f+l*0.45f;
+    void setLevel(float l, float r=-1.0f){ if(l<0)l=0; if(l>1.5f)l=1.5f; level=level*0.55f+l*0.45f;
+        if(r>=0){ if(r>1.5f)r=1.5f; rms=rms*0.5f+r*0.5f; }   // RMS (perceptual), suavizado
         if(level>=0.985f) clip=true;                     // saturacion (enganchada hasta reinicio)
         if(level>peak) peak=level; else peak*=0.985f;    // retencion de pico con caida lenta
         if(level>peakHold) peakHold=level;               // pico maximo absoluto (para lectura dB)
@@ -1317,10 +1318,13 @@ public:
         g.fillRect(QRect(0,top,width(),barH), QColor(0x0e,0x0e,0x0e));
         float lv=qMin(1.0f,level);
         int h=int(barH*lv);
-        QLinearGradient lg(0,height(),0,top); lg.setColorAt(0,QColor(0x3a,0xc8,0x6a));
-        lg.setColorAt(0.7,QColor(0xe8,0xb2,0x00)); lg.setColorAt(1,QColor(0xe2,0x4a,0x3b));
+        // barra tenue = pico instantáneo; barra clara superpuesta = RMS (perceptual, como Ableton)
+        QLinearGradient lg(0,height(),0,top); lg.setColorAt(0,QColor(0x2a,0x8a,0x4c)); lg.setColorAt(0.7,QColor(0xa8,0x82,0x10)); lg.setColorAt(1,QColor(0xb2,0x3a,0x2e));
         g.fillRect(0,height()-h,width(),h, QBrush(lg));
-        int py=height()-int(barH*qMin(1.0f,peak)); g.setPen(QColor(0xff,0xff,0xff,200)); g.drawLine(0,py,width(),py); }
+        float rv=qMin(1.0f,rms); int hr=int(barH*rv);
+        QLinearGradient rg(0,height(),0,top); rg.setColorAt(0,QColor(0x4a,0xe8,0x82)); rg.setColorAt(0.7,QColor(0xff,0xcf,0x18)); rg.setColorAt(1,QColor(0xff,0x5a,0x48));
+        g.fillRect(0,height()-hr,width(),hr, QBrush(rg));
+        int py=height()-int(barH*qMin(1.0f,peak)); g.setPen(QColor(0xff,0xff,0xff,220)); g.drawLine(0,py,width(),py); }
 };
 inline QVector<QPair<int,ChannelMeter*>>& novaMeters(){ static QVector<QPair<int,ChannelMeter*>> v; return v; }
 
@@ -1381,11 +1385,21 @@ public:
             auto monBtn=[&](const QString&t,bool on)->QPushButton*{ QPushButton*x=new QPushButton(t); x->setCheckable(true); x->setChecked(on);
                 x->setFixedHeight(13); x->setStyleSheet("QPushButton{background:#1a1a1a;border:1px solid #333;border-radius:2px;color:#999;font-size:8px;}"
                     "QPushButton:checked{background:#5a5a5a;color:#fff;}"); return x; };
-            QPushButton *mi=monBtn("In",false),*ma=monBtn("Auto",true),*mo=monBtn("Off",false);
+            int curMon = (modelIdx>=0 && g_proj)? ((Project*)g_proj)->tracks[modelIdx].monitor : 1;
+            QPushButton *mi=monBtn("In",curMon==0),*ma=monBtn("Auto",curMon==1),*mo=monBtn("Off",curMon==2);
+            mi->setToolTip("Monitor In: la pista pasa su ENTRADA y silencia sus clips (aux)");
+            ma->setToolTip("Monitor Auto: monitoriza la entrada solo cuando la pista está armada");
+            mo->setToolTip("Monitor Off: nunca monitoriza; siempre reproduce los clips");
             QButtonGroup *mg=new QButtonGroup(this); mg->setExclusive(true); mg->addButton(mi);mg->addButton(ma);mg->addButton(mo);
-            QObject::connect(mi,&QPushButton::clicked,[name]{ novaStatus(name+" \u00B7 monitor: In"); });
-            QObject::connect(ma,&QPushButton::clicked,[name]{ novaStatus(name+" \u00B7 monitor: Auto"); });
-            QObject::connect(mo,&QPushButton::clicked,[name]{ novaStatus(name+" \u00B7 monitor: Off"); });
+            if(modelIdx>=0){
+                QObject::connect(mi,&QPushButton::clicked,[modelIdx]{ novaTrackSetMonitor(modelIdx,0); });
+                QObject::connect(ma,&QPushButton::clicked,[modelIdx]{ novaTrackSetMonitor(modelIdx,1); });
+                QObject::connect(mo,&QPushButton::clicked,[modelIdx]{ novaTrackSetMonitor(modelIdx,2); });
+            } else {
+                QObject::connect(mi,&QPushButton::clicked,[name]{ novaStatus(name+" \u00B7 monitor: In"); });
+                QObject::connect(ma,&QPushButton::clicked,[name]{ novaStatus(name+" \u00B7 monitor: Auto"); });
+                QObject::connect(mo,&QPushButton::clicked,[name]{ novaStatus(name+" \u00B7 monitor: Off"); });
+            }
             mon->addWidget(mi);mon->addWidget(ma);mon->addWidget(mo); v->addLayout(mon);
         }
 
@@ -1403,6 +1417,15 @@ public:
                 QString s = (idx>=0&&idx<tg.size())? tg[idx] : "Master";
                 int code = (idx>=0&&idx<codes.size())? codes[idx] : 0;    // 0=Master,1/2=Retornos,10+g=Grupo
                 if(et>=0) novaSetTrackOut(et, code, s); });
+            // --- Punto de toma del ruteo (como Ableton: Post Mixer / Pre FX / Post FX) ---
+            if(modelIdx>=0){
+                QComboBox *tap=new QComboBox; tap->setStyleSheet(comboCss);
+                tap->addItem("Toma: Post Mixer"); tap->addItem("Toma: Pre FX"); tap->addItem("Toma: Post FX");
+                tap->setToolTip("Punto donde se toma la señal al rutear a otra pista:\nPost Mixer (tras fader/pan) · Pre FX (antes de efectos) · Post FX (tras efectos, antes del fader)");
+                tap->setCurrentIndex(qBound(0, ((Project*)g_proj)->tracks[modelIdx].tapPoint, 2));
+                v->addWidget(tap);
+                QObject::connect(tap,QOverload<int>::of(&QComboBox::currentIndexChanged),[modelIdx](int idx){ novaTrackSetTap(modelIdx, idx); });
+            }
         } else if(master){
             v->addWidget(cap("SALIDA"));
             QLabel* ms=new QLabel("Salida f\u00EDsica"); ms->setStyleSheet("color:#8a8a8a;font-size:9px;"); v->addWidget(ms);

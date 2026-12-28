@@ -85,6 +85,8 @@ QVector<QPair<QString,int>> novaInputTrackSources(int destModelIdx);// pistas qu
 void novaTrackSetMute(int modelIdx, bool on);                      // M/S/armar centralizados (modelo+motor+sincronía de vistas)
 void novaTrackSetSolo(int modelIdx, bool on);
 void novaTrackSetArm(int modelIdx, bool on);
+void novaTrackSetMonitor(int modelIdx, int mode);                 // monitorización In/Auto/Off (motor + vistas)
+void novaTrackSetTap(int modelIdx, int tap);                     // punto de toma del ruteo (Post Mixer/Pre FX/Post FX)
 void novaSyncTrackPanels();                                        // reconstruye mezclador + refresca arreglo (botones sincronizados)
 void novaRepaintArranger();                                        // repinta solo el arreglo (sin reconstruir el mezclador)
 
@@ -185,6 +187,7 @@ struct Track {
     QString   outputDst="Master";        // SALIDA (Audio To) — texto mostrado
     int       outTarget=-1;              // destino: -1=auto(grupo/master), 0=Master, 1=Retorno A, 2=Retorno B, 10+g=Grupo g
     int       monitor=1;                  // 0=In  1=Auto  2=Off
+    int       tapPoint=0;                 // punto de toma del ruteo: 0=Post Mixer, 1=Pre FX, 2=Post FX
     double    sendA=0.0, sendB=0.0;       // ENVIOS A / B (0..1)
     bool      sendPre=false;               // envíos pre-fader (true) o post-fader (false)
     // grupo

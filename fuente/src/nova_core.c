@@ -150,6 +150,10 @@ typedef struct {
     int    busRole;        /* 0=pista normal, 1=retorno A, 2=retorno B */
     int    outTarget;      /* destino: 0=Master,1=Ret A,2=Ret B,10+g=Grupo g,100+t=Pista t */
     float* tin;            /* bus de ENTRADA: audio enrutado desde otras pistas */
+    int    monMode;        /* monitorización (como Ableton): 0=In, 1=Auto, 2=Off */
+    int    armed;          /* pista armada para grabar */
+    float  levelRMS;       /* medidor RMS (además del pico en 'level') */
+    int    tapPoint;       /* punto de toma de la salida ruteada: 0=post-FX(pre-fader), 1=pre-FX, 2=post-mixer */
 } Track;
 
 struct NovaEngine {
@@ -166,6 +170,7 @@ struct NovaEngine {
     int    limiterOn;
     int    anySolo;
     float *scratch;        /* buffer de trabajo por pista */
+    float *tapbuf;         /* copia pre-FX para el punto de toma "Pre FX" del ruteo */
     int    scratchCap;     /* frames */
     float *busA, *busB;    /* buses de retorno A/B (suma de los envios) */
     /* --- buses de GRUPO (suman sus pistas con fader+FX antes del master) --- */
@@ -209,6 +214,7 @@ NovaEngine* nova_create(int sampleRate){
     e->bpm = 120.0; e->playing=0; e->posSample=0; e->loopOn=0;
     e->scratchCap=8192;
     e->scratch=(float*)malloc(sizeof(float)*e->scratchCap*2);
+    e->tapbuf=(float*)malloc(sizeof(float)*e->scratchCap*2);
     e->busA=(float*)malloc(sizeof(float)*e->scratchCap*2);
     e->busB=(float*)malloc(sizeof(float)*e->scratchCap*2);
     e->tsNum=4; e->metro=0; e->clickT=-1; e->lastBeatInt=-1; e->clickAccent=0;
@@ -258,7 +264,7 @@ void nova_destroy(NovaEngine *e){
         }
         for(int k=0;k<e->tracks[t].nfx;k++) nova_fx_free(&e->tracks[t].fx[k]);
     }
-    free(e->scratch); free(e->busA); free(e->busB);
+    free(e->scratch); free(e->tapbuf); free(e->busA); free(e->busB);
     for(int g=0;g<NOVA_MAX_GBUS;g++) if(e->gbus[g]) free(e->gbus[g]);
     for(int t=0;t<e->ntracks;t++) if(e->tracks[t].tin) free(e->tracks[t].tin);
     if(e->capBuf) free(e->capBuf);
@@ -302,6 +308,10 @@ void nova_track_pan (NovaEngine*e,int i,float p){ Track*t=tk(e,i); if(t)t->pan=p
 void nova_track_sends(NovaEngine*e,int i,float a,float b){ Track*t=tk(e,i); if(t){ t->sendA=a<0?0:(a>1?1:a); t->sendB=b<0?0:(b>1?1:b); } }
 void nova_track_send_pre(NovaEngine*e,int i,int pre){ Track*t=tk(e,i); if(t) t->sendPre=pre?1:0; }
 void nova_track_role (NovaEngine*e,int i,int role){ Track*t=tk(e,i); if(t) t->busRole=role; }
+void nova_track_monitor(NovaEngine*e,int i,int mode){ Track*t=tk(e,i); if(t) t->monMode=mode; }
+void nova_track_arm    (NovaEngine*e,int i,int on){ Track*t=tk(e,i); if(t) t->armed=on?1:0; }
+void nova_track_tap    (NovaEngine*e,int i,int tap){ Track*t=tk(e,i); if(t) t->tapPoint=tap; }
+float nova_track_level_rms(NovaEngine*e,int i){ Track*t=tk(e,i); return t?t->levelRMS:0; }
 void nova_track_out  (NovaEngine*e,int i,int target){ Track*t=tk(e,i); if(t){
     if(target<0) target=0;
     else if(target>=100){ int dt=target-100; if(dt<0||dt>=e->ntracks||dt==i) target=0; }   /* pista destino válida (no a sí misma) */
@@ -692,8 +702,12 @@ void nova_render(NovaEngine*e,float*out,int nframes){
         if(!dryAud && !sendAudA && !sendAudB) continue;   /* nada que aportar */
         memset(sc,0,sizeof(float)*nframes*2);
         float tpk=0;
+        /* MONITORIZACIÓN (como Ableton): In => la pista pasa solo su ENTRADA (resample/ruteo) y
+           SUPRIME sus clips (se convierte en un aux). Auto => suprime los clips solo si está armada.
+           Off => siempre reproduce los clips. */
+        int clipsSuppressed = (tr->monMode==0) || (tr->monMode==1 && tr->armed);
         /* clips -> scratch (seco, centrado) */
-        if(e->playing) for(int c=0;c<tr->nclips;c++){
+        if(e->playing && !clipsSuppressed) for(int c=0;c<tr->nclips;c++){
             Clip*cl=&tr->clips[c];
             float cg=cl->gain>0?cl->gain:1.0f;   // ganancia del clip (tiempo real)
             float cp=cl->pan;                    // panorama del clip
@@ -732,10 +746,16 @@ void nova_render(NovaEngine*e,float*out,int nframes){
            para que pase por los efectos y el fader de esta pista (como "Audio To" de Ableton) */
         if(tr->tin){ for(int n=0;n<nframes;n++){ sc[n*2]+=tr->tin[n*2]; sc[n*2+1]+=tr->tin[n*2+1];
             float a=fabsf(tr->tin[n*2]); if(a>tpk)tpk=a; } }
+        /* TOMA PRE-FX: guarda la señal ANTES de la cadena de efectos (para el ruteo "Pre FX") */
+        if(tr->tapPoint==1 && e->tapbuf) memcpy(e->tapbuf, sc, sizeof(float)*nframes*2);
         /* cadena de efectos de la pista */
         for(int k=0;k<tr->nfx;k++) nova_fx_process(&tr->fx[k],sc,nframes,e->sr);
         /* post-FX por pista (plugins CLAP, procesados en la capa C++) */
         if(e->trackFxCb) e->trackFxCb(e->trackFxUd, t, sc, nframes, e->sr);
+        /* MEDIDOR RMS (media cuadrática del bloque, suavizada) */
+        { double s2=0; for(int n=0;n<nframes;n++){ s2+=sc[n*2]*(double)sc[n*2]+sc[n*2+1]*(double)sc[n*2+1]; }
+          float rms=(float)sqrt(s2/(nframes*2>0?nframes*2:1));
+          tr->levelRMS = tr->levelRMS*0.6f + rms*0.4f; }
         /* --- CAPTURA INTERNA (resample/bounce): guarda el audio ya procesado de esta pista
                (post-FX, pre-fader), que incluye lo recibido por routing de otras pistas. --- */
         if(e->playing && t==e->capTrack && e->capBuf){
@@ -756,10 +776,22 @@ void nova_render(NovaEngine*e,float*out,int nframes){
         if(dryAud){
             /* destino: 0=Master,1=Ret A,2=Ret B,10+g=Grupo g,100+d=Pista d */
             float* dst = out;
+            int toTrack=0;
             if(tr->outTarget==1) dst=e->busA; else if(tr->outTarget==2) dst=e->busB;
-            else if(tr->outTarget>=100){ int d=tr->outTarget-100; if(d>=0&&d<e->ntracks&&e->tracks[d].tin) dst=e->tracks[d].tin; }
+            else if(tr->outTarget>=100){ int d=tr->outTarget-100; if(d>=0&&d<e->ntracks&&e->tracks[d].tin){ dst=e->tracks[d].tin; toTrack=1; } }
             else if(tr->outTarget>=10 && tr->outTarget-10<e->ngbus && e->gbus[tr->outTarget-10]) dst=e->gbus[tr->outTarget-10];
-            for(int n=0;n<nframes;n++){ dst[n*2]+=sc[n*2]*gl; dst[n*2+1]+=sc[n*2+1]*gr; }
+            /* PUNTO DE TOMA del ruteo pista->pista (como Ableton):
+               0 = Post Mixer (por defecto): después del fader y el pan (sc*gl/gr) = lo que se oiría.
+               1 = Pre FX: la señal guardada antes de los efectos (tapbuf), sin fader.
+               2 = Post FX: después de los efectos pero antes del fader (sc), sin fader.
+               A Master/retornos/grupos siempre va post-mixer (como siempre). */
+            if(toTrack && tr->tapPoint==1 && e->tapbuf){
+                for(int n=0;n<nframes;n++){ dst[n*2]+=e->tapbuf[n*2]; dst[n*2+1]+=e->tapbuf[n*2+1]; }
+            } else if(toTrack && tr->tapPoint==2){
+                for(int n=0;n<nframes;n++){ dst[n*2]+=sc[n*2]; dst[n*2+1]+=sc[n*2+1]; }
+            } else {
+                for(int n=0;n<nframes;n++){ dst[n*2]+=sc[n*2]*gl; dst[n*2+1]+=sc[n*2+1]*gr; }
+            }
             tr->level=tpk*tr->gain; }
         /* envios a los buses de retorno (post-fader por defecto; pre-fader si sendPre) */
         if(sendAudA && tr->sendA>0.0001f){ if(tr->sendPre) for(int n=0;n<nframes;n++){ e->busA[n*2]+=sc[n*2]*tr->sendA; e->busA[n*2+1]+=sc[n*2+1]*tr->sendA; }
