@@ -614,20 +614,22 @@ void novaSetTrackInputFrom(int destModelIdx, int srcModelIdx){
     if(!g_proj) return; Project* P=(Project*)g_proj;
     if(destModelIdx<0||destModelIdx>=P->tracks.size()) return;
     auto modelToEng=[&](int mi)->int{ if(mi<0) return -1; int e=0; for(int k=0;k<P->tracks.size();++k){ if(P->tracks[k].isGroup) continue; if(k==mi) return e; e++; } return -1; };
-    // quitar cualquier fuente anterior que entrara en la destino (no acumular)
-    for(int i=0;i<P->tracks.size();++i) if(i!=srcModelIdx && P->tracks[i].outTarget==100+destModelIdx){
-        P->tracks[i].outTarget=0; P->tracks[i].outputDst=QStringLiteral("Master");
-        int se=modelToEng(i); if(g_engine&&se>=0) nova_track_out(g_engine,se,0); }
     Track& d=P->tracks[destModelIdx];
-    if(srcModelIdx<0 || srcModelIdx>=P->tracks.size() || srcModelIdx==destModelIdx){
+    if(srcModelIdx<0){
+        // "(ninguna)": quitar TODAS las fuentes que entran en la destino
+        for(int i=0;i<P->tracks.size();++i) if(P->tracks[i].outTarget==100+destModelIdx){
+            P->tracks[i].outTarget=0; P->tracks[i].outputDst=QStringLiteral("Master");
+            int se=modelToEng(i); if(g_engine&&se>=0) nova_track_out(g_engine,se,0); }
         d.inputSrc=QStringLiteral("Sin entrada");
-    } else {
+    } else if(srcModelIdx<P->tracks.size() && srcModelIdx!=destModelIdx){
+        // AÑADIR una fuente (SIN quitar las demás): se pueden rutear VARIAS pistas a la misma destino.
         Track& s=P->tracks[srcModelIdx];
         s.outTarget=100+destModelIdx; s.outputDst=d.name;          // la fuente rutea a la destino
         d.inputSrc=QStringLiteral("Resample (interno)");            // la destino capta lo ruteado
         int se=modelToEng(srcModelIdx), de=modelToEng(destModelIdx);
         if(g_engine&&se>=0&&de>=0) nova_track_out(g_engine,se,100+de);
-        novaStatus(QString("«%1» ← de «%2»").arg(d.name, s.name));
+        QString all=novaRouteSourceName(destModelIdx);
+        novaStatus(QString("«%1» ← de %2").arg(d.name, all.isEmpty()?s.name:all));
     }
     QTimer::singleShot(0, []{ if(MixerView::instance) MixerView::instance->rebuild();
         if(DevicesView::instance) DevicesView::instance->refresh();
@@ -2705,8 +2707,9 @@ static void buildFromProject(NovaEngine* e, const Project& P, PluginChains* clap
         // --- rol de retorno (A/B) y envios de la pista ---
         bool isRet = (t.kind==TrackKind::Return) || t.name.toLower().startsWith("retorno");
         if(isRet){ nova_track_role(e,tr, retCount==0?1:2); retCount++; }
-        else { nova_track_sends(e,tr,(float)t.sendA,(float)t.sendB); nova_track_send_pre(e,tr,t.sendPre?1:0);
-               nova_track_out(e,tr,resolveOut(ti)); }   // enrutado de salida (Master/Retorno/Grupo)
+        else { nova_track_sends(e,tr,(float)t.sendA,(float)t.sendB); nova_track_send_pre(e,tr,t.sendPre?1:0); }
+        // NOTA: el enrutado de salida (incl. pista->pista) se aplica en una 2ª pasada más abajo,
+        // porque una pista puede rutear a OTRA que todavía no se ha añadido al motor aquí.
         if(t.mute) nova_track_mute(e,tr,1);
         if(t.solo) nova_track_solo(e,tr,1);
         QString n=t.name.toLower();
@@ -2887,6 +2890,11 @@ static void buildFromProject(NovaEngine* e, const Project& P, PluginChains* clap
         if(claps) claps->push_back(chain);            // alineado al indice de pista del motor
         voice++;
     }
+    // --- 2ª PASADA: enrutado de salida, con TODAS las pistas ya creadas (permite pista->pista) ---
+    for(int mi=0; mi<P.tracks.size(); ++mi){ const Track& t=P.tracks[mi];
+        if(t.isGroup) continue; int tr=m2e[mi]; if(tr<0) continue;
+        bool isRet=(t.kind==TrackKind::Return)||t.name.toLower().startsWith("retorno");
+        if(!isRet) nova_track_out(e,tr,resolveOut(mi)); }
     double end=0; for(const Track&t:P.tracks) for(const Clip&c:t.clips) end=qMax(end,c.startBeat+c.lenBeat);
     if(end<4) end=8;
     // El bucle solo actúa si el usuario lo activó (línea amarilla); si no, reproducción lineal.

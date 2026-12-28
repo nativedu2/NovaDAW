@@ -5,6 +5,22 @@ Historial de cambios del proyecto. La descarga está siempre en
 
 ---
 
+## v5.12 — Arreglado el ruteo pista→pista (resample) + varias fuentes a un destino
+
+**Corregido el resample que salía EN BLANCO.** Al rutear una pista hacia otra
+(p. ej. un instrumento o un audio hacia Audio 1 en "Resample") la grabación salía
+muda. Causa: el motor aplicaba el enrutado mientras aún construía las pistas, así
+que la pista destino todavía no existía y el ruteo se caía a Master. Ahora el
+enrutado de salida se aplica en una 2ª pasada, con todas las pistas ya creadas.
+El audio ruteado llega a la pista destino y se graba correctamente.
+
+**Rutear VARIAS pistas al mismo destino.** La entrada "De otra pista →" ahora
+AÑADE la fuente sin quitar las demás: puedes mandar varias pistas (instrumentos y
+audios) a una sola pista de audio y grabarlas juntas (submezcla/bounce). La pista
+destino muestra todas las fuentes ("← de A, B"). "(ninguna)" las quita todas.
+
+---
+
 ## v5.11 — Ruteo "de dónde viene el sonido" + mezclador y pistas totalmente sincronizados
 
 **Grabar en la pista armada (resample de instrumento → audio).** La grabación va

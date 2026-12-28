@@ -18,7 +18,7 @@
 </p>
 
 <p align="center">
-  <img alt="Versión" src="https://img.shields.io/badge/NovaDAW3-v5.11-f5c400">
+  <img alt="Versión" src="https://img.shields.io/badge/NovaDAW3-v5.12-f5c400">
   <img alt="Estable" src="https://img.shields.io/badge/la%20build%20m%C3%A1s%20estable-brightgreen">
   <img alt="Plataforma" src="https://img.shields.io/badge/Windows-x64-2d2d2d">
   <img alt="Formatos" src="https://img.shields.io/badge/VST3%20%C2%B7%20CLAP-gold">
