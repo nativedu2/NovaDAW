@@ -473,22 +473,22 @@ public:
         double a = (loopA>=0)?loopA:0.0, b=(loopB>loopA)?loopB:1.0;
         if(b-a < 1e-4){ a=0.0; b=1.0; }
         double projBpm = g_engine? nova_get_bpm(g_engine):120.0; if(projBpm<=0)projBpm=120;
-        double fullBeats;
+        double fullBeats;                           // beats naturales del audio COMPLETO (no de la vista)
         if(!c->pcm.isEmpty()){ int ch=c->pcmCh>0?c->pcmCh:1; long fr=c->pcm.size()/ch;
-            fullBeats = (double)fr/(double)SR * projBpm/60.0; }           // beats naturales del audio
+            fullBeats = (double)fr/(double)SR * projBpm/60.0; }
         else fullBeats = qMax(0.25,clipBeats);
-        double unitBeats = (b-a)*fullBeats; if(unitBeats<0.03) unitBeats=qMax(0.03,(b-a)*qMax(0.25,clipBeats));
+        double unitBeats = (b-a)*fullBeats; if(unitBeats<0.03) unitBeats=0.03;
         c->loopOn=true; c->fitStretch=false;
         c->loopA=a; c->loopB=b; c->loopUnitBeats=unitBeats;
-        c->srcLen=fullBeats; c->srcBeat=a*fullBeats;
-        c->lenBeat=unitBeats;                       // el clip se ajusta al tamaño del tramo (se contrae/alarga)
-        clipBeats=unitBeats;
+        // NO tocamos srcLen/srcBeat ni clipBeats: loopA/loopB siguen siendo 0..1 del audio
+        // completo y el editor mantiene la vista completa para poder reeditar el tramo.
+        c->lenBeat=unitBeats;                       // el clip (arreglo/lanzador) se ajusta al tramo
         novaClipEdited();                           // reconstruye el motor con el bucle
     }
     Waveform(QWidget *p=nullptr) : QWidget(p) {
         setMinimumHeight(220); setMouseTracking(true); setCursor(Qt::PointingHandCursor); setFocusPolicy(Qt::WheelFocus);
         novaEditorWaveFn()=[this](QVector<float> p, QString nm){ setClip(p,nm); };
-        novaEditorLoopFn()=[this]{ toggleLoop(); if(Clip*c=novaEditClip()) c->loopOn=loopOn; persistLoopToClip(); };
+        novaEditorLoopFn()=[this]{ toggleLoop(); };   // toggleLoop ya configura el clip (applyEditorLoopToClip)
         novaEditorCropFn()=[this]{ cropToLoop(); };
         novaEditorLoopAllFn()=[this]{ loopA=0.0; loopB=1.0; persistLoopToClip(); applyLoopToEngine(); update();
             novaStatus("Tramo = todo el clip \u00B7 arrastra las asas para recortar izquierda/derecha"); };
@@ -507,6 +507,9 @@ public:
             loopOn=c->loopOn;
             if(c->loopA>=0 && c->loopB>c->loopA){ loopA=c->loopA; loopB=c->loopB; }  // restaura el tramo guardado
             else { loopA=0.0; loopB=1.0; }               // por defecto: todo el clip (asas visibles en los extremos)
+            // clip en BUCLE: el editor muestra el audio COMPLETO (la unidad es sólo una parte)
+            if(c->loopOn && c->loopUnitBeats>0.001 && c->loopB>c->loopA)
+                clipBeats = qMax(0.25, c->loopUnitBeats/(c->loopB-c->loopA));
         }
         update();
     }
@@ -736,7 +739,9 @@ public:
     }
     void mouseReleaseEvent(QMouseEvent*) override {
         if(dragLoopEdge){ dragLoopEdge=0; setCursor(Qt::PointingHandCursor);
-            applyLoopToEngine(); persistLoopToClip();
+            applyLoopToEngine();
+            if(loopOn) applyEditorLoopToClip();   // con loop activo, re-ajusta el clip al nuevo tramo
+            else persistLoopToClip();
             novaStatus(QString("Tramo: %1 a %2 pulsos \u00B7 arrastra las asas \u00B7 bot\u00F3n \u201cRecortar\u201d deja solo este tramo")
                        .arg(clipStart+loopA*clipBeats,0,'f',2).arg(clipStart+loopB*clipBeats,0,'f',2));
             update(); return; }

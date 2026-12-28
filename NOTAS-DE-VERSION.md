@@ -5,6 +5,12 @@ Historial de cambios del proyecto. La descarga está siempre en
 
 ---
 
+## v4.97 — Arreglo del bucle de clip (sonaba sólo la 1ª vez / sin onda)
+
+- **El segundo bucle y siguientes ya suenan**: un paso guardaba la región y la reseteaba cuando el tramo era el clip entero, con lo que el motor no entraba en modo bucle y sólo reproducía la primera repetición. Corregido.
+- **La onda se dibuja en todas las repeticiones**: el arreglo ahora repite (tilea) la onda del tramo en cada repetición, con separadores entre repeticiones.
+- El editor muestra el audio completo del clip en bucle (para reeditar el tramo) aunque el clip ocupe sólo una unidad.
+
 ## v4.96 — Bucle de clip estilo Ableton (loop en el editor ↔ clip)
 
 - **El loop del editor configura el clip como bucle (estilo Ableton Live)**: al activar «Loop» en el editor, el clip se ajusta exactamente al tamaño del tramo elegido (se contrae o se alarga) y queda en modo bucle.

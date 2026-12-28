@@ -620,14 +620,34 @@ protected:
         // onda REAL del clip
         const QVector<float> &pk=c.peaks;
         if(!pk.isEmpty()){
-            // ventana de contenido: muestra sólo el tramo [srcBeat, srcBeat+lenBeat] del audio
-            double u0 = (c.srcLen>0)? c.srcBeat/c.srcLen : 0.0;
-            double u1 = (c.srcLen>0)? (c.srcBeat+c.lenBeat)/c.srcLen : 1.0;
-            g.setPen(col.lighter(155)); int mid=y+14+(h-14)/2, x0=qMax(x1,HDR);
-            for(int x=x0; x<x2 && x<width(); ++x){ double frac=double(x-x1)/double(qMax(1,x2-x1));
-                double uu=u0+frac*(u1-u0); int idx=qBound(0,(int)(uu*pk.size()),pk.size()-1);
-                int amp=int(((h-14)/2-2)*pk[idx]);
-                g.drawLine(x,mid-amp,x,mid+amp); }
+            int mid=y+14+(h-14)/2, x0=qMax(x1,HDR);
+            bool looped = c.loopOn && c.loopUnitBeats>0.001 && c.loopB>c.loopA;
+            if(looped){
+                // BUCLE: repite el tramo [loopA,loopB] de los picos cada loopUnitBeats,
+                // y marca el inicio de cada repetición con una línea tenue.
+                double pa=c.loopA, pb=c.loopB; if(pb<=pa){pa=0;pb=1;}
+                double ub=c.loopUnitBeats;
+                g.setPen(col.lighter(155));
+                for(int x=x0; x<x2 && x<width(); ++x){
+                    double beatOff=double(x-x1)/qMax(1.0,pxPerBeat);
+                    double posInUnit=fmod(beatOff,ub)/ub;                 // 0..1 dentro de la repetición
+                    double uu=pa+posInUnit*(pb-pa); int idx=qBound(0,(int)(uu*pk.size()),pk.size()-1);
+                    int amp=int(((h-14)/2-2)*pk[idx]);
+                    g.drawLine(x,mid-amp,x,mid+amp);
+                }
+                // separadores de repetición
+                g.setPen(QPen(QColor(255,255,255,45),1));
+                for(double bb=ub; bb < c.lenBeat-1e-3; bb+=ub){ int xr=x1+(int)(bb*pxPerBeat); if(xr>x0&&xr<x2) g.drawLine(xr,y+14,xr,y+h); }
+            } else {
+                // ventana de contenido: muestra sólo el tramo [srcBeat, srcBeat+lenBeat] del audio
+                double u0 = (c.srcLen>0)? c.srcBeat/c.srcLen : 0.0;
+                double u1 = (c.srcLen>0)? (c.srcBeat+c.lenBeat)/c.srcLen : 1.0;
+                g.setPen(col.lighter(155));
+                for(int x=x0; x<x2 && x<width(); ++x){ double frac=double(x-x1)/double(qMax(1,x2-x1));
+                    double uu=u0+frac*(u1-u0); int idx=qBound(0,(int)(uu*pk.size()),pk.size()-1);
+                    int amp=int(((h-14)/2-2)*pk[idx]);
+                    g.drawLine(x,mid-amp,x,mid+amp); }
+            }
         }
         // fundidos (fades) estilo Ableton
         int fiPx=int(c.fadeIn*pxPerBeat), foPx=int(c.fadeOut*pxPerBeat);
