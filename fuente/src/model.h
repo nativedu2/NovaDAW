@@ -65,14 +65,17 @@ inline QString T_HEX(const QColor&c){ return c.name(); }
 
 // --- Fuentes de ENTRADA y destinos de SALIDA (compartidos arranger/mezclador) ---
 inline QStringList novaInputSources(){
-    return { "Sin entrada","Ext. In 1/2","Maschine 1/2","Maschine 3/4","Maschine 5/6","Maschine 7/8",
-             "Maschine 9/10","Maschine 11/12","Maschine 13/14","Maschine 15/16",
-             "Focusrite 1/2","Focusrite 3/4","Reenv\u00EDo" };
+    // entradas REALES de hardware (ASIO/WASAPI); sin dispositivos inventados
+    return { "Sin entrada","Ext. In 1/2","Ext. In 1","Ext. In 2" };
 }
-inline QStringList novaOutTargets(){ return {"Master","Retorno A","Retorno B","Grupo VOCES","Grupo COROS"}; }
+// (lista fija antigua; sustituida por novaRoutingTargets, que lista destinos REALES)
+QVector<QPair<QString,int>> novaRoutingTargets(int selfModelIdx);   // Master/retornos/grupos/otras pistas (definida en main.cpp)
 
 // --- Parametro de un dispositivo/plugin ---
 struct Param { QString name; QString value; double norm=0.5; };
+
+// Info de un grupo (bus) para el mezclador
+struct NovaGroupInfo { int gidx; int modelIdx; QString name; double vol, pan; bool mute; };
 
 // --- Zona de un rack de instrumentos (split de teclado/velocity como Ableton) ---
 struct RackZone { QString instrument="NovaSynth"; int loKey=0, hiKey=127, loVel=1, hiVel=127; };
@@ -154,9 +157,9 @@ struct Track {
     float     meter=0;          // nivel de salida en vivo (VU de la cabecera), 0..1
     bool      mute=false, solo=false, armed=false;
     // --- E/S de pista (como la cabecera de Ableton) ---
-    QString   inputSrc="Maschine 1/2";   // ENTRADA (Audio From)
+    QString   inputSrc="Ext. In 1/2";     // ENTRADA (Audio From)
     QString   outputDst="Master";        // SALIDA (Audio To) — texto mostrado
-    int       outTarget=0;               // destino real: 0=Master, 1=Retorno A, 2=Retorno B
+    int       outTarget=-1;              // destino: -1=auto(grupo/master), 0=Master, 1=Retorno A, 2=Retorno B, 10+g=Grupo g
     int       monitor=1;                  // 0=In  1=Auto  2=Off
     double    sendA=0.0, sendB=0.0;       // ENVIOS A / B (0..1)
     bool      sendPre=false;               // envíos pre-fader (true) o post-fader (false)

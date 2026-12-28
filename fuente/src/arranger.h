@@ -861,11 +861,16 @@ protected:
                         QMenu m; for(const QString&s: novaInputSources()){ QAction*a=m.addAction(s);
                             a->setCheckable(true); a->setChecked(s==t.inputSrc); }
                         QAction*a=m.exec(e->globalPos()); if(a){ t.inputSrc=a->text(); update(); } return; }
-                    if (!ret && hdOutRect(i).contains(e->pos())){                                                 // SALIDA
-                        QMenu m; for(const QString&s: novaOutTargets()){ QAction*a=m.addAction(s);
-                            a->setCheckable(true); a->setChecked(s==t.outputDst); }
-                        m.addAction("ninguno");
-                        QAction*a=m.exec(e->globalPos()); if(a){ t.outputDst=a->text(); update(); } return; }
+                    if (!ret && hdOutRect(i).contains(e->pos())){                                                 // SALIDA (Audio To)
+                        QMenu m; auto tgts=novaRoutingTargets(i);
+                        // "Automático" (grupo contenedor si lo hay, si no Master)
+                        { QAction*a=m.addAction("Autom\u00E1tico"); a->setCheckable(true); a->setChecked(t.outTarget<0); a->setData(-1); }
+                        m.addSeparator();
+                        for(const auto& tg: tgts){ QAction*a=m.addAction(tg.first); a->setCheckable(true);
+                            a->setChecked(t.outTarget>=0 && tg.second==t.outTarget); a->setData(tg.second); }
+                        QAction*a=m.exec(e->globalPos());
+                        if(a){ t.outTarget=a->data().toInt(); t.outputDst=a->text();
+                            if(onCompChanged) onCompChanged(); update(); } return; }
                     if (hdVolRect(i).contains(e->pos())){ QRect vr=hdVolRect(i);                                  // volumen (arrastre)
                         volDrag=i; t.volume=qBound(0.0,double(e->x()-vr.x())/vr.width()*1.2,1.2);
                         if(onTrackGain) onTrackGain(i,t.volume); update(); return; }

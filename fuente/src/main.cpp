@@ -452,7 +452,7 @@ inline QHash<quint32,NovaVst3*>& novaLiveVst3(){ static QHash<quint32,NovaVst3*>
 inline NovaVst3* novaLiveVst3At(int track,int dev){ return novaLiveVst3().value(((quint32)track<<16)|(quint32)(dev&0xffff), nullptr); }
 typedef QVector<QVector<LoadedPlugin>> PluginChains;   // por pista del motor
 struct TrackFxCtx;
-static void buildFromProject(NovaEngine* e, const Project& P, PluginChains* claps=nullptr, TrackFxCtx* fxctx=nullptr);
+static void buildFromProject(NovaEngine* e, const Project& P, PluginChains* claps=nullptr, TrackFxCtx* fxctx=nullptr, PluginChains* groupClaps=nullptr);
 // cierra y vacia las cadenas de plugins
 static void freeClaps(PluginChains& claps){
     for(auto& ch: claps) for(LoadedPlugin& p: ch){ if(p.clap) nova_clap_close(p.clap); if(p.vst) nova_vst3_close(p.vst); }
@@ -463,11 +463,26 @@ static void freeClaps(PluginChains& claps){
 // Contexto del hook post-FX por pista: cadenas de plugins + mapa de sidechain por pista de motor.
 struct TrackFxCtx {
     PluginChains* claps=nullptr; NovaEngine* eng=nullptr;
+    PluginChains* groupClaps=nullptr;   // cadenas de plugin por BUS DE GRUPO
     int   scSrc[64];   // por pista de motor: índice de motor de la fuente de sidechain (-1 = ninguna)
     float scAmt[64];   // profundidad del ducking por sidechain
     TrackFxCtx(){ for(int i=0;i<64;i++){ scSrc[i]=-1; scAmt[i]=0.0f; } }
     void reset(){ for(int i=0;i<64;i++){ scSrc[i]=-1; scAmt[i]=0.0f; } }
 };
+// Hook por GRUPO: pasa el audio del bus de grupo por sus plugins (CLAP o VST3).
+static void groupFxCb(void* ud, int g, float* st, int n, int sr){
+    (void)sr; auto* ctx=(TrackFxCtx*)ud; if(!ctx||!ctx->groupClaps) return;
+    if(g<0 || g>=ctx->groupClaps->size()) return;
+    const QVector<LoadedPlugin>& chain=(*ctx->groupClaps)[g]; if(chain.isEmpty()) return;
+    static thread_local float L[8192], R[8192]; int nn=n>8192?8192:n;
+    for(const LoadedPlugin& p: chain){
+        for(int i=0;i<nn;i++){ L[i]=st[i*2]; R[i]=st[i*2+1]; }
+        if(p.clap) nova_clap_process(p.clap, L, R, L, R, nn);
+        else if(p.vst) nova_vst3_process(p.vst, L, R, L, R, nn);
+        else continue;
+        for(int i=0;i<nn;i++){ st[i*2]=L[i]; st[i*2+1]=R[i]; }
+    }
+}
 // Hook por pista: 1) procesa plugins CLAP/VST3, 2) aplica sidechain (duck por el nivel de la fuente).
 static void trackFxCb(void* ud, int track, float* st, int n, int sr){
     (void)sr; auto* ctx=(TrackFxCtx*)ud; if(!ctx) return;
@@ -527,9 +542,48 @@ void novaSetTrackOut(int engIdx, int target, const QString& label){
     if(!g_proj) return; Project* P=(Project*)g_proj;
     int e=0, mi=-1; for(int i=0;i<P->tracks.size();++i){ if(P->tracks[i].isGroup) continue; if(e==engIdx){ mi=i; break; } e++; }
     if(mi<0) return; Track& t=P->tracks[mi];
-    t.outTarget=(target<0||target>2)?0:target; t.outputDst=label;
-    if(g_engine) nova_track_out(g_engine, engIdx, t.outTarget);
+    t.outTarget=target; t.outputDst=label;      // código del modelo (0/1/2/10+g/100+modelIdx)
+    if(g_engine){
+        int engCode=target;
+        if(target>=100){ int dmi=target-100;    // pista destino: modelo -> motor
+            int e2=0, em=-1; for(int k=0;k<P->tracks.size();++k){ if(P->tracks[k].isGroup) continue; if(k==dmi){ em=e2; break; } e2++; }
+            engCode = (em>=0)? 100+em : 0; }
+        nova_track_out(g_engine, engIdx, engCode);
+    }
     novaStatus(QString("«%1» → salida: %2").arg(t.name, label));
+}
+// --- GRUPOS como buses: lista y fader en vivo ---
+// Devuelve, por orden, los grupos del proyecto: {índice de bus, nombre, vol, pan, mute}.
+QVector<NovaGroupInfo> novaGroupList(){
+    QVector<NovaGroupInfo> r; if(!g_proj) return r; Project* P=(Project*)g_proj;
+    int g=0; for(int i=0;i<P->tracks.size();++i){ if(!P->tracks[i].isGroup) continue;
+        NovaGroupInfo gi; gi.gidx=g++; gi.modelIdx=i; gi.name=P->tracks[i].name; gi.vol=P->tracks[i].volume; gi.pan=P->tracks[i].pan; gi.mute=P->tracks[i].mute; r.push_back(gi); }
+    return r;
+}
+// Destinos de salida REALES para una pista (modelo idx), al estilo Ableton "Audio To":
+// Master, retornos existentes, grupos existentes y las DEMÁS pistas (para enrutar a otra pista).
+// Código: 0=Master, 1/2=Retornos, 10+g=Grupo g, 100+modelIdx=otra pista.
+QVector<QPair<QString,int>> novaRoutingTargets(int selfModelIdx){
+    QVector<QPair<QString,int>> r; r.append({QStringLiteral("Master"),0});
+    if(!g_proj) return r; Project* P=(Project*)g_proj;
+    int retN=0;
+    for(int i=0;i<P->tracks.size();++i){ const Track&t=P->tracks[i];
+        if(t.kind==TrackKind::Return || t.name.toLower().startsWith("retorno")){ retN++; if(retN<=2) r.append({t.name, retN}); } }
+    int g=0;
+    for(int i=0;i<P->tracks.size();++i){ if(!P->tracks[i].isGroup) continue; r.append({QStringLiteral("Grupo ")+P->tracks[i].name, 10+g}); g++; }
+    for(int i=0;i<P->tracks.size();++i){ const Track&t=P->tracks[i];
+        if(i==selfModelIdx || t.isGroup) continue;
+        if(t.kind==TrackKind::Return || t.name.toLower().startsWith("retorno")) continue;
+        r.append({t.name, 100+i}); }   // enrutar a otra pista (audio o instrumento/MIDI)
+    return r;
+}
+// Ajusta el fader de un grupo (por índice de bus) en vivo + modelo.
+void novaSetGroupFader(int gidx, double vol, double pan, int mute){
+    if(!g_proj) return; Project* P=(Project*)g_proj;
+    int g=0, mi=-1; for(int i=0;i<P->tracks.size();++i){ if(!P->tracks[i].isGroup) continue; if(g==gidx){ mi=i; break; } g++; }
+    if(mi<0) return; Track& t=P->tracks[mi];
+    if(vol>=0) t.volume=vol; if(pan>=0) t.pan=pan; if(mute>=0) t.mute=(mute!=0);
+    if(g_engine) nova_group_fader(g_engine, gidx, (float)t.volume, (float)t.pan, t.mute?1:0);
 }
 // Estado pre/post-fader de los envíos de una pista (por índice de motor).
 bool novaGetSendPre(int engIdx){
@@ -721,6 +775,7 @@ class MainWindow : public QMainWindow {
     bool m_midiClock=false; double m_clockLastBeat=-1, m_clockAccum=0;   // envío de MIDI clock (24 PPQN)
     double m_punchStopBeat=-1;                   // beat en el que la grabacion se corta sola (punch out)
     PluginChains m_claps;                       // plugins (CLAP/VST3) cargados por pista del motor
+    PluginChains m_groupClaps;                   // plugins cargados por BUS DE GRUPO
     TrackFxCtx   m_fxCtx;                        // contexto del hook post-FX (plugins + sidechain)
 public:
     // CAPTURAR MIDI (como Ableton): convierte lo último tocado en el teclado MIDI
@@ -1063,10 +1118,10 @@ private:
     void rebuildEngineFromProject(){
         bool wasPlaying = m_tr && m_tr->playing;
         novaOutStop();
-        freeClaps(m_claps);                 // cierra los plugins CLAP antes de recrear
+        freeClaps(m_claps); freeClaps(m_groupClaps);   // cierra los plugins (pista y grupo) antes de recrear
         if(g_engine) nova_destroy(g_engine);
         g_engine = nova_create(48000);
-        buildFromProject(g_engine, proj, &m_claps, &m_fxCtx);
+        buildFromProject(g_engine, proj, &m_claps, &m_fxCtx, &m_groupClaps);
         novaOutStart(g_engine, 48000);
         if(wasPlaying) nova_play(g_engine);
         needEngineRebuild=false;
@@ -1493,10 +1548,10 @@ private:
         // y la automatización siguen vivos sobre la toma congelada (como Ableton), sin doble aplicación.
         Project pc=proj; pc.tracks[modelIdx].volume=1.0; pc.tracks[modelIdx].pan=0.5;
         pc.tracks[modelIdx].autoPts.clear(); pc.tracks[modelIdx].autoCurve.clear();
-        NovaEngine* e=nova_create(48000); PluginChains claps; TrackFxCtx fxc;
-        buildFromProject(e,pc,&claps,&fxc);
+        NovaEngine* e=nova_create(48000); PluginChains claps, gclaps; TrackFxCtx fxc;
+        buildFromProject(e,pc,&claps,&fxc,&gclaps);
         int tc=nova_track_count(e);
-        if(engIdx>=tc){ nova_destroy(e); freeClaps(claps); return false; }
+        if(engIdx>=tc){ nova_destroy(e); freeClaps(claps); freeClaps(gclaps); return false; }
         for(int t=0;t<tc;t++) nova_track_solo(e,t, t==engIdx?1:0);   // solo la pista pedida
         double bpm=nova_get_bpm(e); if(bpm<=0)bpm=120;
         double endBeat=8;
@@ -1506,16 +1561,16 @@ private:
         // (si una toma quedó con longitud inflada, antes esto devolvía NULL y tiraba el programa).
         qint64 frames=(qint64)(48000.0*endBeat*60.0/bpm)+24000;   // +0.5s de cola
         const qint64 MAXFR=(qint64)48000*60*60;
-        if(frames<1){ nova_destroy(e); freeClaps(claps); return false; }
-        if(frames>MAXFR){ nova_destroy(e); freeClaps(claps);
+        if(frames<1){ nova_destroy(e); freeClaps(claps); freeClaps(gclaps); return false; }
+        if(frames>MAXFR){ nova_destroy(e); freeClaps(claps); freeClaps(gclaps);
             statusBar()->showMessage("La pista es demasiado larga para aplanar \u2014 revisa la longitud de las tomas/clips",6000); return false; }
         float* mix=(float*)malloc(sizeof(float)*(size_t)frames*2);
-        if(!mix){ nova_destroy(e); freeClaps(claps);
+        if(!mix){ nova_destroy(e); freeClaps(claps); freeClaps(gclaps);
             statusBar()->showMessage("No hay memoria suficiente para aplanar la pista",5000); return false; }
         nova_set_pos_beat(e,0); nova_play(e);
         for(qint64 d=0;d<frames;){ int n=(d+1024<=frames)?1024:(int)(frames-d); nova_render(e,mix+(size_t)d*2,n); d+=n; }
         outPcm.resize((int)(frames*2)); for(qint64 i=0;i<frames*2;i++) outPcm[(int)i]=mix[i];
-        lenBeats=endBeat; free(mix); nova_destroy(e); freeClaps(claps); return true;
+        lenBeats=endBeat; free(mix); nova_destroy(e); freeClaps(claps); freeClaps(gclaps); return true;
     }
     void freezeTrack(int modelIdx, bool flatten){
         if(modelIdx<0||modelIdx>=proj.tracks.size()) return;
@@ -1775,7 +1830,7 @@ public:
           for(int i=0;i<nd;i++){ const char* n=nova_asio_driver_name(i);
               QString s=n?QString::fromUtf8(n):QString();
               if(s.contains("Focusrite",Qt::CaseInsensitive) && s.contains("USB",Qt::CaseInsensitive)){ g_backend=1; g_asioDrv=i; break; } } }
-        buildFromProject(g_engine, proj, &m_claps, &m_fxCtx); novaOutStart(g_engine, 48000);
+        buildFromProject(g_engine, proj, &m_claps, &m_fxCtx, &m_groupClaps); novaOutStart(g_engine, 48000);
         QMenuBar *mb=menuBar();
         auto stat=[this](const QString&s){ statusBar()->showMessage(s,3000); };
         novaStatusFn()=[this](QString s){ statusBar()->showMessage(s,2500); };   // feedback global
@@ -2329,7 +2384,7 @@ static inline void applyFades(float* buf, int fr, int ch, long fin, long fout){
 // ¿la pista tiene alguna toma con audio real? (para no sintetizar batería falsa)
 static inline bool hasRealTakes(const Track& t){ for(const Take& k:t.takes) if(!k.pcm.isEmpty()) return true; return false; }
 
-static void buildFromProject(NovaEngine* e, const Project& P, PluginChains* claps, TrackFxCtx* fxctx){
+static void buildFromProject(NovaEngine* e, const Project& P, PluginChains* claps, TrackFxCtx* fxctx, PluginChains* groupClaps){
     if(e==g_engine) novaLiveVst3().clear();   // se repuebla abajo con los handles vivos
     // --- streaming desde disco: solo el motor en tiempo real y si está activado ---
     bool rtEngine = (e==g_engine);
@@ -2366,10 +2421,49 @@ static void buildFromProject(NovaEngine* e, const Project& P, PluginChains* clap
     if(fxctx) fxctx->reset();
     // mapa modelo->motor (salta grupos) para resolver fuentes de sidechain
     QVector<int> m2e(P.tracks.size(),-1); { int eg=0; for(int i=0;i<P.tracks.size();++i) if(!P.tracks[i].isGroup) m2e[i]=eg++; }
+    // --- BUSES DE GRUPO: pertenencia (un grupo envuelve a sus childCount pistas siguientes) ---
+    QVector<int> parentGrp(P.tracks.size(), -1);   // grupo que envuelve a cada pista (modelo idx)
+    QVector<int> gbusOf(P.tracks.size(), -1);      // índice de bus (0..) para cada grupo
+    QVector<int> grpOrder;                          // modelo idx de cada grupo, en orden
+    QVector<int> grpDepth;                          // profundidad de anidamiento de cada grupo
+    { struct GS{int gi,end,depth;}; QVector<GS> st;
+      for(int i=0;i<P.tracks.size();++i){
+          while(!st.isEmpty() && i>=st.last().end) st.removeLast();
+          parentGrp[i] = st.isEmpty()? -1 : st.last().gi;
+          if(P.tracks[i].isGroup){ int cc=P.tracks[i].childCount; int dep= st.isEmpty()?0:st.last().depth+1;
+              gbusOf[i]=grpOrder.size(); grpOrder.push_back(i); grpDepth.push_back(dep);
+              st.push_back({i, i+1+(cc>0?cc:0), dep}); }
+      } }
+    int ngrp=grpOrder.size();
+    nova_set_group_count(e, ngrp);
+    for(int gi=0; gi<ngrp; ++gi){ const Track& gt=P.tracks[grpOrder[gi]];
+        int pg=parentGrp[grpOrder[gi]];
+        int dest = (pg>=0 && gbusOf[pg]>=0)? 10+gbusOf[pg] : 0;      // grupo anidado -> su padre; si no, master
+        if(gt.outTarget==1||gt.outTarget==2) dest=gt.outTarget;      // o a un retorno si se pidió explícito
+        nova_group_setup(e, gi, (float)gt.volume, (float)gt.pan, dest, grpDepth[gi], gt.mute?1:0);
+    }
+    // resuelve el destino de salida de una pista (modelo idx) a código de motor
+    auto resolveOut=[&](int mi)->int{ int ot=P.tracks[mi].outTarget;
+        if(ot<0){ int pg=parentGrp[mi]; return (pg>=0 && gbusOf[pg]>=0)? 10+gbusOf[pg] : 0; }  // auto
+        if(ot>=100){ int dmi=ot-100; if(dmi>=0&&dmi<P.tracks.size()&&!P.tracks[dmi].isGroup&&m2e[dmi]>=0) return 100+m2e[dmi]; return 0; } // pista destino (modelo->motor)
+        if(ot>=10){ int gg=ot-10; return (gg<ngrp)? 10+gg : 0; }                                 // grupo explícito
+        return ot; };                                                                            // 0/1/2
+    // cadenas de plugin por grupo (para groupFxCb)
+    if(groupClaps){ groupClaps->clear(); groupClaps->resize(ngrp); }
     int ti=-1;
     for(const Track& t : P.tracks){
         ti++;
-        if(t.isGroup) continue;                       // los grupos no son pistas de audio
+        if(t.isGroup){
+            // carga los plugins del grupo en su cadena (VST3/CLAP) para el bus de grupo
+            if(groupClaps){ int gi=gbusOf[ti]; if(gi>=0 && gi<groupClaps->size()){
+                QVector<LoadedPlugin>& gchain=(*groupClaps)[gi];
+                for(const Device& d : t.devices){ if(d.pluginPath.isEmpty()||d.bypass) continue;
+                    if(d.pluginClap){ NovaClap* h=nova_clap_open(d.pluginPath.toLocal8Bit().constData(), esr, 8192); if(h){ LoadedPlugin lp; lp.clap=h; gchain.push_back(lp);} }
+                    else { NovaVst3* v=nova_vst3_open(d.pluginPath.toLocal8Bit().constData(), esr, 8192); if(v){ LoadedPlugin lp; lp.vst=v; gchain.push_back(lp);
+                        for(int pi=0;pi<d.params.size();++pi) nova_vst3_param_set(v, pi, d.params[pi].norm); } } }
+            } }
+            continue;                                  // los grupos no son pistas de audio (son buses)
+        }
         int tr=nova_add_track(e, t.name.toUtf8().constData());
         nova_track_gain(e,tr,(float)t.volume);
         nova_track_pan (e,tr,(float)t.pan);
@@ -2377,7 +2471,7 @@ static void buildFromProject(NovaEngine* e, const Project& P, PluginChains* clap
         bool isRet = (t.kind==TrackKind::Return) || t.name.toLower().startsWith("retorno");
         if(isRet){ nova_track_role(e,tr, retCount==0?1:2); retCount++; }
         else { nova_track_sends(e,tr,(float)t.sendA,(float)t.sendB); nova_track_send_pre(e,tr,t.sendPre?1:0);
-               nova_track_out(e,tr,t.outTarget); }   // enrutado de salida (Master/Retorno A/B)
+               nova_track_out(e,tr,resolveOut(ti)); }   // enrutado de salida (Master/Retorno/Grupo)
         if(t.mute) nova_track_mute(e,tr,1);
         if(t.solo) nova_track_solo(e,tr,1);
         QString n=t.name.toLower();
@@ -2561,7 +2655,8 @@ static void buildFromProject(NovaEngine* e, const Project& P, PluginChains* clap
         }
         end=qMax(end,16.0); nova_set_loop(e,0,end,1);   // ampliar el bucle para la sesión
     }
-    if(fxctx){ fxctx->claps=claps; fxctx->eng=e; nova_set_track_fx_cb(e, trackFxCb, fxctx); }   // post-FX + sidechain
+    if(fxctx){ fxctx->claps=claps; fxctx->eng=e; nova_set_track_fx_cb(e, trackFxCb, fxctx);     // post-FX + sidechain
+               fxctx->groupClaps=groupClaps; nova_set_group_fx_cb(e, groupFxCb, fxctx); }       // FX de los buses de grupo
     else if(claps) nova_set_track_fx_cb(e, clapTrackCb, claps);                                 // solo plugins
     if(doStream) nova_stream_start(e);   // prellena buffers y arranca el hilo lector de disco
 }
@@ -2596,9 +2691,9 @@ static QVector<float> renderTrackPeaks(int trackIdx, int nbuckets){
 // normalize=true escala la mezcla a -0.3 dBFS. tailSec = cola tras el final (reverb/delay).
 static bool exportWavRange(const char* path, double startBeat, double endBeat, bool normalize, double tailSec=1.0) {
     NovaEngine *ex=nova_create(48000);
-    PluginChains claps;   // plugins propios del motor de exportacion
+    PluginChains claps, gclaps;   // plugins propios del motor de exportacion
     // exporta EL ARREGLO (lo que ves), no el contenido de demo
-    TrackFxCtx fxc; if(g_proj) buildFromProject(ex,*g_proj,&claps,&fxc); else buildContent(ex);
+    TrackFxCtx fxc; if(g_proj) buildFromProject(ex,*g_proj,&claps,&fxc,&gclaps); else buildContent(ex);
     double bpm=nova_get_bpm(ex); if(bpm<=0)bpm=120;
     if(endBeat<=startBeat){   // por defecto: todo el arreglo (final del ultimo clip, minimo 8 beats)
         double eb=8; if(g_proj){ for(const Track&t:g_proj->tracks) for(const Clip&c:t.clips) eb=qMax(eb,c.startBeat+c.lenBeat); }
@@ -2616,7 +2711,7 @@ static bool exportWavRange(const char* path, double startBeat, double endBeat, b
         if(pk>1e-4f){ float g=0.96605f/pk; for(long i=0;i<N;++i) mix[i]*=g; }
     }
     int ok=nova_write_wav(path,mix,frames,2,48000);
-    free(mix); nova_destroy(ex); freeClaps(claps);
+    free(mix); nova_destroy(ex); freeClaps(claps); freeClaps(gclaps);
     return ok!=0;
 }
 static bool exportWav(const char* path){ return exportWavRange(path,0,0,false); }

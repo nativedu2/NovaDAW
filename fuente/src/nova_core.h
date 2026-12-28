@@ -26,7 +26,12 @@ double nova_get_swing(NovaEngine*);
 int    nova_get_metro(NovaEngine*);
 void   nova_set_ts_num(NovaEngine*, int n);
 int    nova_get_ts_num(NovaEngine*);   /* pulsos por compas (numerador); 4 por defecto */
-void   nova_track_out(NovaEngine*, int i, int target);  /* salida seca: 0=Master, 1=Retorno A, 2=Retorno B */
+void   nova_track_out(NovaEngine*, int i, int target);  /* salida seca: 0=Master, 1=Retorno A, 2=Retorno B, 10+g=Grupo g */
+/* --- buses de grupo (suman pistas con fader+FX antes del master) --- */
+void   nova_set_group_count(NovaEngine*, int n);
+void   nova_group_setup(NovaEngine*, int g, float gain, float pan, int dest, int indent, int mute);
+float  nova_group_level(NovaEngine*, int g);
+void   nova_group_fader(NovaEngine*, int g, float gain, float pan, int mute);  /* actualización en vivo del fader */
 
 /* pistas */
 int  nova_add_track(NovaEngine*, const char* name);
@@ -78,6 +83,7 @@ float nova_master_level(NovaEngine*);
    capa C++ para pasar el audio de la pista por sus plugins CLAP. */
 typedef void (*nova_track_fx_cb)(void* ud, int track, float* stereo, int nframes, int sr);
 void nova_set_track_fx_cb(NovaEngine*, nova_track_fx_cb cb, void* ud);
+void nova_set_group_fx_cb(NovaEngine*, nova_track_fx_cb cb, void* ud);
 
 /* render: escribe nframes estereo intercalado (L R L R...) en out.
    Lo llama el backend de audio (WASAPI en Windows) o el render offline. */

@@ -1247,7 +1247,9 @@ public:
 // novaInputSources() y novaOutTargets() ahora viven en model.h (compartidos)
 
 void novaSetTrackSend(int engIdx, int which, double val);   // definida en main.cpp (envios A/B al motor)
-void novaSetTrackOut(int engIdx, int target, const QString& label);  // enruta la salida (Master/Retorno A/B)
+void novaSetTrackOut(int engIdx, int target, const QString& label);  // enruta la salida (Master/Retorno A/B/Grupo)
+QVector<NovaGroupInfo> novaGroupList();                               // grupos (buses) del proyecto
+void novaSetGroupFader(int gidx, double vol, double pan, int mute);   // fader de grupo en vivo
 bool novaToggleSendPre(int engIdx);                          // conmuta pre/post-fader de los envios
 bool novaGetSendPre(int engIdx);                             // estado pre/post-fader actual
 // Mando pequeno para los envios (azul)
@@ -1311,7 +1313,7 @@ public:
     // engTrack = indice de pista en el motor (-1 = Master o Retorno). isReturn marca pista de retorno.
     ChannelStrip(const QString &name, QColor edge, int engTrack, bool master,
                  int defaultIn=0, bool isReturn=false, QWidget *p=nullptr,
-                 QStringList outTargets={}, int curOut=0) : QFrame(p) {
+                 QStringList outTargets={}, int curOut=0, QVector<int> outCodes={}) : QFrame(p) {
         m_eng=engTrack; m_master=master; m_return=isReturn; m_name=name;
         bool live = (!master && g_engine && engTrack>=0);   // retornos con índice de motor también se conectan
         setFixedWidth(118); setMinimumHeight(300);
@@ -1354,10 +1356,10 @@ public:
             out->addItems(tg);
             out->setCurrentIndex(qBound(0,curOut,out->count()-1));
             v->addWidget(out);
-            int et=engTrack;
-            QObject::connect(out,QOverload<int>::of(&QComboBox::currentIndexChanged),[et,tg](int idx){
+            int et=engTrack; QVector<int> codes=outCodes;
+            QObject::connect(out,QOverload<int>::of(&QComboBox::currentIndexChanged),[et,tg,codes](int idx){
                 QString s = (idx>=0&&idx<tg.size())? tg[idx] : "Master";
-                int code = s.contains("A")?1 : (s.contains("B")?2 : 0);   // Master=0, Retorno A=1, Retorno B=2
+                int code = (idx>=0&&idx<codes.size())? codes[idx] : 0;    // 0=Master,1/2=Retornos,10+g=Grupo
                 if(et>=0) novaSetTrackOut(et, code, s); });
         } else if(master){
             v->addWidget(cap("SALIDA"));
@@ -1452,6 +1454,35 @@ public:
 // ---------------------------------------------------------------------------
 // Vista Mezclador
 // ---------------------------------------------------------------------------
+// Tira de GRUPO (bus): su propio fader, pan y mute. Controla el bus en vivo.
+class GroupStrip : public QFrame {
+public:
+    GroupStrip(const NovaGroupInfo& gi, QWidget* p=nullptr) : QFrame(p) {
+        setFixedWidth(100); setMinimumHeight(300); setObjectName("chStrip");
+        setStyleSheet("#chStrip{background:#161616;border:1px solid #2a2a2a;border-radius:3px;}");
+        int gidx=gi.gidx;
+        QVBoxLayout* v=new QVBoxLayout(this); v->setContentsMargins(6,5,6,5); v->setSpacing(3);
+        QLabel* n=new QLabel("▣ "+gi.name); n->setStyleSheet("color:#c8a84a;font-weight:bold;font-size:11px;"); v->addWidget(n);
+        QLabel* tag=new QLabel("GRUPO (bus)"); tag->setStyleSheet("color:#6a6a6a;font-size:8px;"); v->addWidget(tag);
+        // PAN
+        MiniKnob* kp=new MiniKnob("PAN", gi.pan); kp->onChange=[gidx](double x){ novaSetGroupFader(gidx,-1,x,-1); };
+        QHBoxLayout* ph=new QHBoxLayout; ph->addStretch(); ph->addWidget(kp); ph->addStretch(); v->addLayout(ph);
+        // FADER (volumen)
+        QSlider* fader=new QSlider(Qt::Vertical); fader->setRange(0,100); fader->setValue((int)(qBound(0.0,gi.vol,1.0)*100));
+        fader->setStyleSheet("QSlider::groove:vertical{width:5px;background:#242424;border-radius:2px;}"
+            "QSlider::handle:vertical{height:16px;margin:0 -6px;border-radius:3px;background:#c8a84a;}"
+            "QSlider::add-page:vertical{background:#c8a84a;border-radius:2px;}");
+        QObject::connect(fader,&QSlider::valueChanged,[gidx](int val){ novaSetGroupFader(gidx, val/100.0, -1, -1); });
+        v->addWidget(fader,1,Qt::AlignHCenter);
+        // MUTE
+        QPushButton* mu=new QPushButton("M"); mu->setCheckable(true); mu->setChecked(gi.mute); mu->setFixedHeight(16);
+        mu->setStyleSheet("QPushButton{background:#1a1a1a;border:1px solid #333;border-radius:2px;color:#999;font-size:9px;}"
+            "QPushButton:checked{background:#e24a3b;color:#fff;}");
+        QObject::connect(mu,&QPushButton::toggled,[gidx](bool on){ novaSetGroupFader(gidx,-1,-1,on?1:0); });
+        v->addWidget(mu);
+    }
+};
+
 class MixerView : public QWidget {
 public:
     MixerView(const Project *P, QTabWidget *tabs=nullptr, QWidget *p=nullptr) : QWidget(p) {
@@ -1463,25 +1494,38 @@ public:
         auto toRack=[tabs](std::function<void()> show){ return [tabs,show]{ show(); if(tabs) tabs->setCurrentIndex(0); }; };
         QColor cols[]={QColor(0x9a,0x9a,0x9a),QColor(0xc8,0x9a,0x1e),QColor(0xe2,0x4a,0x3b),QColor(0xe2,0x4a,0x3b),QColor(0xb0,0xb0,0xb0)};
         int n = g_engine? nova_track_count(g_engine):0;
-        // Los RETORNOS ya son pistas del motor: se saltan aquí y se añaden como tiras de
-        // retorno (azules, sin envíos) al final, para no duplicarlos.
         int retAidx=-1, retBidx=-1;
         for(int i=0;i<n;i++){ QString nm=QString::fromUtf8(nova_track_name(g_engine,i)).toLower();
             if(nm.startsWith("retorno")){ if(retAidx<0) retAidx=i; else if(retBidx<0) retBidx=i; } }
-        // Destinos de salida REALES (solo los que existen): Master + retornos presentes.
-        QStringList outTargets; outTargets<<"Master";
-        if(retAidx>=0) outTargets<<"Retorno A";
-        if(retBidx>=0) outTargets<<"Retorno B";
-        // destino actual de cada pista (desde el modelo), por índice de motor
-        auto curOutOf=[&](int engIdx)->int{ if(!P) return 0; int e=0; for(int k=0;k<P->tracks.size();++k){ if(P->tracks[k].isGroup) continue; if(e==engIdx) return qBound(0,P->tracks[k].outTarget,outTargets.size()-1); e++; } return 0; };
+        // Grupos (buses) del proyecto
+        QVector<NovaGroupInfo> groups = novaGroupList();
+        // --- pertenencia a grupos (para resolver el destino automático de cada pista) ---
+        QVector<int> parentGrp(P?P->tracks.size():0,-1), gbusOf(P?P->tracks.size():0,-1);
+        if(P){ struct GS{int gi,end;}; QVector<GS> st; int g=0;
+            for(int i=0;i<P->tracks.size();++i){ while(!st.isEmpty()&&i>=st.last().end) st.removeLast();
+                parentGrp[i]= st.isEmpty()?-1:st.last().gi;
+                if(P->tracks[i].isGroup){ gbusOf[i]=g++; int cc=P->tracks[i].childCount; st.push_back({i,i+1+(cc>0?cc:0)}); } } }
+        // modelo-idx de la n-ésima pista de motor (saltando grupos)
+        auto modelIdxOfEng=[&](int engIdx)->int{ if(!P) return -1; int e=0; for(int k=0;k<P->tracks.size();++k){ if(P->tracks[k].isGroup) continue; if(e==engIdx) return k; e++; } return -1; };
         int col=0;
         for(int i=0;i<n;i++){
             QString nm = QString::fromUtf8(nova_track_name(g_engine,i));
             if(nm.toLower().startsWith("retorno")) continue;   // retornos al final
-            ChannelStrip *cs=new ChannelStrip(nm, cols[(col++)%5], i, false, 2+i, false, nullptr, outTargets, curOutOf(i));
+            int mi=modelIdxOfEng(i);
+            // destinos REALES de esta pista (Master + retornos + grupos + otras pistas), estilo Ableton
+            QVector<QPair<QString,int>> tgts = novaRoutingTargets(mi);
+            QStringList outTargets; QVector<int> outCodes;
+            for(const auto& tg: tgts){ outTargets<<tg.first; outCodes<<tg.second; }
+            // destino EFECTIVO actual
+            int code=0; if(mi>=0){ int ot=P->tracks[mi].outTarget;
+                if(ot<0){ int pg=parentGrp[mi]; code=(pg>=0&&gbusOf[pg]>=0)?10+gbusOf[pg]:0; } else code=ot; }
+            int curIdx=outCodes.indexOf(code); if(curIdx<0) curIdx=0;
+            ChannelStrip *cs=new ChannelStrip(nm, cols[(col++)%5], i, false, 2+i, false, nullptr, outTargets, curIdx, outCodes);
             cs->onSelectDev=toRack([nm]{ if(DevicesView::instance) DevicesView::instance->showByName(nm); });
             h->addWidget(cs);
         }
+        // --- TIRAS DE GRUPO (buses): su propio fader, pan y mute ---
+        for(const NovaGroupInfo& gi: groups){ h->addWidget(new GroupStrip(gi)); }
         // pistas de retorno (Return A = Reverb, Return B = Delay), conectadas a su índice de motor
         ChannelStrip *ra=new ChannelStrip("Retorno A", QColor(0x5a,0x9a,0xd0), retAidx, false, 0, true);
         ra->onSelectDev=toRack([revA]{ if(DevicesView::instance) DevicesView::instance->showDevices("Retorno A",revA); });

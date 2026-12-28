@@ -5,6 +5,12 @@ Historial de cambios del proyecto. La descarga está siempre en
 
 ---
 
+## v4.99 — Enrutado completo estilo Ableton (grupos-bus, pista→pista, MIDI→audio)
+
+- **Grupos como buses reales**: cada grupo suma sus pistas con su propio fader, pan, mute y efectos (plugins) antes del máster; soporta grupos anidados. Las pistas de un grupo se enrutan a él automáticamente. Tiras de grupo en el mezclador.
+- **Enrutado pista→pista y MIDI→audio** («Audio To» de Ableton): la salida de una pista puede ir a otra pista, que la procesa con su cadena y fader. Orden de proceso topológico (admite cadenas A→B→C).
+- **Solo destinos REALES**: el selector de salida (en el mezclador y en la cabecera del arreglo) lista Master, los retornos, los grupos y las demás pistas que EXISTEN en el proyecto. Eliminados los grupos/entradas fijos inventados (p. ej. «Grupo COROS», entradas Maschine/Focusrite falsas).
+- Enrutado conforme a la documentación oficial de Ableton Live (sección In/Out «Audio To»).
 ## v4.98 — Enrutado de salida de los canales (Master / Retornos)
 
 - **Cada canal del mezclador se enruta de verdad**: su salida puede ir al Master o a un Retorno existente (A/B), y el motor dirige la señal seca al destino elegido (la pista pasa a sonar a través de ese retorno, con su fader y efectos).
