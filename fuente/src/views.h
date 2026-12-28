@@ -1291,11 +1291,17 @@ public:
 };
 
 // Medidor de nivel por canal (barra vertical con degradado)
+class ChannelMeter;
+inline QVector<QPair<int,ChannelMeter*>>& novaMeters();   // registro global de medidores
 class ChannelMeter : public QWidget {
 public:
     float level=0, peak=0, peakHold=0; bool clip=false;
     ChannelMeter(QWidget*p=nullptr):QWidget(p){ setFixedWidth(9);
         setToolTip("Medidor de canal \u00B7 clic para reiniciar el pico/clip"); setCursor(Qt::PointingHandCursor); }
+    ~ChannelMeter() override {   // autodesregistro: nunca dejar un puntero colgante en el registro
+        QVector<QPair<int,ChannelMeter*>>& v=novaMeters();
+        for(int i=v.size()-1;i>=0;--i) if(v[i].second==this) v.removeAt(i);
+    }
     void setLevel(float l){ if(l<0)l=0; if(l>1.5f)l=1.5f; level=level*0.55f+l*0.45f;
         if(level>=0.985f) clip=true;                     // saturacion (enganchada hasta reinicio)
         if(level>peak) peak=level; else peak*=0.985f;    // retencion de pico con caida lenta
@@ -1515,6 +1521,10 @@ public:
     // mostrar el mezclador o tras importar/añadir pistas, para que no falten canales.
     void rebuild(){
         if(!m_h) return;
+        // IMPORTANTE: quitar del registro de medidores los punteros a las tiras que vamos a
+        // destruir. Si no, el temporizador de medidores llamaría a setLevel() sobre memoria
+        // liberada al abrir/reconstruir el mezclador (crash). Las nuevas tiras se re-registran abajo.
+        novaMeters().clear();
         QLayoutItem* it;                                   // vaciar las tiras anteriores
         while((it=m_h->takeAt(0))!=nullptr){ if(it->widget()) it->widget()->deleteLater(); delete it; }
         const Project* P=m_P; QTabWidget* tabs=m_tabs; QHBoxLayout* h=m_h;

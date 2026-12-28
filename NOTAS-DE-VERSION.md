@@ -5,6 +5,15 @@ Historial de cambios del proyecto. La descarga está siempre en
 
 ---
 
+## v5.10.1 — Arreglo: el mezclador ya no se cae
+
+- **Corregido un cierre inesperado al abrir el Mezclador** (y al importar/añadir
+  pistas con el mezclador abierto). El temporizador de medidores podía usar punteros
+  a tiras ya destruidas; ahora el registro de medidores se limpia al reconstruir el
+  mezclador y cada medidor se autodesregistra al destruirse.
+
+---
+
 ## v5.10 — Tocar en vivo con teclado MIDI + piano roll a toda altura
 
 **Tocar en vivo con un teclado/controlador MIDI.** Nuevo botón **🎹 EN VIVO**
