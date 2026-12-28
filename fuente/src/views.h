@@ -1741,25 +1741,36 @@ public:
     inline static int defVel=100;               // velocidad por defecto de notas nuevas
     double snapStart(double s) const { if(gridBeats<=0) return qMax(0.0,s); return qMax(0.0,qRound(s/gridBeats)*gridBeats); }
     PianoRoll(QWidget*p=nullptr):QWidget(p){
-        int mel[]={60,64,67,72,71,67,64,62,60}; double st[]={0,0.5,1,1.5,2,2.5,3,3.5,4};
-        for(int i=0;i<9;i++) notes.push_back({mel[i],st[i],0.45});
         active=this; setFocusPolicy(Qt::StrongFocus);
+    }
+    // Carga las notas del clip ligado (piano roll <-> clip). Vacío = lienzo en blanco.
+    void loadFrom(Clip* c){
+        notes.clear();
+        if(c){ for(const ClipNote& m : c->notes){ N n; n.pitch=m.pitch; n.start=m.start; n.len=m.len; n.vel=m.vel; notes.push_back(n); } }
+        update();
+    }
+    // Guarda las notas en el clip ligado y reconstruye el motor (para que SUENEN).
+    void persist(){
+        Clip* c=novaMidiClip(); if(!c) return;
+        c->notes.clear();
+        for(const N& n : notes){ ClipNote m; m.pitch=n.pitch; m.start=n.start; m.len=n.len; m.vel=n.vel; c->notes.push_back(m); }
+        novaClipEdited();   // reconstruye el motor: las notas pasan a oírse
     }
     void keyPressEvent(QKeyEvent*e) override {
         bool s=anySel();
         int k=e->key(); Qt::KeyboardModifiers m=e->modifiers();
         // Deshacer/Rehacer son del arreglo: dejarlos pasar al atajo global (no quedárselos).
         if((m&Qt::ControlModifier) && (k==Qt::Key_Z || k==Qt::Key_Y)){ e->ignore(); return; }
-        if(k==Qt::Key_Delete || k==Qt::Key_Backspace){ for(int i=notes.size()-1;i>=0;--i) if(notes[i].sel) notes.remove(i); update(); return; }
+        if(k==Qt::Key_Delete || k==Qt::Key_Backspace){ for(int i=notes.size()-1;i>=0;--i) if(notes[i].sel) notes.remove(i); update(); persist(); return; }
         if((m&Qt::ControlModifier) && k==Qt::Key_A){ for(N&n:notes) n.sel=true; update(); return; }
         if((m&Qt::ControlModifier) && k==Qt::Key_D){            // duplicar seleccion a continuacion
             double a=1e9,b=0; for(const N&n:notes) if(n.sel){ a=qMin(a,n.start); b=qMax(b,n.start+n.len); }
             if(b>a){ double sh=b-a; QVector<N> cp; for(N&n:notes){ if(n.sel){ N d=n; d.start+=sh; cp.append(d); n.sel=false; } }
-                for(N&d:cp) notes.append(d); update(); } return; }
-        if(k==Qt::Key_Up){   int d=(m&Qt::ShiftModifier)?12:1; for(N&n:notes) if(!s||n.sel) n.pitch=qBound(0,n.pitch+d,127); update(); return; }
-        if(k==Qt::Key_Down){ int d=(m&Qt::ShiftModifier)?12:1; for(N&n:notes) if(!s||n.sel) n.pitch=qBound(0,n.pitch-d,127); update(); return; }
-        if(k==Qt::Key_Left){  for(N&n:notes) if(!s||n.sel) n.start=qMax(0.0,n.start-0.25); update(); return; }
-        if(k==Qt::Key_Right){ for(N&n:notes) if(!s||n.sel) n.start+=0.25; update(); return; }
+                for(N&d:cp) notes.append(d); update(); persist(); } return; }
+        if(k==Qt::Key_Up){   int d=(m&Qt::ShiftModifier)?12:1; for(N&n:notes) if(!s||n.sel) n.pitch=qBound(0,n.pitch+d,127); update(); persist(); return; }
+        if(k==Qt::Key_Down){ int d=(m&Qt::ShiftModifier)?12:1; for(N&n:notes) if(!s||n.sel) n.pitch=qBound(0,n.pitch-d,127); update(); persist(); return; }
+        if(k==Qt::Key_Left){  for(N&n:notes) if(!s||n.sel) n.start=qMax(0.0,n.start-0.25); update(); persist(); return; }
+        if(k==Qt::Key_Right){ for(N&n:notes) if(!s||n.sel) n.start+=0.25; update(); persist(); return; }
         QWidget::keyPressEvent(e);
     }
     QVector<MidiOut::Note> exportNotes() const {
@@ -1935,14 +1946,15 @@ public:
             for(N&n:notes){ int x=keyW+int(n.start*pxPerBeat),w=int(n.len*pxPerBeat),y=pitchY(n.pitch);
                 if(br.intersects(QRect(x,y,qMax(2,w),noteH()))) n.sel=true; }
             boxing=false; int c=0; for(const N&n:notes) if(n.sel)c++; novaStatus(QString("%1 notas seleccionadas").arg(c)); update(); }
-        rz=-1; mv=-1; vd=-1; pd=-1; painting=false; lastPaintStart=-1; lastPaintPitch=-999; setCursor(Qt::ArrowCursor); }
+        rz=-1; mv=-1; vd=-1; pd=-1; painting=false; lastPaintStart=-1; lastPaintPitch=-999; setCursor(Qt::ArrowCursor);
+        persist(); }   // guarda las notas en el clip tras cualquier edición con ratón
 };
 
 static QWidget* makePianoRoll(){ return new PianoRoll; }
-inline void prQuantize(){ if(PianoRoll::active) PianoRoll::active->quantize(); }
-inline void prLegato(){ if(PianoRoll::active) PianoRoll::active->legato(); }
-inline void prDoble(){ if(PianoRoll::active) PianoRoll::active->doble(); }
-inline void prTranspose(int s){ if(PianoRoll::active) PianoRoll::active->transpose(s); }
+inline void prQuantize(){ if(PianoRoll::active){ PianoRoll::active->quantize(); PianoRoll::active->persist(); } }
+inline void prLegato(){ if(PianoRoll::active){ PianoRoll::active->legato(); PianoRoll::active->persist(); } }
+inline void prDoble(){ if(PianoRoll::active){ PianoRoll::active->doble(); PianoRoll::active->persist(); } }
+inline void prTranspose(int s){ if(PianoRoll::active){ PianoRoll::active->transpose(s); PianoRoll::active->persist(); } }
 inline PianoRoll* prA(){ return PianoRoll::active; }
 inline void prEuclid(QWidget*par){ if(!prA())return; bool ok;
     int steps=QInputDialog::getInt(par,"Euclídeo","Pasos:",8,1,64,1,&ok); if(!ok)return;

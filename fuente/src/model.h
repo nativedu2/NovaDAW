@@ -24,7 +24,8 @@ inline std::function<void()>& novaEditorLoopAllFn(){ static std::function<void()
 inline std::function<void(int)>& novaEditorFitFn(){ static std::function<void(int)> f; return f; } // detectar tempo y cuadrar a N compases (0=auto)
 // --- editor de clip estilo Ableton: clip seleccionado + enlace de controles ---
 struct Clip;
-inline Clip*& novaEditClip(){ static Clip* c=nullptr; return c; }           // clip en edición
+inline Clip*& novaEditClip(){ static Clip* c=nullptr; return c; }           // clip en edición (audio)
+inline Clip*& novaMidiClip(){ static Clip* c=nullptr; return c; }           // clip en edición (piano roll/MIDI)
 inline std::function<void()>& novaEditorBindFn(){ static std::function<void()> f; return f; }  // recarga valores en el panel (lo fija ClipBox)
 inline void novaEditorBind(){ if(novaEditorBindFn()) novaEditorBindFn()(); }
 inline std::function<void()>& novaClipEditedFn(){ static std::function<void()> f; return f; }   // un control cambió el clip (lo fija MainWindow)
@@ -120,6 +121,9 @@ struct CompRegion {
 };
 
 // --- Clip de audio/MIDI colocado en el arreglo ---
+// Nota MIDI de un clip de instrumento (para que el piano roll SE REPRODUZCA).
+struct ClipNote { int pitch=60; double start=0, len=1; int vel=100; };
+
 struct Clip {
     QString name;
     double  startBeat=0, lenBeat=16;
@@ -150,6 +154,7 @@ struct Clip {
     double  segBpm=0;             // tempo original del segmento (0 = auto)
     QVector<double> warpMarks;    // marcadores de warp (posición 0..1 en la onda)
     QVector<double> onsets;       // transitorios del editor (posición 0..1); se guardan en el proyecto
+    QVector<ClipNote> notes;      // notas MIDI (clip de instrumento); vacío = clip de audio
 };
 
 enum class TrackKind { Audio, Instrument, Group, Return, Master };
@@ -157,6 +162,7 @@ enum class TrackKind { Audio, Instrument, Group, Return, Master };
 struct Track {
     QString   name;
     TrackKind kind=TrackKind::Audio;
+    QString   sound;            // instrumento asignado (preset del sintetizador/sampler); vacío = ninguno
     QColor    edge;             // color del borde/identidad
     double    volume=0.78, pan=0.5;
     float     meter=0;          // nivel de salida en vivo (VU de la cabecera), 0..1

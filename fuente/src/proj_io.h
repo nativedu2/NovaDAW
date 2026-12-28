@@ -36,6 +36,7 @@ inline bool save(const Project&P, const QString&path){
         o<<"TRACK\t"<<t.name<<"\t"<<col(t.edge)<<"\t"<<(t.isGroup?1:0)<<"\t"<<t.childCount
          <<"\t"<<(t.hasTakes?1:0)<<"\t"<<(t.autoShown?1:0)<<"\t"<<t.autoParam
          <<"\t"<<t.indent<<"\t"<<t.inputSrc<<"\t"<<t.monitor<<"\t"<<t.sendA<<"\t"<<t.sendB<<"\t"<<(t.sendPre?1:0)<<"\t"<<t.outTarget<<"\n";
+        if(!t.sound.isEmpty()) o<<"SND\t"<<t.sound<<"\n";   // instrumento asignado a la pista
         for(const Device&d:t.devices){   // plugins/efectos de la pista
             o<<"DEV\t"<<d.name<<"\t"<<(d.pluginClap?1:0)<<"\t"<<d.pluginPath<<"\t"<<d.sidechainSrc<<"\n";
             for(const RackZone&z:d.zones) o<<"ZONE\t"<<z.instrument<<"\t"<<z.loKey<<"\t"<<z.hiKey<<"\t"<<z.loVel<<"\t"<<z.hiVel<<"\n";
@@ -47,7 +48,8 @@ inline bool save(const Project&P, const QString&path){
             o<<"CLIP\t"<<c.startBeat<<"\t"<<c.lenBeat<<"\t"<<c.name<<"\t"<<(c.warp?1:0)<<"\t"<<col(c.color)<<"\t"<<c.fadeIn<<"\t"<<c.fadeOut<<"\t"<<(c.active?1:0)<<"\t"<<c.wavPath<<"\t"<<c.warpBpm<<"\t"<<c.srcBeat<<"\t"<<c.srcLen<<"\t"<<c.gainDb<<"\t"<<c.transpose<<"\t"<<c.detune<<"\t"<<(c.loopOn?1:0)<<"\t"<<c.warpMode<<"\t"<<c.pan<<"\t"<<c.loopA<<"\t"<<c.loopB<<"\t"<<c.loopUnitBeats<<"\t"<<(c.fitStretch?1:0)<<"\n";
             if(!c.peaks.isEmpty()) o<<"PEAKS\t"<<c.peaks.size()<<"\t"<<peaksEncode(c.peaks)<<"\n";
             if(!c.onsets.isEmpty()){ o<<"ONSETS\t"<<c.onsets.size(); for(double v:c.onsets)o<<"\t"<<v; o<<"\n"; }
-            if(!c.warpMarks.isEmpty()){ o<<"WMARKS\t"<<c.warpMarks.size(); for(double v:c.warpMarks)o<<"\t"<<v; o<<"\n"; } }
+            if(!c.warpMarks.isEmpty()){ o<<"WMARKS\t"<<c.warpMarks.size(); for(double v:c.warpMarks)o<<"\t"<<v; o<<"\n"; }
+            if(!c.notes.isEmpty()){ o<<"NOTES\t"<<c.notes.size(); for(const ClipNote&m:c.notes) o<<"\t"<<m.pitch<<"\t"<<m.start<<"\t"<<m.len<<"\t"<<m.vel; o<<"\n"; } }
         for(const CompRegion&r:t.comp) o<<"COMP\t"<<r.startBeat<<"\t"<<r.endBeat<<"\t"<<r.takeIndex<<"\n";
         for(int i=0;i<t.autoPts.size();++i)
             o<<"AUTO\t"<<t.autoPts[i].x()<<"\t"<<t.autoPts[i].y()<<"\t"<<(i<t.autoCurve.size()?t.autoCurve[i]:0)<<"\n";
@@ -198,6 +200,9 @@ inline bool load(Project&P, const QString&path){
             if(!cur.clips.isEmpty()){ QVector<double> os; for(int i=2;i<p.size();++i) os.push_back(p.value(i).toDouble()); cur.clips.last().onsets=os; } }
         else if(u.startsWith("WMARKS")){ auto p=fields(line);  // marcadores de warp del ultimo CLIP
             if(!cur.clips.isEmpty()){ QVector<double> ms; for(int i=2;i<p.size();++i) ms.push_back(p.value(i).toDouble()); cur.clips.last().warpMarks=ms; } }
+        else if(u.startsWith("NOTES")){ auto p=fields(line);   // notas MIDI del ultimo CLIP (instrumento)
+            if(!cur.clips.isEmpty()){ QVector<ClipNote> ns; for(int i=2;i+3<p.size();i+=4){ ClipNote m; m.pitch=p.value(i).toInt(); m.start=p.value(i+1).toDouble(); m.len=p.value(i+2).toDouble(); m.vel=p.value(i+3).toInt(); ns.push_back(m); } cur.clips.last().notes=ns; } }
+        else if(u.startsWith("SND")){ auto p=fields(line); if(inT) cur.sound=p.value(1); }   // instrumento de la pista
         else if(u.startsWith("TPEAKS")){ auto p=fields(line);  // cache de onda de la ultima TOMA
             if(!cur.takes.isEmpty()) peaksDecode(cur.takes.last().peaks, p.value(1).toInt(), p.value(2)); }
         else if(u.startsWith("COMP")){ auto p=fields(line);

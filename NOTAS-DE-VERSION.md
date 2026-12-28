@@ -5,6 +5,14 @@ Historial de cambios del proyecto. La descarga está siempre en
 
 ---
 
+## v5.09 — Instrumentos tocables: piano roll → sonido (se cierra el círculo)
+
+- **Las notas del piano roll ahora SUENAN** con el instrumento de la pista. Antes el piano roll era solo un editor: las notas no se guardaban ni se reproducían. Ahora:
+  - Cada pista guarda su **instrumento** (`sound`), y cada clip guarda sus **notas MIDI** (se persisten en el .ndaw).
+  - Al reproducir, el motor **renderiza las notas con el instrumento de la pista** (sintetizador o sampler). Verificado: suena de verdad.
+- **Asignar instrumento**: doble clic en un instrumento del navegador lo asigna a la pista seleccionada (o crea una pista nueva con él). Doble clic en el clip abre el **piano roll** ligado a ese clip; dibuja notas y pulsa Play.
+- **Los bajos nuevos aparecen en el navegador** (Instrumentos → Bajos muestreados / eléctricos / sinte, y Sonidos → Bajos). Antes las listas estaban escritas a mano y no los incluían.
+
 ## v5.08 — Sampler con velocidad y round-robins + segundo bajo
 
 - **Capas de velocidad (3) y round-robins (2)** en el sampler: la fuerza con que tocas elige una muestra más suave o más dura, y las notas repetidas alternan toma para evitar el efecto «ametralladora». Afinación verificada en todo el rango.

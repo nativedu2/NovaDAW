@@ -360,7 +360,12 @@ public:
         // contenido por categoria: {categoria -> [ {grupo, items...} ]}
         auto content=[plugCache](const QString&c)->QVector<QPair<QString,QStringList>>{
             if(c.contains("Bater")) return {{"Kit 808",{"Bombo","Caja","Charles","Charles abierto","Palmas","Tom"}},{"Kit ac\u00FAstico",{"Bombo ac.","Caja ac.","Charles ac.","Tom alto","Tom bajo"}}};
-            if(c.contains("Instrumentos")) return {{"Sintes",{"NovaSynth","Operador FM","Sampler","Wavetable","Analog"}},{"Teclas",{"Piano el\u00E9ctrico cl\u00E1sico","\u00D3rgano de jazz","\u00D3rgano gospel"}}};
+            if(c.contains("Instrumentos")) return {
+                {"Bajos muestreados",{"Bajo Growly (muestreado)","Bajo Swag (muestreado)"}},
+                {"Bajos el\u00E9ctricos",{"Bajo el\u00E9ctrico p\u00FAa","Bajo el\u00E9ctrico dedos","Bajo el\u00E9ctrico pisado","Bajo el\u00E9ctrico brillante"}},
+                {"Bajos sinte",{"Bajo sub redondo","Bajo \u00E1cido","Bajo de pulso","Bajo saturado","Reese","Bajo FM"}},
+                {"Teclas",{"Piano el\u00E9ctrico cl\u00E1sico","\u00D3rgano de jazz","\u00D3rgano gospel"}},
+                {"Leads y pads",{"Lead de sierra","Lead cuadrado","Lead supersierra","Lead FM met\u00E1lico","Pad c\u00E1lido","Pad supersierra","Pad de cristal"}}};
             if(c.contains("Efectos de audio")) return {{"Dinamica/EQ",{"NovaEQ","NovaTono","NovaDuck"}},{"Color",{"NovaEspa\u00F1ola","NovaGtrMaster","NovaTune"}}};
             if(c.contains("Efectos MIDI")) return {{"MIDI",{"Arpegiador","Acorde","Escala","Velocidad","Nota aleatoria"}}};
             if(c.contains("Plugins")){ QStringList v,cl;
@@ -377,7 +382,7 @@ public:
             if(c.contains("Grooves")) return {{"Swing",{"16 Swing 54%","MPC 62%","Humanize"}}};
             if(c.contains("Plantillas")) return {{"Plantillas",{"Pop vocal","Techno","Trap","Cinematic"}}};
             // Sonidos (por defecto)
-            return {{"Bajos",{"Bajo sub redondo","Bajo \u00E1cido","Bajo de pulso","Bajo saturado","Reese","Bajo FM"}},
+            return {{"Bajos",{"Bajo Growly (muestreado)","Bajo Swag (muestreado)","Bajo el\u00E9ctrico p\u00FAa","Bajo el\u00E9ctrico dedos","Bajo el\u00E9ctrico pisado","Bajo el\u00E9ctrico brillante","Bajo sub redondo","Bajo \u00E1cido","Bajo de pulso","Bajo saturado","Reese","Bajo FM"}},
                     {"Pads",{"Pad c\u00E1lido","Pad supersierra","Pad de cristal","Cuerdas anal\u00F3gicas","Pad oscuro"}},
                     {"Leads",{"Lead de sierra","Lead cuadrado","Lead supersierra","Lead FM met\u00E1lico"}},
                     {"Teclas",{"Piano el\u00E9ctrico cl\u00E1sico","\u00D3rgano de jazz","\u00D3rgano gospel"}}};
@@ -1847,11 +1852,24 @@ private:
         if(m_arr){ m_arr->updateGeometry(); m_arr->update(); }
     }
     void addTrackNamed(const QString& sound){
-        Track t; t.name=sound; t.kind=TrackKind::Instrument; t.edge=QColor(0x6a,0x8a,0xc8);
+        // Si hay una pista de instrumento seleccionada, ASIGNA el instrumento a ESA pista;
+        // si no, crea una pista nueva con ese instrumento y un clip MIDI vacío.
+        int sel = m_arr? m_arr->selectedTrack() : -1;
+        if(sel>=0 && sel<proj.tracks.size() && proj.tracks[sel].kind==TrackKind::Instrument){
+            Track& t=proj.tracks[sel]; t.sound=sound;
+            if(t.clips.isEmpty()) t.clips.push_back(Clip{sound,0,8,t.edge,false,{}});
+            needEngineRebuild=true; dirty=true;
+            if(m_arr) m_arr->update();
+            statusBar()->showMessage(QString("Instrumento «%1» asignado a «%2» · doble clic en el clip para abrir el piano roll").arg(sound).arg(t.name),5000);
+            return;
+        }
+        Track t; t.name=sound; t.kind=TrackKind::Instrument; t.sound=sound; t.edge=QColor(0x6a,0x8a,0xc8);
         t.clips.push_back(Clip{sound,0,8,t.edge,false,{}});
         proj.tracks.push_back(t);
+        needEngineRebuild=true; dirty=true;
         if(m_arr){ m_arr->updateGeometry(); m_arr->update(); }
-        statusBar()->showMessage("Pista a\u00F1adida: "+sound,3000);
+        if(MixerView::instance) MixerView::instance->rebuild();
+        statusBar()->showMessage(QString("Pista de instrumento «%1» añadida · doble clic en su clip para dibujar notas").arg(sound),5000);
     }
 public:
     MainWindow() : proj(startupProject()) {
@@ -2281,10 +2299,20 @@ public:
             if(ti<0||ti>=proj.tracks.size()) return;
             Track& t=proj.tracks[ti]; if(ci<0||ci>=t.clips.size()) return;
             Clip& c=t.clips[ci];
-            novaEditClip()=&c; novaEditorWave(c.peaks, c.name); novaEditorBind();
-            if(QStackedWidget*s=findChild<QStackedWidget*>("editorStack")) s->setCurrentIndex(0);
+            // ¿pista de instrumento (o clip de notas sin audio)? -> PIANO ROLL ligado al clip
+            bool midiClip = (t.kind==TrackKind::Instrument) || (c.pcm.isEmpty() && c.wavPath.isEmpty());
             if(QTabWidget*tw=findChild<QTabWidget*>("botTabs")) tw->setCurrentIndex(1);
-            statusBar()->showMessage(QString("Editando \u00AB%1\u00BB \u00B7 doble clic para abrir \u00B7 warp y loop aqu\u00ED").arg(c.name),4000);
+            if(midiClip){
+                novaMidiClip()=&c;
+                if(PianoRoll::active) PianoRoll::active->loadFrom(&c);
+                if(QStackedWidget*s=findChild<QStackedWidget*>("editorStack")) s->setCurrentIndex(1);
+                statusBar()->showMessage(QString("Piano roll \u00B7 \u00AB%1\u00BB \u00B7 instrumento: %2 \u00B7 dibuja notas y pulsa Play")
+                    .arg(c.name).arg(t.sound.isEmpty()?QString("(ninguno: arrastra uno del navegador)"):t.sound),5000);
+            } else {
+                novaEditClip()=&c; novaEditorWave(c.peaks, c.name); novaEditorBind();
+                if(QStackedWidget*s=findChild<QStackedWidget*>("editorStack")) s->setCurrentIndex(0);
+                statusBar()->showMessage(QString("Editando \u00AB%1\u00BB \u00B7 warp y loop aqu\u00ED").arg(c.name),4000);
+            }
         };
         { auto sc=[this](const QString&k,std::function<void()> fn){ QShortcut*s=new QShortcut(QKeySequence(k),this); connect(s,&QShortcut::activated,fn); };
           sc("Ctrl+Alt+U",[this]{ if(m_arr) m_arr->toggleTakeLanes(); });
@@ -2539,6 +2567,16 @@ static void buildFromProject(NovaEngine* e, const Project& P, PluginChains* clap
         for(const Clip& c : t.clips){
             if(!c.active) continue;
             double s=c.startBeat, L=c.lenBeat>0?c.lenBeat:4;
+            // --- NOTAS MIDI (clip de instrumento): se reproducen con el sonido de la pista ---
+            if(!c.notes.isEmpty() && !t.sound.isEmpty()){
+                QByteArray snd=t.sound.toUtf8();
+                for(const ClipNote& nt : c.notes){
+                    double freq = 440.0*std::pow(2.0,(nt.pitch-69)/12.0);
+                    double nl = nt.len>0?nt.len:0.25;
+                    float amp = qBound(0.05f, (float)nt.vel/127.0f, 1.0f);
+                    nova_add_note(e, tr, snd.constData(), freq, s+nt.start, nl, amp);
+                }
+            }
             if(!c.pcm.isEmpty()){                 // clip con AUDIO REAL (grabado/importado)
                 int ch=c.pcmCh>0?c.pcmCh:2; int fr=c.pcm.size()/ch;
                 int nf=fr; float* proc=applyClipFx(c.pcm.constData(),fr,ch,48000,c,&nf);  // pitch+ganancia
