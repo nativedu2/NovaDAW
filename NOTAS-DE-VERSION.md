@@ -5,6 +5,13 @@ Historial de cambios del proyecto. La descarga está siempre en
 
 ---
 
+## v4.98 — Enrutado de salida de los canales (Master / Retornos)
+
+- **Cada canal del mezclador se enruta de verdad**: su salida puede ir al Master o a un Retorno existente (A/B), y el motor dirige la señal seca al destino elegido (la pista pasa a sonar a través de ese retorno, con su fader y efectos).
+- **Solo se listan destinos REALES**: el selector de salida muestra Master y los retornos que existen en el proyecto. Se eliminaron los grupos fijos inventados («Grupo VOCES/COROS») que aparecían aunque no existieran.
+- **El máster ya no ofrece redirección** a grupos/canales: muestra «Salida física». Los retornos van al máster sin selector.
+- El destino de salida se guarda en el proyecto.
+
 ## v4.97 — Arreglo del bucle de clip (sonaba sólo la 1ª vez / sin onda)
 
 - **El segundo bucle y siguientes ya suenan**: un paso guardaba la región y la reseteaba cuando el tramo era el clip entero, con lo que el motor no entraba en modo bucle y sólo reproducía la primera repetición. Corregido.

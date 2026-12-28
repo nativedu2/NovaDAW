@@ -35,7 +35,7 @@ inline bool save(const Project&P, const QString&path){
     for(const Track&t:P.tracks){
         o<<"TRACK\t"<<t.name<<"\t"<<col(t.edge)<<"\t"<<(t.isGroup?1:0)<<"\t"<<t.childCount
          <<"\t"<<(t.hasTakes?1:0)<<"\t"<<(t.autoShown?1:0)<<"\t"<<t.autoParam
-         <<"\t"<<t.indent<<"\t"<<t.inputSrc<<"\t"<<t.monitor<<"\t"<<t.sendA<<"\t"<<t.sendB<<"\t"<<(t.sendPre?1:0)<<"\n";
+         <<"\t"<<t.indent<<"\t"<<t.inputSrc<<"\t"<<t.monitor<<"\t"<<t.sendA<<"\t"<<t.sendB<<"\t"<<(t.sendPre?1:0)<<"\t"<<t.outTarget<<"\n";
         for(const Device&d:t.devices){   // plugins/efectos de la pista
             o<<"DEV\t"<<d.name<<"\t"<<(d.pluginClap?1:0)<<"\t"<<d.pluginPath<<"\t"<<d.sidechainSrc<<"\n";
             for(const RackZone&z:d.zones) o<<"ZONE\t"<<z.instrument<<"\t"<<z.loKey<<"\t"<<z.hiKey<<"\t"<<z.loVel<<"\t"<<z.hiVel<<"\n";
@@ -161,6 +161,7 @@ inline bool load(Project&P, const QString&path){
             if(p.size()>11) cur.sendA=p.value(11).toDouble();
             if(p.size()>12) cur.sendB=p.value(12).toDouble();
             if(p.size()>13) cur.sendPre=p.value(13).toInt();
+            if(p.size()>14) cur.outTarget=p.value(14).toInt();
             if(cur.name.isEmpty()) cur.name="Pista"; }
         else if(u.startsWith("DEV")){ if(!inT){cur=Track();inT=true;} auto p=fields(line);
             Device d; d.name=p.value(1); d.pluginClap=p.value(2).toInt(); d.pluginPath=p.value(3);

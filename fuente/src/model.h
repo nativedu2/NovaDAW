@@ -155,7 +155,8 @@ struct Track {
     bool      mute=false, solo=false, armed=false;
     // --- E/S de pista (como la cabecera de Ableton) ---
     QString   inputSrc="Maschine 1/2";   // ENTRADA (Audio From)
-    QString   outputDst="Master";        // SALIDA (Audio To)
+    QString   outputDst="Master";        // SALIDA (Audio To) — texto mostrado
+    int       outTarget=0;               // destino real: 0=Master, 1=Retorno A, 2=Retorno B
     int       monitor=1;                  // 0=In  1=Auto  2=Off
     double    sendA=0.0, sendB=0.0;       // ENVIOS A / B (0..1)
     bool      sendPre=false;               // envíos pre-fader (true) o post-fader (false)

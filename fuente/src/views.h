@@ -1247,6 +1247,7 @@ public:
 // novaInputSources() y novaOutTargets() ahora viven en model.h (compartidos)
 
 void novaSetTrackSend(int engIdx, int which, double val);   // definida en main.cpp (envios A/B al motor)
+void novaSetTrackOut(int engIdx, int target, const QString& label);  // enruta la salida (Master/Retorno A/B)
 bool novaToggleSendPre(int engIdx);                          // conmuta pre/post-fader de los envios
 bool novaGetSendPre(int engIdx);                             // estado pre/post-fader actual
 // Mando pequeno para los envios (azul)
@@ -1309,7 +1310,8 @@ public:
     }
     // engTrack = indice de pista en el motor (-1 = Master o Retorno). isReturn marca pista de retorno.
     ChannelStrip(const QString &name, QColor edge, int engTrack, bool master,
-                 int defaultIn=0, bool isReturn=false, QWidget *p=nullptr) : QFrame(p) {
+                 int defaultIn=0, bool isReturn=false, QWidget *p=nullptr,
+                 QStringList outTargets={}, int curOut=0) : QFrame(p) {
         m_eng=engTrack; m_master=master; m_return=isReturn; m_name=name;
         bool live = (!master && g_engine && engTrack>=0);   // retornos con índice de motor también se conectan
         setFixedWidth(118); setMinimumHeight(300);
@@ -1343,11 +1345,24 @@ public:
             mon->addWidget(mi);mon->addWidget(ma);mon->addWidget(mo); v->addLayout(mon);
         }
 
-        // --- Salida (Audio To) ---
-        v->addWidget(cap("SALIDA"));
-        QComboBox *out=new QComboBox; out->addItems(novaOutTargets()); out->setStyleSheet(comboCss);
-        out->setCurrentIndex(0); if(master){ out->clear(); out->addItem("Ext. Master"); } v->addWidget(out);
-        QObject::connect(out,&QComboBox::currentTextChanged,[name](const QString&s){ novaStatus(name+" \u2192 salida: "+s); });
+        // --- Salida (Audio To) --- solo en pistas normales; el máster sale al hardware y
+        // los retornos van al máster (sin selector, para no ofrecer destinos inexistentes).
+        if(!master && !isReturn){
+            v->addWidget(cap("SALIDA"));
+            QComboBox *out=new QComboBox; out->setStyleSheet(comboCss);
+            QStringList tg = outTargets.isEmpty()? QStringList{"Master"} : outTargets;
+            out->addItems(tg);
+            out->setCurrentIndex(qBound(0,curOut,out->count()-1));
+            v->addWidget(out);
+            int et=engTrack;
+            QObject::connect(out,QOverload<int>::of(&QComboBox::currentIndexChanged),[et,tg](int idx){
+                QString s = (idx>=0&&idx<tg.size())? tg[idx] : "Master";
+                int code = s.contains("A")?1 : (s.contains("B")?2 : 0);   // Master=0, Retorno A=1, Retorno B=2
+                if(et>=0) novaSetTrackOut(et, code, s); });
+        } else if(master){
+            v->addWidget(cap("SALIDA"));
+            QLabel* ms=new QLabel("Salida f\u00EDsica"); ms->setStyleSheet("color:#8a8a8a;font-size:9px;"); v->addWidget(ms);
+        }
 
         // --- Envios A / B ---
         if(!master && !isReturn){
@@ -1448,14 +1463,22 @@ public:
         auto toRack=[tabs](std::function<void()> show){ return [tabs,show]{ show(); if(tabs) tabs->setCurrentIndex(0); }; };
         QColor cols[]={QColor(0x9a,0x9a,0x9a),QColor(0xc8,0x9a,0x1e),QColor(0xe2,0x4a,0x3b),QColor(0xe2,0x4a,0x3b),QColor(0xb0,0xb0,0xb0)};
         int n = g_engine? nova_track_count(g_engine):0;
-        // cada pista saca su sonido de una salida distinta de Maschine (1/2, 3/4, 5/6, 7/8...)
         // Los RETORNOS ya son pistas del motor: se saltan aquí y se añaden como tiras de
         // retorno (azules, sin envíos) al final, para no duplicarlos.
-        int retAidx=-1, retBidx=-1; int col=0;
+        int retAidx=-1, retBidx=-1;
+        for(int i=0;i<n;i++){ QString nm=QString::fromUtf8(nova_track_name(g_engine,i)).toLower();
+            if(nm.startsWith("retorno")){ if(retAidx<0) retAidx=i; else if(retBidx<0) retBidx=i; } }
+        // Destinos de salida REALES (solo los que existen): Master + retornos presentes.
+        QStringList outTargets; outTargets<<"Master";
+        if(retAidx>=0) outTargets<<"Retorno A";
+        if(retBidx>=0) outTargets<<"Retorno B";
+        // destino actual de cada pista (desde el modelo), por índice de motor
+        auto curOutOf=[&](int engIdx)->int{ if(!P) return 0; int e=0; for(int k=0;k<P->tracks.size();++k){ if(P->tracks[k].isGroup) continue; if(e==engIdx) return qBound(0,P->tracks[k].outTarget,outTargets.size()-1); e++; } return 0; };
+        int col=0;
         for(int i=0;i<n;i++){
             QString nm = QString::fromUtf8(nova_track_name(g_engine,i));
-            if(nm.toLower().startsWith("retorno")){ if(retAidx<0) retAidx=i; else if(retBidx<0) retBidx=i; continue; }
-            ChannelStrip *cs=new ChannelStrip(nm, cols[(col++)%5], i, false, 2+i);
+            if(nm.toLower().startsWith("retorno")) continue;   // retornos al final
+            ChannelStrip *cs=new ChannelStrip(nm, cols[(col++)%5], i, false, 2+i, false, nullptr, outTargets, curOutOf(i));
             cs->onSelectDev=toRack([nm]{ if(DevicesView::instance) DevicesView::instance->showByName(nm); });
             h->addWidget(cs);
         }

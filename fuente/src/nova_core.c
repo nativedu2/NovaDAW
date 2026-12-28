@@ -146,6 +146,7 @@ typedef struct {
     float  sendA, sendB;   /* envios a los retornos A/B (0..1) */
     int    sendPre;        /* 1 = envios pre-fader; 0 = post-fader (por defecto) */
     int    busRole;        /* 0=pista normal, 1=retorno A, 2=retorno B */
+    int    outTarget;      /* destino de la señal seca: 0=Master, 1=Retorno A, 2=Retorno B */
 } Track;
 
 struct NovaEngine {
@@ -259,6 +260,7 @@ void nova_track_pan (NovaEngine*e,int i,float p){ Track*t=tk(e,i); if(t)t->pan=p
 void nova_track_sends(NovaEngine*e,int i,float a,float b){ Track*t=tk(e,i); if(t){ t->sendA=a<0?0:(a>1?1:a); t->sendB=b<0?0:(b>1?1:b); } }
 void nova_track_send_pre(NovaEngine*e,int i,int pre){ Track*t=tk(e,i); if(t) t->sendPre=pre?1:0; }
 void nova_track_role (NovaEngine*e,int i,int role){ Track*t=tk(e,i); if(t) t->busRole=role; }
+void nova_track_out  (NovaEngine*e,int i,int target){ Track*t=tk(e,i); if(t) t->outTarget=(target<0||target>2)?0:target; }
 void nova_track_mute(NovaEngine*e,int i,int m){ Track*t=tk(e,i); if(t)t->mute=m; }
 void nova_track_solo(NovaEngine*e,int i,int s){ Track*t=tk(e,i); if(t){t->solo=s;
     e->anySolo=0; for(int k=0;k<e->ntracks;k++) if(e->tracks[k].solo) e->anySolo=1; } }
@@ -510,7 +512,10 @@ void nova_render(NovaEngine*e,float*out,int nframes){
         float pan=tr->pan;
         float gl=tr->gain*cosf(pan*1.5708f);
         float gr=tr->gain*sinf(pan*1.5708f);
-        if(dryAud){ for(int n=0;n<nframes;n++){ out[n*2]+=sc[n*2]*gl; out[n*2+1]+=sc[n*2+1]*gr; }
+        if(dryAud){
+            /* la señal seca va al destino enrutado: 0=Master, 1=Retorno A, 2=Retorno B */
+            float* dst = (tr->outTarget==1)? e->busA : (tr->outTarget==2)? e->busB : out;
+            for(int n=0;n<nframes;n++){ dst[n*2]+=sc[n*2]*gl; dst[n*2+1]+=sc[n*2+1]*gr; }
             tr->level=tpk*tr->gain; }
         /* envios a los buses de retorno (post-fader por defecto; pre-fader si sendPre) */
         if(sendAudA && tr->sendA>0.0001f){ if(tr->sendPre) for(int n=0;n<nframes;n++){ e->busA[n*2]+=sc[n*2]*tr->sendA; e->busA[n*2+1]+=sc[n*2+1]*tr->sendA; }

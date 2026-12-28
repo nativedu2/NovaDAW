@@ -522,6 +522,15 @@ void novaSetTrackSend(int engIdx, int which, double val){
     if(g_engine) nova_track_sends(g_engine, engIdx, (float)t.sendA, (float)t.sendB);
     novaStatus(QString("Envío %1 de «%2»: %3%").arg(which==0?"A":"B").arg(t.name).arg((int)(val*100)));
 }
+// Enruta la SALIDA de una pista (por índice de motor): 0=Master, 1=Retorno A, 2=Retorno B.
+void novaSetTrackOut(int engIdx, int target, const QString& label){
+    if(!g_proj) return; Project* P=(Project*)g_proj;
+    int e=0, mi=-1; for(int i=0;i<P->tracks.size();++i){ if(P->tracks[i].isGroup) continue; if(e==engIdx){ mi=i; break; } e++; }
+    if(mi<0) return; Track& t=P->tracks[mi];
+    t.outTarget=(target<0||target>2)?0:target; t.outputDst=label;
+    if(g_engine) nova_track_out(g_engine, engIdx, t.outTarget);
+    novaStatus(QString("«%1» → salida: %2").arg(t.name, label));
+}
 // Estado pre/post-fader de los envíos de una pista (por índice de motor).
 bool novaGetSendPre(int engIdx){
     if(!g_proj) return false; Project* P=(Project*)g_proj;
@@ -2367,7 +2376,8 @@ static void buildFromProject(NovaEngine* e, const Project& P, PluginChains* clap
         // --- rol de retorno (A/B) y envios de la pista ---
         bool isRet = (t.kind==TrackKind::Return) || t.name.toLower().startsWith("retorno");
         if(isRet){ nova_track_role(e,tr, retCount==0?1:2); retCount++; }
-        else { nova_track_sends(e,tr,(float)t.sendA,(float)t.sendB); nova_track_send_pre(e,tr,t.sendPre?1:0); }
+        else { nova_track_sends(e,tr,(float)t.sendA,(float)t.sendB); nova_track_send_pre(e,tr,t.sendPre?1:0);
+               nova_track_out(e,tr,t.outTarget); }   // enrutado de salida (Master/Retorno A/B)
         if(t.mute) nova_track_mute(e,tr,1);
         if(t.solo) nova_track_solo(e,tr,1);
         QString n=t.name.toLower();
