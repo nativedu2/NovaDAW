@@ -2129,7 +2129,25 @@ public:
             pushUndo();
             Device d; d.name=shown; d.mode=clap?"CLAP":(path.isEmpty()?"Plugin":"VST3");
             d.pluginPath=path; d.pluginClap=clap;
-            d.params={ {"Mezcla","100%",1.0},{"Entrada","0 dB",0.5},{"Salida","0 dB",0.5} };
+            // Rellenar los parámetros REALES del plugin con sus valores por defecto reales.
+            // (Antes: 3 parámetros genéricos falsos {Mezcla,Entrada,Salida} que, al cargarse
+            //  por índice, sobrescribían los 3 primeros parámetros reales del plugin con valores
+            //  equivocados y dejaban el efecto en seco: no se oía reverb ni nada.)
+            d.params.clear();
+            if(!path.isEmpty() && !clap){
+                NovaVst3* tmpv = nova_vst3_open(path.toLocal8Bit().constData(), 48000, 8192);
+                if(tmpv){
+                    int np = nova_vst3_param_count(tmpv);
+                    for(int i=0;i<np;i++){
+                        char nm[64]="", un[32]=""; double df=0.5;
+                        nova_vst3_param_info(tmpv, i, nm, 64, un, 32, &df);
+                        Param pr; pr.name=QString::fromUtf8(nm[0]?nm:"Param");
+                        pr.value=QString::fromUtf8(un); pr.norm=df;
+                        d.params.push_back(pr);
+                    }
+                    nova_vst3_close(tmpv);
+                }
+            }
             proj.tracks[ti].devices.push_back(d);
             if(DevicesView::instance) DevicesView::instance->showTrack(ti);
             needEngineRebuild=true;
@@ -2613,7 +2631,13 @@ static void buildFromProject(NovaEngine* e, const Project& P, PluginChains* clap
                         if(v){ LoadedPlugin lp; lp.vst=v; chain.push_back(lp);
                             if(mainBuild){
                                 novaLiveVst3().insert(((quint32)mti<<16)|(quint32)(di&0xffff), v);
-                                for(int pi=0;pi<d.params.size();++pi) nova_vst3_param_set(v, pi, d.params[pi].norm);   // aplica valores guardados
+                                // Solo aplicar los valores guardados si encajan con los parámetros
+                                // REALES del plugin. Proyectos antiguos traen 3 params genéricos
+                                // falsos que NO coinciden -> se ignoran y el plugin usa sus propios
+                                // valores por defecto (así el efecto se oye en vez de pasar en seco).
+                                int realNp = nova_vst3_param_count(v);
+                                if(d.params.size()==realNp && realNp>0)
+                                    for(int pi=0;pi<d.params.size();++pi) nova_vst3_param_set(v, pi, d.params[pi].norm);
                             } } }
                 }
                 continue;                             // no mapear a FX interno

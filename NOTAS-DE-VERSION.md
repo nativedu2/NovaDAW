@@ -5,6 +5,13 @@ Historial de cambios del proyecto. La descarga está siempre en
 
 ---
 
+## v5.00 — Arreglo: los plugins VST3 insertados no aplicaban su efecto
+
+- **Los efectos (reverb, delay, etc.) ahora se oyen al insertarlos.** Al añadir un plugin se guardaban 3 parámetros genéricos falsos («Mezcla/Entrada/Salida») que al cargar se aplicaban **por posición** y sobrescribían los 3 primeros parámetros REALES del plugin con valores equivocados, dejando el efecto prácticamente en seco (solo se notaba al poner la pista en solo).
+- Ahora, al insertar un plugin se leen sus **parámetros reales** con sus **valores de fábrica reales**; el efecto suena desde el primer momento.
+- **Proyectos antiguos**: al cargar, los valores guardados solo se aplican si su número coincide con el de parámetros reales del plugin; los 3 falsos se ignoran y el plugin usa sus valores por defecto.
+- Nuevo **manual de usuario en PDF** con capturas: [`docs/NovaDAW3-Manual.pdf`](docs/NovaDAW3-Manual.pdf).
+
 ## v4.99 — Enrutado completo estilo Ableton (grupos-bus, pista→pista, MIDI→audio)
 
 - **Grupos como buses reales**: cada grupo suma sus pistas con su propio fader, pan, mute y efectos (plugins) antes del máster; soporta grupos anidados. Las pistas de un grupo se enrutan a él automáticamente. Tiras de grupo en el mezclador.
