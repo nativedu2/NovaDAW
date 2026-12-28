@@ -1490,9 +1490,21 @@ public:
 };
 
 class MixerView : public QWidget {
+    const Project* m_P=nullptr; QTabWidget* m_tabs=nullptr; QHBoxLayout* m_h=nullptr;
 public:
+    inline static MixerView* instance=nullptr;   // para reconstruir al cambiar las pistas
     MixerView(const Project *P, QTabWidget *tabs=nullptr, QWidget *p=nullptr) : QWidget(p) {
-        QHBoxLayout *h=new QHBoxLayout(this); h->setContentsMargins(0,0,0,0); h->setSpacing(0);
+        instance=this; m_P=P; m_tabs=tabs;
+        m_h=new QHBoxLayout(this); m_h->setContentsMargins(0,0,0,0); m_h->setSpacing(0);
+        rebuild();
+    }
+    // Reconstruye todas las tiras desde el estado ACTUAL (motor + modelo). Se llama al
+    // mostrar el mezclador o tras importar/añadir pistas, para que no falten canales.
+    void rebuild(){
+        if(!m_h) return;
+        QLayoutItem* it;                                   // vaciar las tiras anteriores
+        while((it=m_h->takeAt(0))!=nullptr){ if(it->widget()) it->widget()->deleteLater(); delete it; }
+        const Project* P=m_P; QTabWidget* tabs=m_tabs; QHBoxLayout* h=m_h;
         auto DV=[](const QString&nm,const QString&mode,std::initializer_list<std::pair<QString,QString>> ps){
             Device d; d.name=nm; d.mode=mode; double v=0.55; for(auto&pr:ps){ Param q; q.name=pr.first; q.value=pr.second; q.norm=v; d.params.push_back(q);} return d; };
         QVector<Device> revA={ DV("NovaReverb","Sala",{{"Tama\u00F1o","62%"},{"Difusi\u00F3n","48%"},{"Decaimiento","2.4 s"},{"Mezcla","100%"}}) };

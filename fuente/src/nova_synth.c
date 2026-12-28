@@ -17,6 +17,11 @@ static const SynthPreset PRES[] = {
  {"Bajo saturado",   OSC_SAW,2,8,  0,0,0,     0.50f,0.30f,0.2f, 0.005f,0.10f,0.80f,0.10f, 0.6f,0.80f},
  {"Reese",           OSC_SAW,3,22, 0,0,0,     0.45f,0.40f,0.1f, 0.005f,0.20f,0.80f,0.15f, 0.2f,0.78f},
  {"Bajo FM",         OSC_SINE,1,0, 1,1.0f,1.5f,1.00f,0.0f,0.0f, 0.005f,0.15f,0.70f,0.12f, 0.0f,0.9f},
+ /* --- Bajos electricos ORIGINALES (estilo brillante con pegada de pua) --- */
+ {"Bajo el\xC3\xA9""ctrico p\xC3\xBAa",  OSC_SAW,2,6,  0,0,0,  0.44f,0.18f,0.55f, 0.002f,0.28f,0.52f,0.14f, 0.32f,0.86f, 0.55f},
+ {"Bajo el\xC3\xA9""ctrico dedos",OSC_SAW,2,5,  0,0,0,  0.36f,0.15f,0.45f, 0.006f,0.32f,0.58f,0.16f, 0.22f,0.88f, 0.18f},
+ {"Bajo el\xC3\xA9""ctrico pisado",OSC_SAW,2,6, 0,0,0,  0.40f,0.20f,0.60f, 0.002f,0.10f,0.20f,0.08f, 0.35f,0.86f, 0.60f},
+ {"Bajo el\xC3\xA9""ctrico brillante",OSC_SAW,2,8,0,0,0,0.55f,0.22f,0.65f, 0.002f,0.26f,0.50f,0.14f, 0.40f,0.82f, 0.70f},
  /* Pads */
  {"Pad c\xC3\xA1lido",OSC_SAW,5,14, 0,0,0,    0.50f,0.20f,0.2f, 0.40f,0.50f,0.80f,0.60f, 0.0f,0.72f},
  {"Pad supersierra", OSC_SAW,7,25, 0,0,0,     0.70f,0.20f,0.1f, 0.30f,0.40f,0.85f,0.55f, 0.0f,0.62f},
@@ -63,7 +68,7 @@ void nova_synth_render(const SynthPreset*p, double freq, int frames, int sr, flo
         double f = freq*pow(2.0, cents/1200.0);
         inc[v]=TAU*f/sr; minc[v]=TAU*f*p->fmRatio/sr;
     }
-    double low=0, band=0;
+    double low=0, band=0, pickHp=0;
     double fcBase = 20.0*pow(1000.0, p->cutoff);     /* 20Hz..20kHz log */
     int aS=(int)(p->a*sr), dS=(int)(p->d*sr), rS=(int)(p->r*sr);
     int relStart=frames-rS; if(relStart<0)relStart=0;
@@ -108,6 +113,16 @@ void nova_synth_render(const SynthPreset*p, double freq, int frames, int sr, flo
             double high=s-low-q*band;
             band+=f*high;
             y=low;
+        }
+        /* pegada de pua: click de ataque (ruido filtrado muy corto) al inicio de la nota */
+        if(p->pick>0.001f){
+            double tms = 1000.0*n/sr;
+            if(tms<12.0){
+                double decay = exp(-tms/2.5);                 /* ~2.5ms */
+                double nz = (double)rand()/RAND_MAX*2.0-1.0;
+                double clk=nz-pickHp; pickHp=nz*0.5+pickHp*0.5;  /* paso-alto suave: brillo del click */
+                y += clk*decay*p->pick*0.6;
+            }
         }
         /* saturacion */
         if(p->drive>0.01f){ double g=1.0+p->drive*4.0; y=tanh(y*g)/tanh(g); }

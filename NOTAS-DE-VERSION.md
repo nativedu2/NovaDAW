@@ -5,6 +5,12 @@ Historial de cambios del proyecto. La descarga está siempre en
 
 ---
 
+## v5.06 — Pistas importadas en el mezclador + bajo eléctrico (instrumento)
+
+- **La pista de un audio importado aparece ya en el mezclador** con sus envíos y retornos. Antes el mezclador se construía una sola vez desde el motor y no reflejaba las pistas nuevas; ahora se reconstruye al importar y al abrir la pestaña Mezclador, y el motor se reconstruye al importar (no solo al pulsar Play).
+- **Nuevo instrumento: bajo eléctrico** (4 voces: púa, dedos, pisado, brillante) con pegada de púa en el ataque, en el motor de instrumentos, tocable por MIDI.
+- Nota: no es un clon del Scarbee Rickenbacker Bass de Native Instruments (librería muestreada comercial, con marcas propias); es un bajo original de síntesis. Para un bajo realista muestreado existen librerías CC0 (dominio público) como las de Karoryfer o FreePats, que requerirían añadir un motor de muestreo.
+
 ## v5.05 — NovaEspañola rediseñado a medida de una guitarra concreta
 
 - **NovaEspañola reconstruido** y afinado a una guitarra española de referencia (resonancia de caja medida ~182 Hz, medios ahuecados y agudos que caen pronto). Cadena limpia sin aliasing: expansor/puerta por **RMS** (limpia el suelo de ruido de ~−46 dBFS de verdad), **high-cut** para quitar el siseo, control de la **resonancia de caja a 182 Hz**, realce de ataque (uñas), compresión, saturación de madera a 4×, aire y reverb.

@@ -23,6 +23,7 @@ typedef struct {
     float a,d,s,r;      /* ADSR en segundos (s = nivel 0..1) */
     float drive;        /* saturacion 0..n */
     float gain;         /* nivel del preset */
+    float pick;         /* 0..1: pegada de pua (click de ataque, para bajos/guitarras electricas) */
 } SynthPreset;
 
 /* nº de presets disponibles y acceso por indice o nombre */

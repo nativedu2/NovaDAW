@@ -437,6 +437,10 @@ static QWidget* bottomTabs(Project &P) {
     tabs->addTab(new EditorView(), "Editor");
     tabs->addTab(scroll(new MixerView(&P, tabs)), "Mezclador");
     tabs->setMinimumHeight(90);   // NO fijar la altura: el divisor lo estira/encoge en vivo
+    // Al mostrar el MEZCLADOR, reconstruir sus tiras para que refleje las pistas actuales
+    // (p. ej. una pista de audio importada aparece con sus envíos/retornos).
+    QObject::connect(tabs,&QTabWidget::currentChanged,[tabs](int idx){
+        if(idx==2 && MixerView::instance) MixerView::instance->rebuild(); });
     return tabs;
 }
 
@@ -1184,8 +1188,12 @@ public:
         for(long i=0;i<fr;i++){ float v=std::fabs(c.pcm[(qint64)i*c.pcmCh]); int b=(int)qMin((qint64)NB-1,(qint64)i*NB/qMax((long)1,(long)fr)); if(v>c.peaks[b])c.peaks[b]=v; }
         float mx=1e-4f; for(float v:c.peaks)mx=qMax(mx,v); for(float&v:c.peaks)v/=mx;
         proj.tracks[tgt].clips.push_back(c);
-        refreshProj(); needEngineRebuild=true; dirty=true; if(m_arr){ m_arr->recomputeGroupCounts(); m_arr->update(); }
-        statusBar()->showMessage(QString("Audio importado en \u00AB%1\u00BB \u00B7 %2 beats \u00B7 pulsa Play").arg(proj.tracks[tgt].name).arg(c.lenBeat,0,'f',1),5000);
+        refreshProj(); dirty=true; if(m_arr){ m_arr->recomputeGroupCounts(); m_arr->update(); }
+        // Reconstruir el motor YA (no solo al pulsar Play) para que la pista nueva exista
+        // en el motor y aparezca en el MEZCLADOR con sus envíos/retornos.
+        needEngineRebuild=true; rebuildEngineFromProject();
+        if(MixerView::instance) MixerView::instance->rebuild();
+        statusBar()->showMessage(QString("Audio importado en \u00AB%1\u00BB \u00B7 %2 beats \u00B7 en el mezclador y listo para Play").arg(proj.tracks[tgt].name).arg(c.lenBeat,0,'f',1),5000);
     }
     bool saveProjectTo(const QString& path){
         QString base=QFileInfo(path).completeBaseName();        // nombre del proyecto (sin .ndaw)
