@@ -5,6 +5,13 @@ Historial de cambios del proyecto. La descarga está siempre en
 
 ---
 
+## v5.08 — Sampler con velocidad y round-robins + segundo bajo
+
+- **Capas de velocidad (3) y round-robins (2)** en el sampler: la fuerza con que tocas elige una muestra más suave o más dura, y las notas repetidas alternan toma para evitar el efecto «ametralladora». Afinación verificada en todo el rango.
+- **Segundo bajo muestreado: «Bajo Swag (muestreado)»** — bajo con cuerdas planas (Swagbass), más oscuro y percusivo, como contraste al Growly brillante.
+- Nota sobre Fashionbass: no está disponible en un repositorio accesible (la web de Karoryfer está bloqueada por la red del entorno de compilación), así que como segunda voz se incluye Swagbass, también CC0. Ambos bancos: 174 muestras WAV en `samples/bass`.
+- Muestras: Growlybass + Swagbass de dsmolken / Karoryfer Samples, **CC0 1.0** (dominio público).
+
 ## v5.07 — Bajo realista MUESTREADO (sampler) con samples CC0
 
 - **Nuevo motor de muestreo (sampler)** en NovaDAW: carga un banco de WAV (una por nota raíz) y al tocar reproduce la muestra más cercana resampleada al tono pedido, con envolvente. Afinación verificada (error <0.5% en casi todo el rango del bajo).

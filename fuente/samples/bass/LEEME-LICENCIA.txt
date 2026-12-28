@@ -1,6 +1,6 @@
-Muestras del bajo "Bajo Growly (muestreado)" de NovaDAW3
---------------------------------------------------------
-Fuente: Growlybass (Squier Jazz bass) por dsmolken / Karoryfer Samples.
-Licencia: Creative Commons CC0 1.0 Universal (dominio público).
-Puedes usarlas y redistribuirlas libremente, sin atribución obligatoria.
-NovaDAW incluye un subconjunto (14 notas, una toma por nota) convertido a WAV 48 kHz.
+Bajos muestreados de NovaDAW3 — licencias
+-----------------------------------------
+"Bajo Growly (muestreado)": muestras de Growlybass (Squier Jazz bass) por dsmolken / Karoryfer Samples.
+"Bajo Swag (muestreado)":   muestras de Swagbass (bajo con cuerdas planas) por dsmolken / Karoryfer Samples.
+Licencia de ambos: Creative Commons CC0 1.0 Universal (dominio público). Uso y redistribución libres.
+NovaDAW incluye un subconjunto convertido a WAV 48 kHz: por nota, 3 capas de velocidad y 2 round-robins.

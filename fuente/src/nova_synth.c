@@ -22,8 +22,9 @@ static const SynthPreset PRES[] = {
  {"Bajo el\xC3\xA9""ctrico dedos",OSC_SAW,2,5,  0,0,0,  0.36f,0.15f,0.45f, 0.006f,0.32f,0.58f,0.16f, 0.22f,0.88f, 0.18f},
  {"Bajo el\xC3\xA9""ctrico pisado",OSC_SAW,2,6, 0,0,0,  0.40f,0.20f,0.60f, 0.002f,0.10f,0.20f,0.08f, 0.35f,0.86f, 0.60f},
  {"Bajo el\xC3\xA9""ctrico brillante",OSC_SAW,2,8,0,0,0,0.55f,0.22f,0.65f, 0.002f,0.26f,0.50f,0.14f, 0.40f,0.82f, 0.70f},
- /* Bajo MUESTREADO real (Growlybass, CC0): el motor usa el sampler, no estos valores */
+ /* Bajos MUESTREADOS reales (CC0): el motor usa el sampler, no estos valores */
  {"Bajo Growly (muestreado)",OSC_SAW,1,0, 0,0,0, 0.50f,0.1f,0.2f, 0.002f,0.20f,0.80f,0.12f, 0.0f,0.9f, 0.0f},
+ {"Bajo Swag (muestreado)",  OSC_SAW,1,0, 0,0,0, 0.50f,0.1f,0.2f, 0.002f,0.20f,0.80f,0.12f, 0.0f,0.9f, 0.0f},
  /* Pads */
  {"Pad c\xC3\xA1lido",OSC_SAW,5,14, 0,0,0,    0.50f,0.20f,0.2f, 0.40f,0.50f,0.80f,0.60f, 0.0f,0.72f},
  {"Pad supersierra", OSC_SAW,7,25, 0,0,0,     0.70f,0.20f,0.1f, 0.30f,0.40f,0.85f,0.55f, 0.0f,0.62f},

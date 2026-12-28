@@ -474,21 +474,26 @@ int nova_add_tone(NovaEngine*e,int i,double freq,double startBeat,double lenBeat
     return r;
 }
 
-/* sampler (bajo realista muestreado) */
+/* sampler (bajos realistas muestreados) */
 extern int  nova_sampler_ready(void);
-extern void nova_sampler_render(double freq,int frames,int sr,float amp,float*out);
+extern int  nova_sampler_has(const char* bank);
+extern void nova_sampler_render_bank(const char* bank,double freq,int frames,int sr,float amp,float*out);
 
 int nova_add_note(NovaEngine*e,int i,const char*preset,double freq,double startBeat,double lenBeats,float amp){
     Track*t=tk(e,i);
     if(!t) return -1;
     int frames=(int)(lenBeats*spb(e));
     if(frames<=0) return -1;
-    /* ¿instrumento MUESTREADO? (bajo Growly) -> usa el sampler en vez del sintetizador */
-    int sampled = preset && nova_sampler_ready() &&
-                  (strstr(preset,"muestreado")||strstr(preset,"Growly")||strstr(preset,"growly"));
-    if(sampled){
+    /* ¿instrumento MUESTREADO? elige el banco por el nombre del preset */
+    const char* bank=0;
+    if(preset && nova_sampler_ready()){
+        if(strstr(preset,"Growly")||strstr(preset,"growly")) bank="growly";
+        else if(strstr(preset,"Swag")||strstr(preset,"swag"))  bank="swag";
+        if(bank && !nova_sampler_has(bank)) bank=0;
+    }
+    if(bank){
         float*buf=(float*)malloc(sizeof(float)*frames);
-        nova_sampler_render(freq,frames,e->sr,amp,buf);
+        nova_sampler_render_bank(bank,freq,frames,e->sr,amp,buf);
         int r=nova_add_clip(e,i,buf,frames,1,startBeat);
         free(buf);
         return r;
