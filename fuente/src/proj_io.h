@@ -44,7 +44,7 @@ inline bool save(const Project&P, const QString&path){
             <<"\t"<<tk.wavFile<<"\t"<<tk.startBeat<<"\t"<<tk.lenBeat<<"\t"<<tk.pcmCh<<"\n";
             if(!tk.peaks.isEmpty()) o<<"TPEAKS\t"<<tk.peaks.size()<<"\t"<<peaksEncode(tk.peaks)<<"\n"; }
         for(const Clip&c:t.clips){
-            o<<"CLIP\t"<<c.startBeat<<"\t"<<c.lenBeat<<"\t"<<c.name<<"\t"<<(c.warp?1:0)<<"\t"<<col(c.color)<<"\t"<<c.fadeIn<<"\t"<<c.fadeOut<<"\t"<<(c.active?1:0)<<"\t"<<c.wavPath<<"\t"<<c.warpBpm<<"\t"<<c.srcBeat<<"\t"<<c.srcLen<<"\t"<<c.gainDb<<"\t"<<c.transpose<<"\t"<<c.detune<<"\t"<<(c.loopOn?1:0)<<"\t"<<c.warpMode<<"\t"<<c.pan<<"\t"<<c.loopA<<"\t"<<c.loopB<<"\n";
+            o<<"CLIP\t"<<c.startBeat<<"\t"<<c.lenBeat<<"\t"<<c.name<<"\t"<<(c.warp?1:0)<<"\t"<<col(c.color)<<"\t"<<c.fadeIn<<"\t"<<c.fadeOut<<"\t"<<(c.active?1:0)<<"\t"<<c.wavPath<<"\t"<<c.warpBpm<<"\t"<<c.srcBeat<<"\t"<<c.srcLen<<"\t"<<c.gainDb<<"\t"<<c.transpose<<"\t"<<c.detune<<"\t"<<(c.loopOn?1:0)<<"\t"<<c.warpMode<<"\t"<<c.pan<<"\t"<<c.loopA<<"\t"<<c.loopB<<"\t"<<c.loopUnitBeats<<"\t"<<(c.fitStretch?1:0)<<"\n";
             if(!c.peaks.isEmpty()) o<<"PEAKS\t"<<c.peaks.size()<<"\t"<<peaksEncode(c.peaks)<<"\n";
             if(!c.onsets.isEmpty()){ o<<"ONSETS\t"<<c.onsets.size(); for(double v:c.onsets)o<<"\t"<<v; o<<"\n"; }
             if(!c.warpMarks.isEmpty()){ o<<"WMARKS\t"<<c.warpMarks.size(); for(double v:c.warpMarks)o<<"\t"<<v; o<<"\n"; } }
@@ -189,6 +189,7 @@ inline bool load(Project&P, const QString&path){
             if(p.size()>17) c.warpMode=p.value(17);
             if(p.size()>18) c.pan=p.value(18).toDouble();
             if(p.size()>20){ c.loopA=p.value(19).toDouble(); c.loopB=p.value(20).toDouble(); }
+            if(p.size()>22){ c.loopUnitBeats=p.value(21).toDouble(); c.fitStretch=p.value(22).toInt()!=0; }
             if(c.lenBeat<=0) c.lenBeat=4; cur.clips.push_back(c); }
         else if(u.startsWith("PEAKS")){ auto p=fields(line);   // cache de onda del ultimo CLIP
             if(!cur.clips.isEmpty()) peaksDecode(cur.clips.last().peaks, p.value(1).toInt(), p.value(2)); }

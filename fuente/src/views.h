@@ -458,9 +458,32 @@ public:
             if(loopA>=0 && loopB>loopA){ a=clipStart+loopA*clipBeats; b=clipStart+loopB*clipBeats; }
             else { a=clipStart; b=clipStart+qMax(0.25,clipBeats); }
             nova_set_loop(g_engine,a,b,1); nova_set_pos_beat(g_engine,a);
-            novaStatus(QString("Loop del editor ON \u00B7 Shift+arrastra sobre la onda para elegir el tramo")); }
-        else { nova_set_loop(g_engine,0,0,0); novaStatus("Loop del editor OFF"); }
+            applyEditorLoopToClip();     // deja el clip en modo bucle (Ableton): repite el tramo al estirar
+            novaStatus(QString("Loop del clip ON \u00B7 arrastra el borde derecho del clip para repetir el tramo (como Ableton)")); }
+        else { nova_set_loop(g_engine,0,0,0);
+            if(Clip* c=novaEditClip()){ c->loopOn=false; c->fitStretch=true; c->srcLen=0; c->srcBeat=0; }   // sin loop: estirar al arrastrar
+            novaClipEdited();
+            novaStatus("Loop del clip OFF \u00B7 al arrastrar el borde, el clip se estira"); }
         update();
+    }
+    // Configura el clip editado como BUCLE estilo Ableton: el tramo [loopA,loopB] es la
+    // unidad que se repetirá al alargar el clip; el clip se ajusta a una unidad.
+    void applyEditorLoopToClip(){
+        Clip* c=novaEditClip(); if(!c) return;
+        double a = (loopA>=0)?loopA:0.0, b=(loopB>loopA)?loopB:1.0;
+        if(b-a < 1e-4){ a=0.0; b=1.0; }
+        double projBpm = g_engine? nova_get_bpm(g_engine):120.0; if(projBpm<=0)projBpm=120;
+        double fullBeats;
+        if(!c->pcm.isEmpty()){ int ch=c->pcmCh>0?c->pcmCh:1; long fr=c->pcm.size()/ch;
+            fullBeats = (double)fr/(double)SR * projBpm/60.0; }           // beats naturales del audio
+        else fullBeats = qMax(0.25,clipBeats);
+        double unitBeats = (b-a)*fullBeats; if(unitBeats<0.03) unitBeats=qMax(0.03,(b-a)*qMax(0.25,clipBeats));
+        c->loopOn=true; c->fitStretch=false;
+        c->loopA=a; c->loopB=b; c->loopUnitBeats=unitBeats;
+        c->srcLen=fullBeats; c->srcBeat=a*fullBeats;
+        c->lenBeat=unitBeats;                       // el clip se ajusta al tamaño del tramo (se contrae/alarga)
+        clipBeats=unitBeats;
+        novaClipEdited();                           // reconstruye el motor con el bucle
     }
     Waveform(QWidget *p=nullptr) : QWidget(p) {
         setMinimumHeight(220); setMouseTracking(true); setCursor(Qt::PointingHandCursor); setFocusPolicy(Qt::WheelFocus);

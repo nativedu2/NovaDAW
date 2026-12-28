@@ -1052,7 +1052,11 @@ protected:
         if (clipResize && selTrack>=0){
             Clip &c=P->tracks[selTrack].clips[selClip];
             double len=xToBeat(e->x())-c.startBeat; if(len<0.125)len=0.125; len=qz(len,fine);
-            c.lenBeat=len; update(); return;
+            c.lenBeat=len;
+            // Ableton: con LOOP activo el clip repite su tramo al alargar; sin loop (clip de
+            // audio entero) se estira (time-stretch). Los trozos divididos (srcLen>0) no cambian.
+            if(!c.loopOn && c.srcLen<=0 && (!c.pcm.isEmpty()||!c.wavPath.isEmpty())) c.fitStretch=true;
+            update(); return;
         }
         if (clipResizeL && selTrack>=0){   // recortar el borde IZQUIERDO (mueve inicio y offset de audio)
             Clip &c=P->tracks[selTrack].clips[selClip];

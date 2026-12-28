@@ -136,6 +136,8 @@ struct Clip {
     int     detune=0;             // afinado fino (-50..50 cents)
     bool    loopOn=false;         // reproducir en bucle la región del clip
     double  loopA=-1, loopB=-1;   // región de loop/recorte local al clip (0..1); -1 = todo el clip
+    double  loopUnitBeats=0;      // beats de UNA repetición del loop (para rellenar al estirar el clip)
+    bool    fitStretch=false;     // al estirar SIN loop, estira el audio (warp) para encajar en lenBeat
     QString warpMode="Complex";   // modo de warp (Beats/Tones/Texture/Re-Pitch/Complex/Complex Pro)
     double  segBpm=0;             // tempo original del segmento (0 = auto)
     QVector<double> warpMarks;    // marcadores de warp (posición 0..1 en la onda)

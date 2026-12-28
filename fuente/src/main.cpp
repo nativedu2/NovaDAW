@@ -2383,6 +2383,32 @@ static void buildFromProject(NovaEngine* e, const Project& P, PluginChains* clap
                 int ch=c.pcmCh>0?c.pcmCh:2; int fr=c.pcm.size()/ch;
                 int nf=fr; float* proc=applyClipFx(c.pcm.constData(),fr,ch,48000,c,&nf);  // pitch+ganancia
                 const float* src = proc? proc : c.pcm.constData();
+                // --- BUCLE estilo Ableton: repite el tramo [loopA,loopB] hasta rellenar lenBeat ---
+                if(c.loopOn && c.loopB>c.loopA && c.loopUnitBeats>0.001){
+                    long ua=(long)(c.loopA*nf), ub=(long)(c.loopB*nf);
+                    if(ua<0)ua=0; if(ub>nf)ub=nf; long unitFrames=ub-ua;
+                    if(unitFrames>8){
+                        double unitBeats=c.loopUnitBeats, filled=0; int rep=0;
+                        while(filled < L-1e-6 && rep<2048){
+                            double segBeats=qMin(unitBeats, L-filled);
+                            long segFrames=(long)(segBeats/unitBeats*unitFrames);
+                            if(segFrames>0) addClipRS(tr, src+(qint64)ua*ch, (int)segFrames, ch, s+filled, c);
+                            filled+=unitBeats; rep++;
+                        }
+                        if(proc) free(proc); continue;
+                    }
+                }
+                // --- ESTIRAR (sin loop): el audio se estira para ocupar lenBeat (warp) ---
+                if(c.fitStretch && !c.loopOn && c.srcLen<=0){
+                    double spf2=60.0/(P.bpm>0?P.bpm:120)*48000.0; long targetFrames=(long)(L*spf2);
+                    if(targetFrames>64 && nf>64){
+                        double ratio=(double)targetFrames/(double)nf; if(ratio<0.1)ratio=0.1; if(ratio>10)ratio=10;
+                        if(std::fabs(ratio-1.0)>0.01){
+                            int of=0; float* w=nova_warp_stretch_mode(src,nf,ch,48000,ratio,1.0,4,&of);
+                            if(w && of>0){ addClipRS(tr,w,of,ch,s,c); free(w); if(proc)free(proc); continue; }
+                        }
+                    }
+                }
                 int off=0, n=nf;                  // ventana de contenido (trozos divididos/recortados)
                 if(c.srcLen>0){ off=(int)((c.srcBeat/c.srcLen)*nf); n=(int)((c.lenBeat/c.srcLen)*nf);
                     if(off<0)off=0; if(off>nf)off=nf; if(off+n>nf)n=nf-off; if(n<0)n=0; }

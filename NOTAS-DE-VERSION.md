@@ -5,6 +5,13 @@ Historial de cambios del proyecto. La descarga está siempre en
 
 ---
 
+## v4.96 — Bucle de clip estilo Ableton (loop en el editor ↔ clip)
+
+- **El loop del editor configura el clip como bucle (estilo Ableton Live)**: al activar «Loop» en el editor, el clip se ajusta exactamente al tamaño del tramo elegido (se contrae o se alarga) y queda en modo bucle.
+- **Arrastrar el borde derecho del clip repite el tramo en bucle** tantas veces como quieras (como en Ableton): estiras y se reproduce la misma secuencia repetida.
+- **Sin loop, arrastrar el borde estira el clip** (time-stretch con warp). Los trozos divididos no cambian de comportamiento.
+- Nuevos campos de clip persistentes (unidad de bucle y modo de estirado); el motor repite/estira también los clips en RAM, no solo los de WAV.
+
 ## v4.95 — Compases en el editor, tempo del clip y más presets de guitarra
 
 - **Compases numerados con sus tiempos en el editor**: regla musical sobre la onda con el número de compás en negrita y los tiempos (1..n) dentro de cada compás, alineados a la línea de tiempo de la canción y a la signatura del proyecto.
