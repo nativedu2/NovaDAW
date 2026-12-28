@@ -191,6 +191,11 @@ struct NovaEngine {
     int    streamStop;           /* señal para que el hilo termine */
     nthread streamThread;
     int    hasStreamed;          /* hay al menos un clip en streaming */
+    /* --- captura interna (resample / bounce): graba el audio YA PROCESADO de una pista --- */
+    int    capTrack;             /* pista a capturar (post-FX, pre-fader); -1 = inactivo */
+    float* capBuf;               /* PCM estéreo capturado (intercalado L,R) */
+    long   capLen;               /* frames capturados */
+    long   capCap;               /* capacidad en frames */
 };
 
 void nova_set_track_fx_cb(NovaEngine*e, nova_track_fx_cb cb, void* ud){ if(e){ e->trackFxCb=cb; e->trackFxUd=ud; } }
@@ -208,7 +213,27 @@ NovaEngine* nova_create(int sampleRate){
     e->tsNum=4; e->metro=0; e->clickT=-1; e->lastBeatInt=-1; e->clickAccent=0;
     e->swing=0; e->lastSub=-1;
     e->masterGain=1.0f; e->limiterOn=1;
+    e->capTrack=-1; e->capBuf=0; e->capLen=0; e->capCap=0;
     return e;
+}
+/* --- Captura interna (resample/bounce) de una pista ya procesada --- */
+void nova_capture_start(NovaEngine*e,int track){
+    if(!e) return;
+    if(e->capBuf){ free(e->capBuf); e->capBuf=0; }
+    e->capCap = (long)e->sr * 2 * 60;   /* reserva inicial: 60 s estéreo */
+    e->capBuf = (float*)malloc(sizeof(float)*e->capCap);
+    e->capLen = 0;
+    e->capTrack = track;
+}
+int nova_capture_active(NovaEngine*e){ return (e && e->capTrack>=0)?1:0; }
+/* Detiene la captura y entrega el PCM (el llamante hace free). Devuelve 1 si hay audio. */
+int nova_capture_stop(NovaEngine*e,float** pcm,int* frames,int* channels){
+    if(!e){ if(pcm)*pcm=0; if(frames)*frames=0; return 0; }
+    e->capTrack=-1;
+    if(pcm)*pcm=e->capBuf; if(frames)*frames=(int)e->capLen; if(channels)*channels=2;
+    int ok = (e->capBuf && e->capLen>0)?1:0;
+    e->capBuf=0; e->capLen=0; e->capCap=0;   /* la propiedad pasa al llamante */
+    return ok;
 }
 void nova_set_master_gain(NovaEngine*e,float g){ if(e) e->masterGain=g<0?0:(g>2?2:g); }
 void nova_set_limiter(NovaEngine*e,int on){ if(e) e->limiterOn=on; }
@@ -235,6 +260,7 @@ void nova_destroy(NovaEngine *e){
     free(e->scratch); free(e->busA); free(e->busB);
     for(int g=0;g<NOVA_MAX_GBUS;g++) if(e->gbus[g]) free(e->gbus[g]);
     for(int t=0;t<e->ntracks;t++) if(e->tracks[t].tin) free(e->tracks[t].tin);
+    if(e->capBuf) free(e->capBuf);
     free(e);
 }
 
@@ -566,6 +592,19 @@ void nova_render(NovaEngine*e,float*out,int nframes){
         for(int k=0;k<tr->nfx;k++) nova_fx_process(&tr->fx[k],sc,nframes,e->sr);
         /* post-FX por pista (plugins CLAP, procesados en la capa C++) */
         if(e->trackFxCb) e->trackFxCb(e->trackFxUd, t, sc, nframes, e->sr);
+        /* --- CAPTURA INTERNA (resample/bounce): guarda el audio ya procesado de esta pista
+               (post-FX, pre-fader), que incluye lo recibido por routing de otras pistas. --- */
+        if(e->playing && t==e->capTrack && e->capBuf){
+            long need=(e->capLen+nframes)*2;
+            if(need > e->capCap){ long nc=e->capCap*2; if(nc<need) nc=need+e->sr*2;
+                float* nb=(float*)realloc(e->capBuf,sizeof(float)*nc);
+                if(nb){ e->capBuf=nb; e->capCap=nc; } }
+            if((e->capLen+nframes)*2 <= e->capCap){
+                float* d=e->capBuf + e->capLen*2;
+                for(int n=0;n<nframes;n++){ d[n*2]=sc[n*2]; d[n*2+1]=sc[n*2+1]; }
+                e->capLen += nframes;
+            }
+        }
         /* ganancia + pan -> master (solo si suena en seco) */
         float pan=tr->pan;
         float gl=tr->gain*cosf(pan*1.5708f);

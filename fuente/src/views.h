@@ -468,7 +468,10 @@ public:
     }
     // Configura el clip editado como BUCLE estilo Ableton: el tramo [loopA,loopB] es la
     // unidad que se repetirá al alargar el clip; el clip se ajusta a una unidad.
-    void applyEditorLoopToClip(){
+    // rebuild=true (por defecto): reconstruye el motor (al soltar). rebuild=false: solo actualiza
+    // los campos visuales del clip y repinta el arreglo/lanzador, para un recorte EN VIVO mientras
+    // se arrastran las asas del loop (sin reconstruir el motor en cada píxel).
+    void applyEditorLoopToClip(bool rebuild=true){
         Clip* c=novaEditClip(); if(!c) return;
         double a = (loopA>=0)?loopA:0.0, b=(loopB>loopA)?loopB:1.0;
         if(b-a < 1e-4){ a=0.0; b=1.0; }
@@ -483,7 +486,8 @@ public:
         // NO tocamos srcLen/srcBeat ni clipBeats: loopA/loopB siguen siendo 0..1 del audio
         // completo y el editor mantiene la vista completa para poder reeditar el tramo.
         c->lenBeat=unitBeats;                       // el clip (arreglo/lanzador) se ajusta al tramo
-        novaClipEdited();                           // reconstruye el motor con el bucle
+        if(rebuild) novaClipEdited();               // al soltar: reconstruye el motor con el bucle
+        else novaViewsRepaint();                    // en vivo: repinta el clip recortándose a la vez
     }
     Waveform(QWidget *p=nullptr) : QWidget(p) {
         setMinimumHeight(220); setMouseTracking(true); setCursor(Qt::PointingHandCursor); setFocusPolicy(Qt::WheelFocus);
@@ -718,7 +722,9 @@ public:
             double u=qBound(0.0,xToU(e->x()),1.0);
             if(dragLoopEdge==1) loopA=qMin(u, loopB-0.002);
             else                loopB=qMax(u, loopA+0.002);
-            applyLoopToEngine(); update(); return; }
+            applyLoopToEngine();
+            if(loopOn) applyEditorLoopToClip(false);   // recorte EN VIVO: el clip de la pista se recorta a la vez
+            update(); return; }
         if(loopSel){ loopB=qBound(0.0,xToU(e->x()),1.0); update(); return; }
         if(panning){ double dU=(double)(panX0-e->x())/qMax(1,width())*viewSpan(); scroll=panScroll0+dU; clampScroll(); update(); return; }
         if(dragW>=0 && dragW<wmarks.size()){                         // arrastrar marcador de warp
@@ -1542,6 +1548,9 @@ public:
 // ---------------------------------------------------------------------------
 class SessionView : public QWidget {
     const Project *P;
+public:
+    inline static SessionView* instance=nullptr;   // para repintado en vivo desde el editor
+private:
     int colW=130, hdrH=26, slotH=34, x0=10, y0=10, scenes=6;
     QHash<int,int> playingOf;                 // pista -> escena en reproduccion (-1 si ninguna)
     struct Cell{ bool filled=false; QString name; QColor color=QColor(0x3a,0x9a,0xd0);
@@ -1587,6 +1596,7 @@ class SessionView : public QWidget {
 public:
     std::function<void()> onSessionChanged;    // al cambiar lo que suena en sesión (reconstruir motor)
     SessionView(const Project *p, QWidget *parent=nullptr): QWidget(parent), P(p){
+        instance=this;
         connect(&launchTimer,&QTimer::timeout,[this]{
             double b=novaSongBeat();
             if(pendingAtBeat>=0){

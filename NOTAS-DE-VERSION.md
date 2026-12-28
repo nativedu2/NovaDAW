@@ -5,6 +5,20 @@ Historial de cambios del proyecto. La descarga está siempre en
 
 ---
 
+## v5.04 — Grabar en la barra amarilla + preservar la posición al reconstruir
+
+- **La grabación empieza en la barra amarilla** (cabezal de la línea de tiempo), en cualquier pista, esté ruteada o no. Puedes grabar **una o varias veces** en la misma pista a distintas posiciones, y **dejar huecos en blanco** (grabar lejos del contenido; el motor no se para al final si no hay bucle).
+- **El motor conserva la posición al reconstruirse**: antes, al reproducir/grabar con cambios pendientes se recreaba el motor en la posición 0 y el cabezal saltaba al principio; ahora se queda donde está. Esto arregla también el salto del cabezal al editar durante la reproducción.
+
+## v5.03 — Grabación interna (resample / bounce) del ruteo
+
+- **Grabar el ruteo a un clip real.** Al grabar una pista hacia la que otra está ruteada (o con su entrada puesta en «Resample (interno)»), NovaDAW graba el **audio ya procesado** de esa pista (que incluye lo recibido por routing), en vez de la entrada física. El resultado es un clip de audio real: puedes silenciar o borrar la pista original y la grabada sigue sonando.
+- Arreglo de dos síntomas: antes se grababa **ruido** (de la entrada de hardware) y, al silenciar el origen, la pista grabada **no sonaba** (nunca se capturó la señal ruteada).
+
+## v5.02 — Recorte del loop sincronizado en vivo con el clip
+
+- **Al arrastrar las asas del loop en el editor, el clip de la pista se recorta a la vez**, en tiempo real (antes solo al soltar). Repintado visual ligero del arreglo/lanzador sin reconstruir el motor en cada píxel.
+
 ## v5.00 — Arreglo: los plugins VST3 insertados no aplicaban su efecto
 
 - **Los efectos (reverb, delay, etc.) ahora se oyen al insertarlos.** Al añadir un plugin se guardaban 3 parámetros genéricos falsos («Mezcla/Entrada/Salida») que al cargar se aplicaban **por posición** y sobrescribían los 3 primeros parámetros REALES del plugin con valores equivocados, dejando el efecto prácticamente en seco (solo se notaba al poner la pista en solo).

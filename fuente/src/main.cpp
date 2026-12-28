@@ -765,6 +765,16 @@ class MainWindow : public QMainWindow {
     bool dirty=false;
     bool needEngineRebuild=false;   // el arreglo cambio desde la ultima construccion del motor
     int recTarget=-1; double recStartBeat=0;   // grabacion: pista destino y beat de inicio
+    bool m_recInternal=false;                   // grabación INTERNA (resample/bounce) en vez de entrada física
+    // índice de MOTOR de una pista del modelo (cuenta las no-grupo); -1 si es grupo
+    int novaModelToEng(int mi){ int e=0; for(int k=0;k<proj.tracks.size();++k){ if(proj.tracks[k].isGroup) continue; if(k==mi) return e; e++; } return -1; }
+    // ¿alguna pista enruta su salida hacia esta pista? (modelo idx) -> entonces grabamos internamente
+    bool trackIsRouteDest(int mi){ for(const Track& t: proj.tracks) if(t.outTarget==100+mi) return true; return false; }
+    // ¿grabación interna para esta pista? (es destino de ruteo, o su entrada es "Resample")
+    bool wantInternalRec(int mi){ if(mi<0||mi>=proj.tracks.size()) return false;
+        return trackIsRouteDest(mi) || proj.tracks[mi].inputSrc.startsWith("Resample"); }
+    // arma la captura según el modo; true si ok
+    bool novaArmCapture(){ if(m_recInternal){ if(!g_engine) return false; int ei=novaModelToEng(recTarget); if(ei<0) return false; nova_capture_start(g_engine, ei); return true; } return novaRecStart(48000)!=0; }
     bool m_countIn=false;                        // cuenta atras de 1 compas al grabar (como Ableton)
     bool m_punch=false;                          // punch in/out: grabar solo dentro de la region de bucle
     bool m_midiRecording=false; double m_midiRecStartMs=0;   // grabación MIDI en vivo (instrumento)
@@ -981,13 +991,26 @@ public:
                     : "\u25CF Grabando (sin entrada MIDI conectada: no entrarán notas)",0);
                 return;
             }
+            // EMPEZAR EN LA BARRA AMARILLA (playhead): la grabación arranca donde esté el
+            // cabezal de la línea de tiempo, en cualquier pista. Así puedes grabar una o varias
+            // veces en la misma pista a distintas posiciones, no solo desde el principio.
+            // (Salvo que haya PUNCH o BUCLE activo, que fijan su propio punto de entrada.)
+            {
+                bool loopActive = m_arr && m_arr->getLoopOn() && m_arr->getLoopB()>m_arr->getLoopA();
+                if(!loopActive && m_arr && g_engine) nova_set_pos_beat(g_engine, m_arr->playhead());
+            }
             // IMPORTANTE: arrancar la reproduccion PRIMERO. startPlay() puede
             // reconstruir el motor y reiniciar el stream ASIO (salida+entrada van
             // por el mismo stream); si armamos la captura antes, ese reinicio la
             // borraria. Armamos la captura DESPUES, sobre el stream ya estable.
             m_tr->startPlay();
+            // ¿grabación INTERNA (resample/bounce)? Si otra pista enruta hacia ésta, o su entrada
+            // es "Resample", capturamos el audio YA PROCESADO de la pista (incluye lo ruteado),
+            // en vez de la entrada física (que daría ruido/silencio).
+            m_recInternal = wantInternalRec(recTarget);
             QString diag;
-            if(g_backend==1){ int ins=nova_asio_inputs();
+            if(m_recInternal) diag=QString(" \u00B7 interno (resample)");
+            else if(g_backend==1){ int ins=nova_asio_inputs();
                 diag=QString(" \u00B7 ASIO entradas=%1").arg(ins);
                 if(ins<1) diag+=" \u26A0 sin entradas: abre el Panel de control ASIO y activa Input 1-2"; }
             bool usePunch = m_punch && m_arr && m_arr->getLoopOn() && m_arr->getLoopB()>m_arr->getLoopA();
@@ -997,7 +1020,7 @@ public:
                 double la=m_arr->getLoopA(), lb=m_arr->getLoopB();
                 if(g_engine) nova_set_pos_beat(g_engine, la);
                 recStartBeat=la; m_punchStopBeat=lb;
-                if(!novaRecStart(48000)){ if(g_engine) nova_stop(g_engine); m_tr->playing=false; m_punchStopBeat=-1;
+                if(!novaArmCapture()){ if(g_engine) nova_stop(g_engine); m_tr->playing=false; m_punchStopBeat=-1;
                     statusBar()->showMessage("No se pudo abrir la entrada de audio",4000); return; }
                 m_tr->recording=true;
                 if(g_arranger) g_arranger->setRecording(true, recTarget, recStartBeat);
@@ -1016,7 +1039,7 @@ public:
                 int barMs=(int)(bar*60000.0/(proj.bpm>0?proj.bpm:120));
                 QTimer::singleShot(barMs, this, [this,diag]{
                     if(!m_tr->recording) return;   // cancelado durante la cuenta
-                    if(!novaRecStart(48000)){ if(g_engine) nova_stop(g_engine); m_tr->playing=false; m_tr->recording=false;
+                    if(!novaArmCapture()){ if(g_engine) nova_stop(g_engine); m_tr->playing=false; m_tr->recording=false;
                         if(g_arranger) g_arranger->setRecording(false,-1,0);
                         statusBar()->showMessage("No se pudo abrir la entrada de audio",4000); return; }
                     statusBar()->showMessage(QString("\u25CF Grabando en \u00AB%1\u00BB%2").arg(proj.tracks[recTarget].name).arg(diag),0);
@@ -1026,7 +1049,7 @@ public:
                 bool loopRec = m_arr && m_arr->getLoopOn() && m_arr->getLoopB()>m_arr->getLoopA();
                 if(loopRec){ recStartBeat=m_arr->getLoopA(); if(g_engine) nova_set_pos_beat(g_engine, recStartBeat); }
                 else recStartBeat = g_engine? nova_get_pos_beat(g_engine) : 0.0;
-                if(!novaRecStart(48000)){ if(g_engine) nova_stop(g_engine); m_tr->playing=false; statusBar()->showMessage("No se pudo abrir la entrada de audio",4000); return; }
+                if(!novaArmCapture()){ if(g_engine) nova_stop(g_engine); m_tr->playing=false; statusBar()->showMessage("No se pudo abrir la entrada de audio",4000); return; }
                 m_tr->recording=true;
                 if(g_arranger) g_arranger->setRecording(true, recTarget, recStartBeat);   // feedback en vivo en el carril
                 statusBar()->showMessage(loopRec
@@ -1047,7 +1070,9 @@ public:
             else statusBar()->showMessage(nova_midi_is_open()?"No entró ninguna nota MIDI durante la grabación":"No hay entrada MIDI conectada",4000);
         } else {
             float* pcm=nullptr; int frames=0, ch=2;
-            novaRecStop(&pcm,&frames,&ch);
+            bool wasInternal=m_recInternal; m_recInternal=false;
+            if(wasInternal && g_engine) nova_capture_stop(g_engine,&pcm,&frames,&ch);
+            else novaRecStop(&pcm,&frames,&ch);
             m_tr->recording=false; m_punchStopBeat=-1;
             if(g_arranger) g_arranger->setRecording(false,-1,0);
             if(g_engine) nova_stop(g_engine); m_tr->playing=false;
@@ -1056,7 +1081,7 @@ public:
                 double bpm=proj.bpm>0?proj.bpm:120;
                 // --- el audio capturado puede venir a un SR distinto de 48000 (el del motor):
                 //     lo reajustamos a 48000 para que cuadre EXACTO con la rejilla de compases. ---
-                int capSR = (g_recBackend==1)? g_asioRealSR : 48000;
+                int capSR = wasInternal? 48000 : ((g_recBackend==1)? g_asioRealSR : 48000);   // interno ya va a SR del motor
                 float* rpcm = pcm; int rframes = frames; bool freeR=false;
                 if(capSR>0 && capSR!=48000){ int of=0; float* t=novaResample(pcm,frames,ch,capSR,48000,&of);
                     if(t && of>0){ rpcm=t; rframes=of; freeR=true; } }
@@ -1117,11 +1142,13 @@ private:
     // nova_audio_stop() une el hilo de audio, asi que destruir/crear es seguro.
     void rebuildEngineFromProject(){
         bool wasPlaying = m_tr && m_tr->playing;
+        double keepBeat = g_engine ? nova_get_pos_beat(g_engine) : 0.0;   // PRESERVA la posición (barra amarilla)
         novaOutStop();
         freeClaps(m_claps); freeClaps(m_groupClaps);   // cierra los plugins (pista y grupo) antes de recrear
         if(g_engine) nova_destroy(g_engine);
         g_engine = nova_create(48000);
         buildFromProject(g_engine, proj, &m_claps, &m_fxCtx, &m_groupClaps);
+        nova_set_pos_beat(g_engine, keepBeat);   // el motor nuevo arranca donde estaba (no en 0)
         novaOutStart(g_engine, 48000);
         if(wasPlaying) nova_play(g_engine);
         needEngineRebuild=false;
@@ -1852,6 +1879,9 @@ public:
         };
         novaOpenAudioFn()=[this]{ showPrefs(); };   // el botón de audio de la barra abre el diálogo
         // un control del editor cambió el clip -> aplicar al motor y refrescar
+        // repintado visual en vivo (sin reconstruir el motor): recorte de loop sincronizado con el clip
+        novaViewsRepaintFn()=[this]{ if(g_arranger) g_arranger->update();
+            if(SessionView::instance) SessionView::instance->update(); dirty=true; };
         novaClipEditedFn()=[this]{ needEngineRebuild=true; dirty=true; if(g_arranger) g_arranger->update();
             if(Clip*c=novaEditClip())
                 statusBar()->showMessage(QString("Clip \u00AB%1\u00BB: gan %2 dB \u00B7 transp %3 st \u00B7 afin %4 \u00B7 warp %5")

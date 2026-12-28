@@ -29,6 +29,10 @@ inline std::function<void()>& novaEditorBindFn(){ static std::function<void()> f
 inline void novaEditorBind(){ if(novaEditorBindFn()) novaEditorBindFn()(); }
 inline std::function<void()>& novaClipEditedFn(){ static std::function<void()> f; return f; }   // un control cambió el clip (lo fija MainWindow)
 inline void novaClipEdited(){ if(novaClipEditedFn()) novaClipEditedFn()(); }
+// Repintado VISUAL de las vistas (arreglo/lanzador) SIN reconstruir el motor. Para refresco en vivo
+// durante arrastres (p. ej. recortar el loop y ver el clip recortarse a la vez). Lo fija MainWindow.
+inline std::function<void()>& novaViewsRepaintFn(){ static std::function<void()> f; return f; }
+inline void novaViewsRepaint(){ if(novaViewsRepaintFn()) novaViewsRepaintFn()(); }
 // Abrir la pantalla propia de un plugin VST3 (track, device, nombre). Lo fija MainWindow.
 inline std::function<void(int,int,QString)>& novaOpenPluginUIFn(){ static std::function<void(int,int,QString)> f; return f; }
 inline void novaOpenPluginUI(int track,int dev,const QString& name){ if(novaOpenPluginUIFn()) novaOpenPluginUIFn()(track,dev,name); }
@@ -65,8 +69,9 @@ inline QString T_HEX(const QColor&c){ return c.name(); }
 
 // --- Fuentes de ENTRADA y destinos de SALIDA (compartidos arranger/mezclador) ---
 inline QStringList novaInputSources(){
-    // entradas REALES de hardware (ASIO/WASAPI); sin dispositivos inventados
-    return { "Sin entrada","Ext. In 1/2","Ext. In 1","Ext. In 2" };
+    // entradas REALES de hardware (ASIO/WASAPI); sin dispositivos inventados.
+    // "Resample (interno)": graba la propia señal procesada de la pista (lo que recibe por routing).
+    return { "Sin entrada","Ext. In 1/2","Ext. In 1","Ext. In 2","Resample (interno)" };
 }
 // (lista fija antigua; sustituida por novaRoutingTargets, que lista destinos REALES)
 QVector<QPair<QString,int>> novaRoutingTargets(int selfModelIdx);   // Master/retornos/grupos/otras pistas (definida en main.cpp)
