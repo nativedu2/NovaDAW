@@ -31,6 +31,7 @@ void   nova_track_monitor(NovaEngine*, int i, int mode); /* monitorización: 0=I
 void   nova_track_arm(NovaEngine*, int i, int on);       /* armar pista (afecta a la monitorización Auto) */
 void   nova_track_tap(NovaEngine*, int i, int tap);      /* punto de toma del ruteo: 0=Post Mixer, 1=Pre FX, 2=Post FX */
 float  nova_track_level_rms(NovaEngine*, int i);         /* nivel RMS de la pista */
+void   nova_track_sends_cd(NovaEngine*, int i, float c, float d); /* envios a los retornos C/D (0..1) */
 /* --- buses de grupo (suman pistas con fader+FX antes del master) --- */
 void   nova_set_group_count(NovaEngine*, int n);
 void   nova_group_setup(NovaEngine*, int g, float gain, float pan, int dest, int indent, int mute);

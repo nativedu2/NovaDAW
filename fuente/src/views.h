@@ -1431,14 +1431,22 @@ public:
             QLabel* ms=new QLabel("Salida f\u00EDsica"); ms->setStyleSheet("color:#8a8a8a;font-size:9px;"); v->addWidget(ms);
         }
 
-        // --- Envios A / B ---
+        // --- Envios: un mando por cada RETORNO existente (A, B, C, D...) ---
         if(!master && !isReturn){
+            // cuántos retornos hay en el proyecto (máx 4 con mando dedicado)
+            int nRet=0; if(g_proj) for(const Track& rt:((Project*)g_proj)->tracks)
+                if(rt.kind==TrackKind::Return || rt.name.toLower().startsWith("retorno")) nRet++;
+            if(nRet>4) nRet=4; if(nRet<2) nRet=2;   // siempre al menos A/B
+            double sv[4]={0,0,0,0};
+            if(modelIdx>=0 && g_proj){ const Track& mt=((Project*)g_proj)->tracks[modelIdx];
+                sv[0]=mt.sendA; sv[1]=mt.sendB; sv[2]=mt.sendC; sv[3]=mt.sendD; }
             v->addWidget(cap("ENV\u00CDOS"));
             QHBoxLayout *sl=new QHBoxLayout; sl->setSpacing(4); sl->setContentsMargins(0,0,0,0);
-            MiniKnob*ka=new MiniKnob("A",0.0); MiniKnob*kb=new MiniKnob("B",0.0);
-            if(live){ int et=engTrack; ka->onChange=[et](double v){ novaSetTrackSend(et,0,v); };
-                                       kb->onChange=[et](double v){ novaSetTrackSend(et,1,v); }; }
-            sl->addWidget(ka); sl->addWidget(kb); sl->addStretch();
+            const char* nm[4]={"A","B","C","D"};
+            for(int s=0;s<nRet;s++){ MiniKnob* k=new MiniKnob(nm[s], sv[s]);
+                if(live){ int et=engTrack; int si=s; k->onChange=[et,si](double vv){ novaSetTrackSend(et,si,vv); }; }
+                sl->addWidget(k); }
+            sl->addStretch();
             // conmutador pre/post-fader de los envíos
             QPushButton*pp=new QPushButton(live&&novaGetSendPre(engTrack)?"pre":"post"); pp->setFixedSize(34,16);
             pp->setToolTip("Envíos pre/post-fader (clic para alternar)");

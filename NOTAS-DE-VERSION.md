@@ -5,6 +5,21 @@ Historial de cambios del proyecto. La descarga está siempre en
 
 ---
 
+## v5.14 — Envíos y retornos A/B/C/D (punto 4 completo)
+
+**Más envíos/retornos, como Ableton.** Además de los retornos A y B, ahora puedes
+tener hasta cuatro retornos dedicados (A, B, C, D) con sus propios **mandos de
+envío** en cada tira del mezclador. Crea retornos desde *Crear → Pista de retorno*
+(se nombran A, B, C, D…) y cada pista muestra un mando de envío por cada retorno
+existente. El motor suma cada envío a su bus, lo procesa con los efectos y el fader
+del retorno y lo manda al Master. Los envíos C/D respetan pre/post-fader y el solo.
+Se guardan en el proyecto.
+
+Corregido también un valor por defecto del motor (monitorización) para que una
+pista recién creada reproduzca siempre sus clips salvo que elijas In/Auto+armada.
+
+---
+
 ## v5.13 — Más cerca de Ableton: monitorización real, RMS, puntos de toma y freeze
 
 Tras estudiar el motor interno de Ableton Live, cuatro mejoras para igualar su flujo:

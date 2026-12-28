@@ -555,9 +555,11 @@ void novaSetTrackSend(int engIdx, int which, double val){
     if(!g_proj) return; Project* P=(Project*)g_proj;
     int e=0, mi=-1; for(int i=0;i<P->tracks.size();++i){ if(P->tracks[i].isGroup) continue; if(e==engIdx){ mi=i; break; } e++; }
     if(mi<0) return; Track& t=P->tracks[mi];
-    if(which==0) t.sendA=val; else t.sendB=val;
-    if(g_engine) nova_track_sends(g_engine, engIdx, (float)t.sendA, (float)t.sendB);
-    novaStatus(QString("Envío %1 de «%2»: %3%").arg(which==0?"A":"B").arg(t.name).arg((int)(val*100)));
+    if(which==0) t.sendA=val; else if(which==1) t.sendB=val; else if(which==2) t.sendC=val; else t.sendD=val;
+    if(g_engine){ nova_track_sends(g_engine, engIdx, (float)t.sendA, (float)t.sendB);
+                  nova_track_sends_cd(g_engine, engIdx, (float)t.sendC, (float)t.sendD); }
+    const char* nm[4]={"A","B","C","D"};
+    novaStatus(QString("Envío %1 de «%2»: %3%").arg(nm[which&3]).arg(t.name).arg((int)(val*100)));
 }
 // Enruta la SALIDA de una pista (por índice de motor): 0=Master, 1=Retorno A, 2=Retorno B.
 void novaSetTrackOut(int engIdx, int target, const QString& label){
@@ -598,7 +600,7 @@ QVector<QPair<QString,int>> novaRoutingTargets(int selfModelIdx){
     if(!g_proj) return r; Project* P=(Project*)g_proj;
     int retN=0;
     for(int i=0;i<P->tracks.size();++i){ const Track&t=P->tracks[i];
-        if(t.kind==TrackKind::Return || t.name.toLower().startsWith("retorno")){ retN++; if(retN<=2) r.append({t.name, retN}); } }
+        if(t.kind==TrackKind::Return || t.name.toLower().startsWith("retorno")){ retN++; if(retN<=4) r.append({t.name, retN}); } }
     int g=0;
     for(int i=0;i<P->tracks.size();++i){ if(!P->tracks[i].isGroup) continue; r.append({QStringLiteral("Grupo ")+P->tracks[i].name, 10+g}); g++; }
     for(int i=0;i<P->tracks.size();++i){ const Track&t=P->tracks[i];
@@ -2719,8 +2721,8 @@ static void buildFromProject(NovaEngine* e, const Project& P, PluginChains* clap
         nova_track_tap(e,tr,t.tapPoint);      // punto de toma del ruteo (Post Mixer/Pre FX/Post FX)
         // --- rol de retorno (A/B) y envios de la pista ---
         bool isRet = (t.kind==TrackKind::Return) || t.name.toLower().startsWith("retorno");
-        if(isRet){ nova_track_role(e,tr, retCount==0?1:2); retCount++; }
-        else { nova_track_sends(e,tr,(float)t.sendA,(float)t.sendB); nova_track_send_pre(e,tr,t.sendPre?1:0); }
+        if(isRet){ nova_track_role(e,tr, (retCount<4? retCount+1 : 2)); retCount++; }   // retornos A/B/C/D (role 1..4)
+        else { nova_track_sends(e,tr,(float)t.sendA,(float)t.sendB); nova_track_sends_cd(e,tr,(float)t.sendC,(float)t.sendD); nova_track_send_pre(e,tr,t.sendPre?1:0); }
         // NOTA: el enrutado de salida (incl. pista->pista) se aplica en una 2ª pasada más abajo,
         // porque una pista puede rutear a OTRA que todavía no se ha añadido al motor aquí.
         if(t.mute) nova_track_mute(e,tr,1);

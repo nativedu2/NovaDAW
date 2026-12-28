@@ -188,7 +188,7 @@ struct Track {
     int       outTarget=-1;              // destino: -1=auto(grupo/master), 0=Master, 1=Retorno A, 2=Retorno B, 10+g=Grupo g
     int       monitor=1;                  // 0=In  1=Auto  2=Off
     int       tapPoint=0;                 // punto de toma del ruteo: 0=Post Mixer, 1=Pre FX, 2=Post FX
-    double    sendA=0.0, sendB=0.0;       // ENVIOS A / B (0..1)
+    double    sendA=0.0, sendB=0.0, sendC=0.0, sendD=0.0;   // ENVIOS A / B / C / D (0..1)
     bool      sendPre=false;               // envíos pre-fader (true) o post-fader (false)
     // grupo
     bool      isGroup=false; int childCount=0; bool collapsed=false; int indent=0;

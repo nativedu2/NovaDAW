@@ -145,9 +145,9 @@ typedef struct {
     float  level;      /* medidor */
     NovaFx fx[8];      /* cadena de efectos */
     int    nfx;
-    float  sendA, sendB;   /* envios a los retornos A/B (0..1) */
+    float  sendA, sendB, sendC, sendD;   /* envios a los retornos A/B/C/D (0..1) */
     int    sendPre;        /* 1 = envios pre-fader; 0 = post-fader (por defecto) */
-    int    busRole;        /* 0=pista normal, 1=retorno A, 2=retorno B */
+    int    busRole;        /* 0=pista normal, 1=retorno A, 2=retorno B, 3=retorno C, 4=retorno D */
     int    outTarget;      /* destino: 0=Master,1=Ret A,2=Ret B,10+g=Grupo g,100+t=Pista t */
     float* tin;            /* bus de ENTRADA: audio enrutado desde otras pistas */
     int    monMode;        /* monitorización (como Ableton): 0=In, 1=Auto, 2=Off */
@@ -172,7 +172,7 @@ struct NovaEngine {
     float *scratch;        /* buffer de trabajo por pista */
     float *tapbuf;         /* copia pre-FX para el punto de toma "Pre FX" del ruteo */
     int    scratchCap;     /* frames */
-    float *busA, *busB;    /* buses de retorno A/B (suma de los envios) */
+    float *busA, *busB, *busC, *busD;    /* buses de retorno A/B/C/D (suma de los envios) */
     /* --- buses de GRUPO (suman sus pistas con fader+FX antes del master) --- */
     float *gbus[NOVA_MAX_GBUS];      /* buffer estéreo por grupo */
     float  gGainL[NOVA_MAX_GBUS], gGainR[NOVA_MAX_GBUS];
@@ -217,6 +217,8 @@ NovaEngine* nova_create(int sampleRate){
     e->tapbuf=(float*)malloc(sizeof(float)*e->scratchCap*2);
     e->busA=(float*)malloc(sizeof(float)*e->scratchCap*2);
     e->busB=(float*)malloc(sizeof(float)*e->scratchCap*2);
+    e->busC=(float*)malloc(sizeof(float)*e->scratchCap*2);
+    e->busD=(float*)malloc(sizeof(float)*e->scratchCap*2);
     e->tsNum=4; e->metro=0; e->clickT=-1; e->lastBeatInt=-1; e->clickAccent=0;
     e->swing=0; e->lastSub=-1;
     e->masterGain=1.0f; e->limiterOn=1;
@@ -264,7 +266,7 @@ void nova_destroy(NovaEngine *e){
         }
         for(int k=0;k<e->tracks[t].nfx;k++) nova_fx_free(&e->tracks[t].fx[k]);
     }
-    free(e->scratch); free(e->tapbuf); free(e->busA); free(e->busB);
+    free(e->scratch); free(e->tapbuf); free(e->busA); free(e->busB); free(e->busC); free(e->busD);
     for(int g=0;g<NOVA_MAX_GBUS;g++) if(e->gbus[g]) free(e->gbus[g]);
     for(int t=0;t<e->ntracks;t++) if(e->tracks[t].tin) free(e->tracks[t].tin);
     if(e->capBuf) free(e->capBuf);
@@ -298,7 +300,7 @@ int nova_add_track(NovaEngine*e,const char*name){
     Track *t=&e->tracks[e->ntracks];
     memset(t,0,sizeof(Track));
     strncpy(t->name,name?name:"",63);
-    t->gain=0.8f; t->pan=0.5f;
+    t->gain=0.8f; t->pan=0.5f; t->monMode=1;   /* por defecto Auto (no suprimir clips) */
     t->tin=(float*)malloc(sizeof(float)*e->scratchCap*2);   // bus de entrada (routing pista->pista)
     return e->ntracks++;
 }
@@ -306,6 +308,7 @@ static Track* tk(NovaEngine*e,int i){ return (e&&i>=0&&i<e->ntracks)?&e->tracks[
 void nova_track_gain(NovaEngine*e,int i,float g){ Track*t=tk(e,i); if(t)t->gain=g<0?0:(g>1?1:g); }
 void nova_track_pan (NovaEngine*e,int i,float p){ Track*t=tk(e,i); if(t)t->pan=p<0?0:(p>1?1:p); }
 void nova_track_sends(NovaEngine*e,int i,float a,float b){ Track*t=tk(e,i); if(t){ t->sendA=a<0?0:(a>1?1:a); t->sendB=b<0?0:(b>1?1:b); } }
+void nova_track_sends_cd(NovaEngine*e,int i,float c,float d){ Track*t=tk(e,i); if(t){ t->sendC=c<0?0:(c>1?1:c); t->sendD=d<0?0:(d>1?1:d); } }
 void nova_track_send_pre(NovaEngine*e,int i,int pre){ Track*t=tk(e,i); if(t) t->sendPre=pre?1:0; }
 void nova_track_role (NovaEngine*e,int i,int role){ Track*t=tk(e,i); if(t) t->busRole=role; }
 void nova_track_monitor(NovaEngine*e,int i,int mode){ Track*t=tk(e,i); if(t) t->monMode=mode; }
@@ -667,13 +670,16 @@ void nova_render(NovaEngine*e,float*out,int nframes){
     float *sc=e->scratch;
     memset(e->busA,0,sizeof(float)*nframes*2);   /* buses de retorno a cero */
     memset(e->busB,0,sizeof(float)*nframes*2);
+    memset(e->busC,0,sizeof(float)*nframes*2);
+    memset(e->busD,0,sizeof(float)*nframes*2);
     for(int g=0;g<e->ngbus;g++) if(e->gbus[g]) memset(e->gbus[g],0,sizeof(float)*nframes*2);  /* buses de grupo a cero */
     for(int t=0;t<e->ntracks;t++) if(e->tracks[t].tin) memset(e->tracks[t].tin,0,sizeof(float)*nframes*2);  /* buses de entrada a cero */
     for(int t=0;t<e->ntracks;t++) e->tracks[t].level=0;
-    /* ¿hay un retorno A/B en solo? (para dejar que sus fuentes lo alimenten) */
-    int soloRetA=0, soloRetB=0;
+    /* ¿hay un retorno A/B/C/D en solo? (para dejar que sus fuentes lo alimenten) */
+    int soloRetA=0, soloRetB=0, soloRetC=0, soloRetD=0;
     for(int t=0;t<e->ntracks;t++){ Track*rt=&e->tracks[t];
-        if(rt->busRole==1 && rt->solo) soloRetA=1; if(rt->busRole==2 && rt->solo) soloRetB=1; }
+        if(rt->busRole==1 && rt->solo) soloRetA=1; if(rt->busRole==2 && rt->solo) soloRetB=1;
+        if(rt->busRole==3 && rt->solo) soloRetC=1; if(rt->busRole==4 && rt->solo) soloRetD=1; }
     /* --- ORDEN TOPOLÓGICO: una pista enrutada a otra (100+t) debe procesarse ANTES
        que su destino, para que éste reciba su señal en el bus de entrada. --- */
     int order[MAX_TRACKS], no=0, doneT[MAX_TRACKS];
@@ -699,7 +705,9 @@ void nova_render(NovaEngine*e,float*out,int nframes){
         int dryAud   = (!e->anySolo || tr->solo); /* suena en seco al master */
         int sendAudA = (!e->anySolo || tr->solo || (tr->sendA>0.0001f && soloRetA));
         int sendAudB = (!e->anySolo || tr->solo || (tr->sendB>0.0001f && soloRetB));
-        if(!dryAud && !sendAudA && !sendAudB) continue;   /* nada que aportar */
+        int sendAudC = (!e->anySolo || tr->solo || (tr->sendC>0.0001f && soloRetC));
+        int sendAudD = (!e->anySolo || tr->solo || (tr->sendD>0.0001f && soloRetD));
+        if(!dryAud && !sendAudA && !sendAudB && !sendAudC && !sendAudD) continue;   /* nada que aportar */
         memset(sc,0,sizeof(float)*nframes*2);
         float tpk=0;
         /* MONITORIZACIÓN (como Ableton): In => la pista pasa solo su ENTRADA (resample/ruteo) y
@@ -778,6 +786,7 @@ void nova_render(NovaEngine*e,float*out,int nframes){
             float* dst = out;
             int toTrack=0;
             if(tr->outTarget==1) dst=e->busA; else if(tr->outTarget==2) dst=e->busB;
+            else if(tr->outTarget==3) dst=e->busC; else if(tr->outTarget==4) dst=e->busD;
             else if(tr->outTarget>=100){ int d=tr->outTarget-100; if(d>=0&&d<e->ntracks&&e->tracks[d].tin){ dst=e->tracks[d].tin; toTrack=1; } }
             else if(tr->outTarget>=10 && tr->outTarget-10<e->ngbus && e->gbus[tr->outTarget-10]) dst=e->gbus[tr->outTarget-10];
             /* PUNTO DE TOMA del ruteo pista->pista (como Ableton):
@@ -798,6 +807,10 @@ void nova_render(NovaEngine*e,float*out,int nframes){
             else for(int n=0;n<nframes;n++){ e->busA[n*2]+=sc[n*2]*gl*tr->sendA; e->busA[n*2+1]+=sc[n*2+1]*gr*tr->sendA; } }
         if(sendAudB && tr->sendB>0.0001f){ if(tr->sendPre) for(int n=0;n<nframes;n++){ e->busB[n*2]+=sc[n*2]*tr->sendB; e->busB[n*2+1]+=sc[n*2+1]*tr->sendB; }
             else for(int n=0;n<nframes;n++){ e->busB[n*2]+=sc[n*2]*gl*tr->sendB; e->busB[n*2+1]+=sc[n*2+1]*gr*tr->sendB; } }
+        if(sendAudC && tr->sendC>0.0001f){ if(tr->sendPre) for(int n=0;n<nframes;n++){ e->busC[n*2]+=sc[n*2]*tr->sendC; e->busC[n*2+1]+=sc[n*2+1]*tr->sendC; }
+            else for(int n=0;n<nframes;n++){ e->busC[n*2]+=sc[n*2]*gl*tr->sendC; e->busC[n*2+1]+=sc[n*2+1]*gr*tr->sendC; } }
+        if(sendAudD && tr->sendD>0.0001f){ if(tr->sendPre) for(int n=0;n<nframes;n++){ e->busD[n*2]+=sc[n*2]*tr->sendD; e->busD[n*2+1]+=sc[n*2+1]*tr->sendD; }
+            else for(int n=0;n<nframes;n++){ e->busD[n*2]+=sc[n*2]*gl*tr->sendD; e->busD[n*2+1]+=sc[n*2+1]*gr*tr->sendD; } }
     }
     /* --- pasada de GRUPOS: suman sus pistas, aplican FX+fader y van a su destino.
        Se procesan de DENTRO a FUERA (indent mayor primero) para que un grupo anidado
@@ -814,6 +827,7 @@ void nova_render(NovaEngine*e,float*out,int nframes){
                 if(e->gMute[g]) continue;
                 float* dst = out;
                 if(e->gDest[g]==1) dst=e->busA; else if(e->gDest[g]==2) dst=e->busB;
+                else if(e->gDest[g]==3) dst=e->busC; else if(e->gDest[g]==4) dst=e->busD;
                 else if(e->gDest[g]>=10 && e->gDest[g]-10<e->ngbus && e->gbus[e->gDest[g]-10]) dst=e->gbus[e->gDest[g]-10];
                 float gl=e->gGainL[g], gr=e->gGainR[g];
                 for(int n=0;n<nframes;n++){ dst[n*2]+=buf[n*2]*gl; dst[n*2+1]+=buf[n*2+1]*gr; }
@@ -826,15 +840,17 @@ void nova_render(NovaEngine*e,float*out,int nframes){
         if(!tr->busRole) continue;
         int audible = !tr->mute;                 /* retornos SOLO-SAFE: suenan siempre su bus */
         if(!audible){ tr->level=0; continue; }
-        float* bus = (tr->busRole==1)? e->busA : e->busB;
+        float* bus = (tr->busRole==1)? e->busA : (tr->busRole==2)? e->busB : (tr->busRole==3)? e->busC : e->busD;
         memcpy(sc, bus, sizeof(float)*nframes*2);
         for(int k=0;k<tr->nfx;k++) nova_fx_process(&tr->fx[k],sc,nframes,e->sr);   /* FX del retorno */
         if(e->trackFxCb) e->trackFxCb(e->trackFxUd, t, sc, nframes, e->sr);
         float pan=tr->pan, gl=tr->gain*cosf(pan*1.5708f), gr=tr->gain*sinf(pan*1.5708f);
         float tpk=0;
+        double s2=0;
         for(int n=0;n<nframes;n++){ out[n*2]+=sc[n*2]*gl; out[n*2+1]+=sc[n*2+1]*gr;
-            float a=fabsf(sc[n*2]); if(a>tpk)tpk=a; }
+            float a=fabsf(sc[n*2]); if(a>tpk)tpk=a; s2+=sc[n*2]*(double)sc[n*2]+sc[n*2+1]*(double)sc[n*2+1]; }
         tr->level=tpk*tr->gain;
+        tr->levelRMS=tr->levelRMS*0.6f + (float)sqrt(s2/(nframes*2>0?nframes*2:1))*0.4f;
     }
     /* metronomo con swing (corcheas; la impar se retarda segun el groove) */
     if(e->metro && e->playing){

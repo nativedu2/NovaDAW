@@ -35,8 +35,9 @@ inline bool save(const Project&P, const QString&path){
     for(const Track&t:P.tracks){
         o<<"TRACK\t"<<t.name<<"\t"<<col(t.edge)<<"\t"<<(t.isGroup?1:0)<<"\t"<<t.childCount
          <<"\t"<<(t.hasTakes?1:0)<<"\t"<<(t.autoShown?1:0)<<"\t"<<t.autoParam
-         <<"\t"<<t.indent<<"\t"<<t.inputSrc<<"\t"<<t.monitor<<"\t"<<t.sendA<<"\t"<<t.sendB<<"\t"<<(t.sendPre?1:0)<<"\t"<<t.outTarget<<"\n";
-        if(!t.sound.isEmpty()) o<<"SND\t"<<t.sound<<"\n";   // instrumento asignado a la pista
+         <<"\t"<<t.indent<<"\t"<<t.inputSrc<<"\t"<<t.monitor<<"\t"<<t.sendA<<"\t"<<t.sendB<<"\t"<<(t.sendPre?1:0)<<"\t"<<t.outTarget
+         <<"\t"<<t.sendC<<"\t"<<t.sendD<<"\t"<<t.tapPoint<<"\n";   // campos nuevos al final (compatibilidad)
+        if(!t.sound.isEmpty()) o<<"SND\t"<<t.sound<<"\t"<<t.iTono<<"\t"<<t.iAtaque<<"\t"<<t.iLiberacion<<"\t"<<t.iPegada<<"\t"<<t.iDrive<<"\t"<<t.iNivel<<"\n";
         for(const Device&d:t.devices){   // plugins/efectos de la pista
             o<<"DEV\t"<<d.name<<"\t"<<(d.pluginClap?1:0)<<"\t"<<d.pluginPath<<"\t"<<d.sidechainSrc<<"\n";
             for(const RackZone&z:d.zones) o<<"ZONE\t"<<z.instrument<<"\t"<<z.loKey<<"\t"<<z.hiKey<<"\t"<<z.loVel<<"\t"<<z.hiVel<<"\n";
@@ -164,6 +165,9 @@ inline bool load(Project&P, const QString&path){
             if(p.size()>12) cur.sendB=p.value(12).toDouble();
             if(p.size()>13) cur.sendPre=p.value(13).toInt();
             if(p.size()>14) cur.outTarget=p.value(14).toInt();
+            if(p.size()>15) cur.sendC=p.value(15).toDouble();
+            if(p.size()>16) cur.sendD=p.value(16).toDouble();
+            if(p.size()>17) cur.tapPoint=p.value(17).toInt();
             if(cur.name.isEmpty()) cur.name="Pista"; }
         else if(u.startsWith("DEV")){ if(!inT){cur=Track();inT=true;} auto p=fields(line);
             Device d; d.name=p.value(1); d.pluginClap=p.value(2).toInt(); d.pluginPath=p.value(3);
@@ -202,7 +206,9 @@ inline bool load(Project&P, const QString&path){
             if(!cur.clips.isEmpty()){ QVector<double> ms; for(int i=2;i<p.size();++i) ms.push_back(p.value(i).toDouble()); cur.clips.last().warpMarks=ms; } }
         else if(u.startsWith("NOTES")){ auto p=fields(line);   // notas MIDI del ultimo CLIP (instrumento)
             if(!cur.clips.isEmpty()){ QVector<ClipNote> ns; for(int i=2;i+3<p.size();i+=4){ ClipNote m; m.pitch=p.value(i).toInt(); m.start=p.value(i+1).toDouble(); m.len=p.value(i+2).toDouble(); m.vel=p.value(i+3).toInt(); ns.push_back(m); } cur.clips.last().notes=ns; } }
-        else if(u.startsWith("SND")){ auto p=fields(line); if(inT) cur.sound=p.value(1); }   // instrumento de la pista
+        else if(u.startsWith("SND")){ auto p=fields(line); if(inT){ cur.sound=p.value(1);   // instrumento de la pista + parámetros
+            if(p.size()>7){ cur.iTono=p.value(2).toDouble(); cur.iAtaque=p.value(3).toDouble(); cur.iLiberacion=p.value(4).toDouble();
+                cur.iPegada=p.value(5).toDouble(); cur.iDrive=p.value(6).toDouble(); cur.iNivel=p.value(7).toDouble(); } } }
         else if(u.startsWith("TPEAKS")){ auto p=fields(line);  // cache de onda de la ultima TOMA
             if(!cur.takes.isEmpty()) peaksDecode(cur.takes.last().peaks, p.value(1).toInt(), p.value(2)); }
         else if(u.startsWith("COMP")){ auto p=fields(line);
