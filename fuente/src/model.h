@@ -30,6 +30,9 @@ inline std::function<void()>& novaEditorBindFn(){ static std::function<void()> f
 inline void novaEditorBind(){ if(novaEditorBindFn()) novaEditorBindFn()(); }
 inline std::function<void()>& novaClipEditedFn(){ static std::function<void()> f; return f; }   // un control cambió el clip (lo fija MainWindow)
 inline void novaClipEdited(){ if(novaClipEditedFn()) novaClipEditedFn()(); }
+// Abrir el editor del INSTRUMENTO de una pista (bajo). Lo fija MainWindow.
+inline std::function<void(int)>& novaOpenInstrumentFn(){ static std::function<void(int)> f; return f; }
+inline void novaOpenInstrument(int track){ if(novaOpenInstrumentFn()) novaOpenInstrumentFn()(track); }
 // Repintado VISUAL de las vistas (arreglo/lanzador) SIN reconstruir el motor. Para refresco en vivo
 // durante arrastres (p. ej. recortar el loop y ver el clip recortarse a la vez). Lo fija MainWindow.
 inline std::function<void()>& novaViewsRepaintFn(){ static std::function<void()> f; return f; }
@@ -76,6 +79,14 @@ inline QStringList novaInputSources(){
 }
 // (lista fija antigua; sustituida por novaRoutingTargets, que lista destinos REALES)
 QVector<QPair<QString,int>> novaRoutingTargets(int selfModelIdx);   // Master/retornos/grupos/otras pistas (definida en main.cpp)
+QString novaRouteSourceName(int selfModelIdx);                      // nombres de las pistas que rutean hacia ésta (de dónde viene el sonido)
+void novaSetTrackInputFrom(int destModelIdx, int srcModelIdx);     // "Audio From": elegir en la destino de qué pista viene el sonido (<0 = ninguna)
+QVector<QPair<QString,int>> novaInputTrackSources(int destModelIdx);// pistas que pueden ser fuente de 'dest' {nombre, modelIdx}
+void novaTrackSetMute(int modelIdx, bool on);                      // M/S/armar centralizados (modelo+motor+sincronía de vistas)
+void novaTrackSetSolo(int modelIdx, bool on);
+void novaTrackSetArm(int modelIdx, bool on);
+void novaSyncTrackPanels();                                        // reconstruye mezclador + refresca arreglo (botones sincronizados)
+void novaRepaintArranger();                                        // repinta solo el arreglo (sin reconstruir el mezclador)
 
 // --- Parametro de un dispositivo/plugin ---
 struct Param { QString name; QString value; double norm=0.5; };
@@ -163,6 +174,8 @@ struct Track {
     QString   name;
     TrackKind kind=TrackKind::Audio;
     QString   sound;            // instrumento asignado (preset del sintetizador/sampler); vacío = ninguno
+    // --- parámetros del instrumento (editor del bajo): dan forma al sonido ---
+    double    iTono=0.62, iAtaque=0.0, iLiberacion=0.28, iPegada=0.5, iDrive=0.12, iNivel=0.85;
     QColor    edge;             // color del borde/identidad
     double    volume=0.78, pan=0.5;
     float     meter=0;          // nivel de salida en vivo (VU de la cabecera), 0..1

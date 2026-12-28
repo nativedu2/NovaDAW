@@ -44,6 +44,7 @@ private:
 
 public:
     int selectedTrack() const { return selHeader; }   // pista seleccionada (-1 si ninguna)
+    void setSelectedTrack(int i){ selHeader=i; if(onSelect) onSelect(i); update(); }   // seleccionar por código
     std::function<void(int)> onSelect;             // al seleccionar una pista
     std::function<void(double)> onSeek;            // al mover el cabezal (regla)
     std::function<void(double,double,bool)> onLoop;// al cambiar la región de bucle
@@ -439,7 +440,12 @@ protected:
                 // --- fila 2: entrada/ruteo + salida ---
                 if(ret){ cell(QRect(L,y+22,HDR-L-28,15), "RUTEO"); }
                 else {
-                    cell(hdEntRect(i), t.inputSrc.isEmpty()?QString("Ent 1"):t.inputSrc);
+                    // ENTRADA: si recibe ruteo de otra(s) pista(s), muéstralo ("← de X") para
+                    // que se vea de dónde viene el sonido (resample/bounce interno).
+                    QString src = novaRouteSourceName(i);
+                    QString ent = t.inputSrc.isEmpty()?QString("Ent 1"):t.inputSrc;
+                    if(!src.isEmpty()) ent = (t.inputSrc.startsWith("Resample")?QString("Resample"):ent) + " \u2190 " + src;
+                    cell(hdEntRect(i), ent);
                     cell(hdOutRect(i), t.outputDst.isEmpty()?QString("ninguno"):t.outputDst);
                 }
                 // --- fila 3: IN . M S ...... A ---
@@ -848,19 +854,29 @@ protected:
                 bool grp=t.isGroup, ret=isReturnT(i);
                 // controles del encabezado (coinciden con el pintado)
                 if (hdControls(i)) {
-                    if (hdMRect(i).contains(e->pos())){ t.mute=!t.mute; if(onTrackMuteSolo)onTrackMuteSolo(i); update(); return; }
-                    if (hdSRect(i).contains(e->pos())){ t.solo=!t.solo; if(onTrackMuteSolo)onTrackMuteSolo(i); update(); return; }
+                    if (hdMRect(i).contains(e->pos())){ t.mute=!t.mute; if(onTrackMuteSolo)onTrackMuteSolo(i); novaSyncTrackPanels(); update(); return; }
+                    if (hdSRect(i).contains(e->pos())){ t.solo=!t.solo; if(onTrackMuteSolo)onTrackMuteSolo(i); novaSyncTrackPanels(); update(); return; }
                     if (hdARect(i).contains(e->pos())){
                         t.autoShown=!t.autoShown;
                         if(t.autoShown && t.autoPts.isEmpty()){ double v=(t.autoParam=="Panorama")?t.pan:t.volume;
                             t.autoPts={QPointF(0,v),QPointF(16,v)}; t.autoCurve={0,0}; }   // plano al valor REAL (no salta)
                         updateGeometry(); update(); return; }
                     if (!ret && hdInRect(i).contains(e->pos())){ t.monitor=(t.monitor+1)%3; update(); return; }   // IN/AU/OF
-                    if (!ret && hdArmRect(i).contains(e->pos())){ t.armed=!t.armed; update(); return; }           // armar
-                    if (!ret && hdEntRect(i).contains(e->pos())){                                                 // ENTRADA
-                        QMenu m; for(const QString&s: novaInputSources()){ QAction*a=m.addAction(s);
-                            a->setCheckable(true); a->setChecked(s==t.inputSrc); }
-                        QAction*a=m.exec(e->globalPos()); if(a){ t.inputSrc=a->text(); update(); } return; }
+                    if (!ret && hdArmRect(i).contains(e->pos())){ t.armed=!t.armed; novaSyncTrackPanels(); update(); return; }  // armar
+                    if (!ret && hdEntRect(i).contains(e->pos())){                                                 // ENTRADA (Audio From)
+                        QMenu m;
+                        for(const QString&s: novaInputSources()){ QAction*a=m.addAction(s);
+                            a->setCheckable(true); a->setChecked(s==t.inputSrc); a->setData(QStringLiteral("src:")+s); }
+                        // --- de otra pista / instrumento (de dónde viene el sonido) ---
+                        auto srcs=novaInputTrackSources(i);
+                        if(!srcs.isEmpty()){ m.addSeparator(); QMenu* sm=m.addMenu(QStringLiteral("De otra pista \u2192"));
+                            { QAction*none=sm->addAction(QStringLiteral("(ninguna)")); none->setData(QStringLiteral("from:-1")); }
+                            for(const auto& pr: srcs){ QAction*a=sm->addAction(pr.first);
+                                a->setData(QStringLiteral("from:")+QString::number(pr.second)); } }
+                        QAction*a=m.exec(e->globalPos());
+                        if(a){ QString d=a->data().toString();
+                            if(d.startsWith("from:")) novaSetTrackInputFrom(i, d.mid(5).toInt());
+                            else { t.inputSrc=a->text(); update(); } } return; }
                     if (!ret && hdOutRect(i).contains(e->pos())){                                                 // SALIDA (Audio To)
                         QMenu m; auto tgts=novaRoutingTargets(i);
                         // "Automático" (grupo contenedor si lo hay, si no Master)
@@ -1117,7 +1133,7 @@ protected:
         if (dragging) { dragB=xToBeat(e->x()); update(); }
     }
     void mouseReleaseEvent(QMouseEvent*) override {
-        if (volDrag>=0){ volDrag=-1; update(); return; }
+        if (volDrag>=0){ volDrag=-1; novaSyncTrackPanels(); update(); return; }   // sincroniza el fader del mezclador
         if (rulerDrag){ if(!rulerMoved){ playheadBeat=rulerStart; if(onSeek) onSeek(rulerStart); }
             else if(onLoop) onLoop(loopA,loopB,loopOn);   // fija el bucle en el motor
             rulerDrag=false; update(); return; }

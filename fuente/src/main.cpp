@@ -573,6 +573,14 @@ void novaSetTrackOut(int engIdx, int target, const QString& label){
         nova_track_out(g_engine, engIdx, engCode);
     }
     novaStatus(QString("«%1» → salida: %2").arg(t.name, label));
+    // SINCRONIZAR los paneles con el nuevo ruteo: reconstruye el mezclador (para que la
+    // pista destino muestre "← de X") y refresca el arreglo. Diferido con singleShot(0) para
+    // no destruir el combo que disparó el cambio mientras se procesa su señal.
+    QTimer::singleShot(0, []{
+        if(MixerView::instance) MixerView::instance->rebuild();
+        if(DevicesView::instance) DevicesView::instance->refresh();
+        if(g_arranger) g_arranger->update();
+    });
 }
 // --- GRUPOS como buses: lista y fader en vivo ---
 // Devuelve, por orden, los grupos del proyecto: {índice de bus, nombre, vol, pan, mute}.
@@ -598,6 +606,67 @@ QVector<QPair<QString,int>> novaRoutingTargets(int selfModelIdx){
         if(t.kind==TrackKind::Return || t.name.toLower().startsWith("retorno")) continue;
         r.append({t.name, 100+i}); }   // enrutar a otra pista (audio o instrumento/MIDI)
     return r;
+}
+// "Audio From" (estilo Ableton): elegir EN LA PISTA DESTINO de qué pista/instrumento viene el
+// sonido. Rutea la pista fuente hacia la destino y marca la entrada de la destino como interna
+// (resample), para que se vea y se grabe de dónde viene. srcModelIdx<0 = quitar la fuente.
+void novaSetTrackInputFrom(int destModelIdx, int srcModelIdx){
+    if(!g_proj) return; Project* P=(Project*)g_proj;
+    if(destModelIdx<0||destModelIdx>=P->tracks.size()) return;
+    auto modelToEng=[&](int mi)->int{ if(mi<0) return -1; int e=0; for(int k=0;k<P->tracks.size();++k){ if(P->tracks[k].isGroup) continue; if(k==mi) return e; e++; } return -1; };
+    // quitar cualquier fuente anterior que entrara en la destino (no acumular)
+    for(int i=0;i<P->tracks.size();++i) if(i!=srcModelIdx && P->tracks[i].outTarget==100+destModelIdx){
+        P->tracks[i].outTarget=0; P->tracks[i].outputDst=QStringLiteral("Master");
+        int se=modelToEng(i); if(g_engine&&se>=0) nova_track_out(g_engine,se,0); }
+    Track& d=P->tracks[destModelIdx];
+    if(srcModelIdx<0 || srcModelIdx>=P->tracks.size() || srcModelIdx==destModelIdx){
+        d.inputSrc=QStringLiteral("Sin entrada");
+    } else {
+        Track& s=P->tracks[srcModelIdx];
+        s.outTarget=100+destModelIdx; s.outputDst=d.name;          // la fuente rutea a la destino
+        d.inputSrc=QStringLiteral("Resample (interno)");            // la destino capta lo ruteado
+        int se=modelToEng(srcModelIdx), de=modelToEng(destModelIdx);
+        if(g_engine&&se>=0&&de>=0) nova_track_out(g_engine,se,100+de);
+        novaStatus(QString("«%1» ← de «%2»").arg(d.name, s.name));
+    }
+    QTimer::singleShot(0, []{ if(MixerView::instance) MixerView::instance->rebuild();
+        if(DevicesView::instance) DevicesView::instance->refresh();
+        if(g_arranger) g_arranger->update(); });
+}
+// --- Estado M/S/Armar centralizado: actualiza modelo + motor y SINCRONIZA ambas vistas
+//     (mezclador y pistas del arreglo) para que sus botones estén siempre igual. ---
+static int novaModelToEngIdx(int mi){ if(!g_proj||mi<0) return -1; Project* P=(Project*)g_proj;
+    int e=0; for(int k=0;k<P->tracks.size();++k){ if(P->tracks[k].isGroup) continue; if(k==mi) return e; e++; } return -1; }
+void novaSyncTrackPanels(){ QTimer::singleShot(0, []{
+    if(MixerView::instance) MixerView::instance->rebuild();
+    if(g_arranger) g_arranger->update(); }); }
+// Repinta SOLO el arreglo (sin reconstruir el mezclador). Para arrastres de fader/pan del
+// mezclador: el arreglo se actualiza en vivo pero no se destruye el control que se arrastra.
+void novaRepaintArranger(){ if(g_arranger) g_arranger->update(); }
+void novaTrackSetMute(int modelIdx, bool on){ if(!g_proj) return; Project* P=(Project*)g_proj;
+    if(modelIdx<0||modelIdx>=P->tracks.size()) return; P->tracks[modelIdx].mute=on;
+    int e=novaModelToEngIdx(modelIdx); if(g_engine&&e>=0) nova_track_mute(g_engine,e,on); novaSyncTrackPanels(); }
+void novaTrackSetSolo(int modelIdx, bool on){ if(!g_proj) return; Project* P=(Project*)g_proj;
+    if(modelIdx<0||modelIdx>=P->tracks.size()) return; P->tracks[modelIdx].solo=on;
+    int e=novaModelToEngIdx(modelIdx); if(g_engine&&e>=0) nova_track_solo(g_engine,e,on); novaSyncTrackPanels(); }
+void novaTrackSetArm(int modelIdx, bool on){ if(!g_proj) return; Project* P=(Project*)g_proj;
+    if(modelIdx<0||modelIdx>=P->tracks.size()) return; P->tracks[modelIdx].armed=on; novaSyncTrackPanels(); }
+// Lista de pistas que pueden ser FUENTE de otra (para el selector "Audio From"): {nombre, modelIdx}.
+QVector<QPair<QString,int>> novaInputTrackSources(int destModelIdx){
+    QVector<QPair<QString,int>> r; if(!g_proj) return r; Project* P=(Project*)g_proj;
+    for(int i=0;i<P->tracks.size();++i){ if(i==destModelIdx||P->tracks[i].isGroup) continue;
+        if(P->tracks[i].kind==TrackKind::Return||P->tracks[i].name.toLower().startsWith("retorno")) continue;
+        r.append({P->tracks[i].name, i}); }
+    return r;
+}
+// Nombres de las pistas cuyo sonido ENTRA en 'selfModelIdx' (las que rutean hacia ella).
+// Para mostrar "de dónde viene el sonido" en la pista destino (p. ej. resample).
+QString novaRouteSourceName(int selfModelIdx){
+    if(!g_proj) return QString(); Project* P=(Project*)g_proj;
+    QStringList src;
+    for(int i=0;i<P->tracks.size();++i){ if(i==selfModelIdx||P->tracks[i].isGroup) continue;
+        if(P->tracks[i].outTarget==100+selfModelIdx) src<<P->tracks[i].name; }
+    return src.join(", ");
 }
 // Ajusta el fader de un grupo (por índice de bus) en vivo + modelo.
 void novaSetGroupFader(int gidx, double vol, double pan, int mute){
@@ -996,7 +1065,13 @@ public:
     void toggleRecord(){
         if(!m_tr) return;
         if(!m_tr->recording){
-            recTarget = m_arr? m_arr->selectedTrack() : -1;
+            // Destino de grabación: PRIORIZA la pista ARMADA (punto rojo ●). Así, para hacer
+            // "resample" de un instrumento a un audio, armas la pista de audio (con entrada
+            // Resample o que reciba el ruteo) y graba AHÍ, aunque tengas seleccionado el
+            // instrumento. Si no hay ninguna armada, usa la pista seleccionada.
+            recTarget = -1;
+            for(int i=0;i<proj.tracks.size();++i) if(proj.tracks[i].armed && !proj.tracks[i].isGroup){ recTarget=i; break; }
+            if(recTarget<0) recTarget = m_arr? m_arr->selectedTrack() : -1;
             if(recTarget<0 || recTarget>=proj.tracks.size() || proj.tracks[recTarget].isGroup){
                 recTarget=-1; for(int i=0;i<proj.tracks.size();++i) if(!proj.tracks[i].isGroup){ recTarget=i; break; }
             }
@@ -2350,7 +2425,10 @@ public:
         // mover el cabezal al pulsar la regla del arreglo
         if(m_arr) m_arr->onSeek=[this](double b){ if(g_engine) nova_set_pos_beat(g_engine,b); if(m_tr) m_tr->updatePlayhead(b,proj.tsNum); };
         if(m_arr) m_arr->onLoop=[](double a,double b,bool on){ if(g_engine) nova_set_loop(g_engine,a,b,on?1:0); };
-        if(m_arr) m_arr->onCompChanged=[this]{ needEngineRebuild=true; dirty=true; if(m_tr&&m_tr->playing) rebuildEngineFromProject(); };
+        if(m_arr) m_arr->onCompChanged=[this]{ needEngineRebuild=true; dirty=true; if(m_tr&&m_tr->playing) rebuildEngineFromProject();
+            // sincronizar paneles (mezclador/dispositivos) con el ruteo tras cambios en el arreglo
+            QTimer::singleShot(0, []{ if(MixerView::instance) MixerView::instance->rebuild();
+                if(DevicesView::instance) DevicesView::instance->refresh(); }); };
         // volumen de cabecera -> motor en vivo (sin reconstruir): calcula el índice de motor
         if(m_arr) m_arr->onTrackGain=[this](int modelIdx,double vol){ if(!g_engine) return;
             int eidx=0; for(int i=0;i<proj.tracks.size() && i<modelIdx;++i) if(!proj.tracks[i].isGroup) eidx++;

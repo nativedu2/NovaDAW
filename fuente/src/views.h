@@ -13,6 +13,7 @@
 #include "midi_out.h"
 #include <functional>
 extern NovaEngine* g_engine;          // motor (definido en main.cpp)
+extern const Project* g_proj;         // proyecto actual (definido en main.cpp) — para sincronizar mezclador/pistas
 extern "C" int nova_asio_output_latency_frames(void);   // latencia de salida (compensar el cursor)
 extern QVector<float> g_editorPeaks;  // onda real de la pista del editor
 
@@ -358,6 +359,7 @@ public:
         QStringList names; for(const Track&tt:P->tracks) names<<tt.name; novaTrackNamesCache()=names;   // caché para selectores de sidechain
         populate(t.name, t.devices, idx==0?0:-1, idx); }
     void showByName(const QString&n){ if(!P) return; for(int i=0;i<P->tracks.size();++i) if(P->tracks[i].name==n){ showTrack(i); return; } }
+    void refresh(){ if(curTrack>=0) showTrack(curTrack); }   // re-dibuja la pista actual (tras cambios de ruteo)
     void showDevices(const QString&title,const QVector<Device>&d){ curTrack=-1; populate(title,d,-1,-1); }
 };
 
@@ -1338,7 +1340,8 @@ public:
     // engTrack = indice de pista en el motor (-1 = Master o Retorno). isReturn marca pista de retorno.
     ChannelStrip(const QString &name, QColor edge, int engTrack, bool master,
                  int defaultIn=0, bool isReturn=false, QWidget *p=nullptr,
-                 QStringList outTargets={}, int curOut=0, QVector<int> outCodes={}) : QFrame(p) {
+                 QStringList outTargets={}, int curOut=0, QVector<int> outCodes={},
+                 QString inFrom={}, int modelIdx=-1) : QFrame(p) {
         m_eng=engTrack; m_master=master; m_return=isReturn; m_name=name;
         bool live = (!master && g_engine && engTrack>=0);   // retornos con índice de motor también se conectan
         setFixedWidth(118); setMinimumHeight(300);
@@ -1357,8 +1360,22 @@ public:
             // --- Entrada (Audio From) ---
             v->addWidget(cap("ENTRADA"));
             QComboBox *in=new QComboBox; in->addItems(novaInputSources()); in->setStyleSheet(comboCss);
-            in->setCurrentIndex(qBound(0,defaultIn,in->count()-1)); v->addWidget(in);
-            QObject::connect(in,&QComboBox::currentTextChanged,[name](const QString&s){ novaStatus(name+" \u2190 entrada: "+s); });
+            // "Audio From": las DEMÁS pistas como posibles fuentes (de dónde viene el sonido)
+            int nFixed=in->count(); QVector<int> srcModel;   // modelIdx por cada item añadido
+            if(modelIdx>=0){ for(const auto& pr: novaInputTrackSources(modelIdx)){
+                in->addItem(QString("De %1").arg(pr.first)); srcModel.append(pr.second); } }
+            // seleccionar el item que refleje la fuente actual
+            if(!inFrom.isEmpty()){ int ix=in->findText(QString("De %1").arg(inFrom.section(',',0,0).trimmed()));
+                if(ix>=0) in->setCurrentIndex(ix); else in->setCurrentIndex(qBound(0,defaultIn,nFixed-1)); }
+            else in->setCurrentIndex(qBound(0,defaultIn,nFixed-1));
+            v->addWidget(in);
+            QObject::connect(in,QOverload<int>::of(&QComboBox::currentIndexChanged),[name,nFixed,srcModel,modelIdx](int idx){
+                if(idx>=nFixed && modelIdx>=0){ int si=idx-nFixed; if(si>=0&&si<srcModel.size()) novaSetTrackInputFrom(modelIdx, srcModel[si]); }
+                else novaStatus(name+" \u2190 entrada"); });
+            // "de dónde viene el sonido": si otra(s) pista(s) rutean hacia ésta, mostrarlo.
+            if(!inFrom.isEmpty()){ QLabel* src=new QLabel(QString("\u2190 de %1").arg(inFrom));
+                src->setStyleSheet("color:#e8b200;font-size:8px;"); src->setWordWrap(true);
+                src->setToolTip("Esta pista recibe el sonido de: "+inFrom); v->addWidget(src); }
             // --- Monitor In/Auto/Off ---
             QHBoxLayout *mon=new QHBoxLayout; mon->setSpacing(2);
             auto monBtn=[&](const QString&t,bool on)->QPushButton*{ QPushButton*x=new QPushButton(t); x->setCheckable(true); x->setChecked(on);
@@ -1408,19 +1425,25 @@ public:
             v->addLayout(sl);
         }
 
-        // --- Pan + Fader en una fila ---
+        // --- Pan + Fader en una fila --- (sincronizados con la pista del arreglo vía MODELO)
         QHBoxLayout *pf=new QHBoxLayout; pf->setSpacing(4); pf->setContentsMargins(0,0,0,0);
-        float pv = live? nova_track_get_pan(g_engine,engTrack):0.5f;
+        bool useModel = (modelIdx>=0 && g_proj);
+        Project* MP = useModel? (Project*)g_proj : nullptr;
+        float pv = useModel? (float)MP->tracks[modelIdx].pan : (live? nova_track_get_pan(g_engine,engTrack):0.5f);
         Knob *pk=new Knob("PAN", pv<0.45?"L":(pv>0.55?"R":"C"), pv);
-        if(live) pk->onChange=[engTrack](float v){ if(g_engine) nova_track_pan(g_engine,engTrack,v); };
+        if(useModel) pk->onChange=[engTrack,modelIdx,MP](float v){ MP->tracks[modelIdx].pan=v;
+            if(g_engine&&engTrack>=0) nova_track_pan(g_engine,engTrack,v); novaRepaintArranger(); };
+        else if(live) pk->onChange=[engTrack](float v){ if(g_engine) nova_track_pan(g_engine,engTrack,v); };
         pf->addWidget(pk,0,Qt::AlignTop);
-        QSlider *f=new QSlider(Qt::Vertical); f->setRange(0,100);
-        f->setValue(master?100:(live? int(nova_track_get_gain(g_engine,engTrack)*100):70));
+        QSlider *f=new QSlider(Qt::Vertical); f->setRange(0,120);   // 0..120 -> ganancia 0..1.2 (100 = unidad)
+        f->setValue(master?100:(useModel? int(MP->tracks[modelIdx].volume*100+0.5): (live? int(nova_track_get_gain(g_engine,engTrack)*100):70)));
         f->setStyleSheet(QString(
             "QSlider::groove:vertical{width:4px;background:#333;border-radius:2px;}"
             "QSlider::handle:vertical{height:14px;background:%1;border-radius:3px;margin:0 -6px;}")
             .arg(master? "#e8b200" : (isReturn? "#5a9ad0":"#b0b0b0")));
         if(master) QObject::connect(f,&QSlider::valueChanged,[](int val){ if(g_engine) nova_set_master_gain(g_engine,val/100.0f); });
+        else if(useModel) QObject::connect(f,&QSlider::valueChanged,[engTrack,modelIdx,MP](int val){
+            MP->tracks[modelIdx].volume=val/100.0; if(g_engine&&engTrack>=0) nova_track_gain(g_engine,engTrack,val/100.0f); novaRepaintArranger(); });
         else if(live) QObject::connect(f,&QSlider::valueChanged,[engTrack](int val){ if(g_engine) nova_track_gain(g_engine,engTrack,val/100.0f); });
         pf->addWidget(f,1);
         ChannelMeter *mtr=new ChannelMeter; pf->addWidget(mtr);
@@ -1465,10 +1488,19 @@ public:
         // al silenciar, atenuar el nombre (como el "track off" de Ableton)
         QObject::connect(mB,&QPushButton::toggled,[n,edge](bool on){
             n->setStyleSheet(QString("color:%1;font-weight:bold;font-size:11px;").arg(on?QString("#6a6a6a"):edge.name())); });
-        QLabel *rec=new QLabel(QChar(0x25CF)); rec->setToolTip("Armar para grabar"); rec->setAlignment(Qt::AlignCenter); rec->setFixedSize(22,15);
-        rec->setStyleSheet("background:#1a1a1a;border:1px solid #333;border-radius:2px;color:#e24a3b;font-size:9px;");
+        QPushButton *rec=mkBtn(QString(QChar(0x25CF))); rec->setToolTip("Armar para grabar");
+        rec->setStyleSheet("QPushButton{background:#1a1a1a;border:1px solid #333;border-radius:2px;color:#e24a3b;font-size:9px;}"
+                           "QPushButton:checked{background:#e24a3b;color:#fff;font-weight:bold;}");
+        // --- estado inicial desde el MODELO (para que mezclador y pistas coincidan) ---
+        if(modelIdx>=0 && g_proj){ const Track& mt=((Project*)g_proj)->tracks[modelIdx];
+            mB->setChecked(mt.mute); sB->setChecked(mt.solo); rec->setChecked(mt.armed);
+            n->setStyleSheet(QString("color:%1;font-weight:bold;font-size:11px;").arg(mt.mute?QString("#6a6a6a"):edge.name())); }
         b->addWidget(mB); b->addWidget(sB); if(!isReturn) b->addWidget(rec); b->addStretch();
-        if(live){
+        if(modelIdx>=0){
+            QObject::connect(mB,&QPushButton::clicked,[modelIdx](bool on){ novaTrackSetMute(modelIdx,on); });
+            QObject::connect(sB,&QPushButton::clicked,[modelIdx](bool on){ novaTrackSetSolo(modelIdx,on); });
+            QObject::connect(rec,&QPushButton::clicked,[modelIdx](bool on){ novaTrackSetArm(modelIdx,on); });
+        } else if(live){
             QObject::connect(mB,&QPushButton::clicked,[engTrack](bool on){ if(g_engine) nova_track_mute(g_engine,engTrack,on); });
             QObject::connect(sB,&QPushButton::clicked,[engTrack](bool on){ if(g_engine) nova_track_solo(g_engine,engTrack,on); });
         }
@@ -1561,7 +1593,8 @@ public:
             int code=0; if(mi>=0){ int ot=P->tracks[mi].outTarget;
                 if(ot<0){ int pg=parentGrp[mi]; code=(pg>=0&&gbusOf[pg]>=0)?10+gbusOf[pg]:0; } else code=ot; }
             int curIdx=outCodes.indexOf(code); if(curIdx<0) curIdx=0;
-            ChannelStrip *cs=new ChannelStrip(nm, cols[(col++)%5], i, false, 2+i, false, nullptr, outTargets, curIdx, outCodes);
+            QString inFrom = (mi>=0)? novaRouteSourceName(mi) : QString();
+            ChannelStrip *cs=new ChannelStrip(nm, cols[(col++)%5], i, false, 2+i, false, nullptr, outTargets, curIdx, outCodes, inFrom, mi);
             cs->onSelectDev=toRack([nm]{ if(DevicesView::instance) DevicesView::instance->showByName(nm); });
             h->addWidget(cs);
         }

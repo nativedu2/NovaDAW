@@ -5,6 +5,26 @@ Historial de cambios del proyecto. La descarga está siempre en
 
 ---
 
+## v5.11 — Ruteo "de dónde viene el sonido" + mezclador y pistas totalmente sincronizados
+
+**Grabar en la pista armada (resample de instrumento → audio).** La grabación va
+ahora a la pista **armada** (punto rojo ●), no a la seleccionada. Así, para hacer
+resample de un instrumento a una pista de audio: armas la pista de audio (con el
+instrumento ruteado hacia ella) y graba AHÍ, aunque tengas seleccionado el
+instrumento. Antes grababa por error en la pista de instrumento.
+
+**"Audio From": elige de dónde viene el sonido.** En la ENTRADA de cualquier pista
+(cabecera del arreglo o tira del mezclador) puedes elegir **De otra pista →** y
+seleccionar el instrumento o la pista de audio que la alimenta. La pista destino
+muestra **"← de X"** para que se vea siempre el origen del sonido.
+
+**Mezclador y pistas totalmente sincronizados.** Los botones **M / S / Armar**, el
+**fader** de volumen, el **knob** de panorama y los **ruteos** comparten estado: lo
+que cambies en el mezclador se refleja en la pista del arreglo y viceversa, al
+instante.
+
+---
+
 ## v5.10.1 — Arreglo: el mezclador ya no se cae
 
 - **Corregido un cierre inesperado al abrir el Mezclador** (y al importar/añadir
