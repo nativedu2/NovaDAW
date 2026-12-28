@@ -5,6 +5,13 @@ Historial de cambios del proyecto. La descarga está siempre en
 
 ---
 
+## v5.05 — NovaEspañola rediseñado a medida de una guitarra concreta
+
+- **NovaEspañola reconstruido** y afinado a una guitarra española de referencia (resonancia de caja medida ~182 Hz, medios ahuecados y agudos que caen pronto). Cadena limpia sin aliasing: expansor/puerta por **RMS** (limpia el suelo de ruido de ~−46 dBFS de verdad), **high-cut** para quitar el siseo, control de la **resonancia de caja a 182 Hz**, realce de ataque (uñas), compresión, saturación de madera a 4×, aire y reverb.
+- **20 parámetros** y **18 presets de estilo** (Natural, Clásica, Flamenca, Rumba, Bolero, Copla, Bulería, Sevillanas, Trémolo, Punteo, Rasgueo, Picado, Concierto, Cálida, Brillante, Íntima, Moderna, Cercana).
+- **17 presets «Esta guitarra»** en la barra de presets del plugin, y **6 presets de EQ** para esta guitarra en NovaEQ (equilibrada, anti-retumbo, presencia, cálida, definición, brillante).
+- Nota: los plugins de guitarra siguen en proceso; este queda afinado a esta guitarra en concreto.
+
 ## v5.04 — Grabar en la barra amarilla + preservar la posición al reconstruir
 
 - **La grabación empieza en la barra amarilla** (cabezal de la línea de tiempo), en cualquier pista, esté ruteada o no. Puedes grabar **una o varias veces** en la misma pista a distintas posiciones, y **dejar huecos en blanco** (grabar lejos del contenido; el motor no se para al final si no hay bucle).
