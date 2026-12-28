@@ -474,12 +474,27 @@ int nova_add_tone(NovaEngine*e,int i,double freq,double startBeat,double lenBeat
     return r;
 }
 
+/* sampler (bajo realista muestreado) */
+extern int  nova_sampler_ready(void);
+extern void nova_sampler_render(double freq,int frames,int sr,float amp,float*out);
+
 int nova_add_note(NovaEngine*e,int i,const char*preset,double freq,double startBeat,double lenBeats,float amp){
-    const SynthPreset*p=nova_synth_find(preset);
     Track*t=tk(e,i);
-    if(!p||!t) return -1;
+    if(!t) return -1;
     int frames=(int)(lenBeats*spb(e));
     if(frames<=0) return -1;
+    /* ¿instrumento MUESTREADO? (bajo Growly) -> usa el sampler en vez del sintetizador */
+    int sampled = preset && nova_sampler_ready() &&
+                  (strstr(preset,"muestreado")||strstr(preset,"Growly")||strstr(preset,"growly"));
+    if(sampled){
+        float*buf=(float*)malloc(sizeof(float)*frames);
+        nova_sampler_render(freq,frames,e->sr,amp,buf);
+        int r=nova_add_clip(e,i,buf,frames,1,startBeat);
+        free(buf);
+        return r;
+    }
+    const SynthPreset*p=nova_synth_find(preset);
+    if(!p) return -1;
     float*buf=(float*)malloc(sizeof(float)*frames);
     nova_synth_render(p,freq,frames,e->sr,amp,buf);
     int r=nova_add_clip(e,i,buf,frames,1,startBeat);

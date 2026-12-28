@@ -5,6 +5,12 @@ Historial de cambios del proyecto. La descarga está siempre en
 
 ---
 
+## v5.07 — Bajo realista MUESTREADO (sampler) con samples CC0
+
+- **Nuevo motor de muestreo (sampler)** en NovaDAW: carga un banco de WAV (una por nota raíz) y al tocar reproduce la muestra más cercana resampleada al tono pedido, con envolvente. Afinación verificada (error <0.5% en casi todo el rango del bajo).
+- **Nuevo instrumento «Bajo Growly (muestreado)»**: bajo eléctrico real (Squier Jazz) con 14 notas muestreadas cada tercera menor, cubriendo el rango de un bajo. Se toca por MIDI como cualquier instrumento.
+- **Muestras: Growlybass de dsmolken / Karoryfer Samples, licencia CC0 1.0** (dominio público, redistribuibles). Incluidas en `samples/bass` junto al programa (y en el instalador). No es el Scarbee Rickenbacker de Native Instruments, pero sí un bajo real muestreado y legal.
+
 ## v5.06 — Pistas importadas en el mezclador + bajo eléctrico (instrumento)
 
 - **La pista de un audio importado aparece ya en el mezclador** con sus envíos y retornos. Antes el mezclador se construía una sola vez desde el motor y no reflejaba las pistas nuevas; ahora se reconstruye al importar y al abrir la pestaña Mezclador, y el motor se reconstruye al importar (no solo al pulsar Play).

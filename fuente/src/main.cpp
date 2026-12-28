@@ -2778,9 +2778,15 @@ static bool exportWavRange(const char* path, double startBeat, double endBeat, b
 }
 static bool exportWav(const char* path){ return exportWavRange(path,0,0,false); }
 
+extern "C" int nova_sampler_load(const char* dir);
 int main(int argc, char **argv) {
     QApplication app(argc, argv);
     if (qEnvironmentVariableIsSet("NOVA_LIGHT")) novaLight()=true;
+    // Cargar el banco de muestras del bajo realista (junto al .exe: samples/bass).
+    { QString sd=QCoreApplication::applicationDirPath()+"/samples/bass";
+      int ns=nova_sampler_load(sd.toLocal8Bit().constData());
+      if(ns<=0){ sd=QCoreApplication::applicationDirPath()+"/samples";   // alternativa
+                 nova_sampler_load(sd.toLocal8Bit().constData()); } }
     // ---- pantalla de carga con barra de progreso (solo en arranque normal) ----
     QWidget* splash=nullptr; QProgressBar* sbar=nullptr; QLabel* smsg=nullptr;
     bool gui = !qEnvironmentVariableIsSet("NOVA_X");
