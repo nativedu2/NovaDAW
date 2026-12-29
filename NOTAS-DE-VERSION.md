@@ -5,6 +5,27 @@ Historial de cambios del proyecto. La descarga está siempre en
 
 ---
 
+## v5.19 — Compatibilidad con plugins exigentes (Native Instruments, etc.)
+
+Mejoras en el host VST3 para que los plugins grandes (Kontakt, Massive, Komplete
+Kontrol...) carguen y funcionen, no solo que no tumben el programa:
+
+- **Inicialización de COM** en el hilo que carga el plugin. Muchos plugins comerciales
+  usan COM internamente y petaban al cargarse porque el host no lo inicializaba.
+- **Controlador de edición SEPARADO.** Los plugins de Native Instruments tienen el
+  componente de audio y el controlador en objetos distintos; ahora NovaDAW pide la
+  clase del controlador, lo instancia, lo inicializa y **conecta ambos** por
+  IConnectionPoint (como exige la norma VST3). Antes se quedaba sin controlador.
+- **ProcessContext válido** (tempo, sample rate y posición) en cada bloque. Los
+  instrumentos y los efectos con sincronía lo exigen; con el contexto nulo anterior se
+  portaban mal.
+
+Nota: NovaDAW compila con MinGW/GCC, que no admite el blindaje por SEH de MSVC, así que
+un plugin que aun así peta por dentro no se puede "atrapar"; estas mejoras van dirigidas
+a que arranquen y suenen correctamente.
+
+---
+
 ## v5.18 — Opción para desinstalar los plugins VST3
 
 - Nuevo: **Opciones → Desinstalar plugins VST3 de NovaDAW…**. Busca los plugins de

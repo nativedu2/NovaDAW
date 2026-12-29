@@ -6,6 +6,8 @@
 #include "pluginterfaces/vst/ivstaudioprocessor.h"
 #include "pluginterfaces/vst/ivsthostapplication.h"
 #include "pluginterfaces/vst/ivsteditcontroller.h"
+#include "pluginterfaces/vst/ivstmessage.h"
+#include "pluginterfaces/vst/ivstprocesscontext.h"
 #include "pluginterfaces/vst/vstspeaker.h"
 #include <string.h>
 #include <string>
@@ -78,11 +80,15 @@ struct NovaVst3 {
     IComponent* comp=nullptr;
     IAudioProcessor* proc=nullptr;
     IEditController* ctrl=nullptr;
+    bool ctrlSeparate=false;                 // true = controlador en objeto aparte (Native Instruments, etc.)
+    IConnectionPoint* cpComp=nullptr;        // conexión componente <-> controlador
+    IConnectionPoint* cpCtrl=nullptr;
     NovaHost host;
     std::string name;
     int maxBlock=2048; double sr=48000;
     bool active=false, processing=false;
     int audioIn=1, audioOut=1;   // nº de buses de audio (0 entradas = instrumento: no se le enruta audio)
+    long long timeSamples=0;     // posición para el ProcessContext (avanza por bloque)
 };
 
 static IPluginFactory* getFactory(dso_t d){
@@ -95,6 +101,7 @@ static IPluginFactory* getFactory(dso_t d){
    punteros/estados inválidos). No captura violaciones de acceso: mingw/GCC no
    tiene __try/__except; el aislamiento total de un plugin que peta se diagnostica
    aparte. Devuelve 1 OK, 0 fallo normal. ---- */
+/* Validación defensiva de cada llamada al plugin. Devuelve 1 OK, 0 fallo. */
 static int seh_create(IPluginFactory* fac, const PClassInfo* ci, IComponent** comp){
     if(!fac||!ci||!comp) return 0; *comp=nullptr;
     return (fac->createInstance(ci->cid, IComponent::iid,(void**)comp)==kResultOk && *comp)?1:0; }
@@ -102,15 +109,25 @@ static int seh_init(IComponent* c, IHostApplication* host){ return (c && c->init
 static int seh_setup(IAudioProcessor* p, ProcessSetup* s){ if(!p||!s) return 0; p->setupProcessing(*s); return 1; }
 static int seh_activate(IComponent* c, IAudioProcessor* p){ if(!c||!p) return 0; c->setActive(true); p->setProcessing(true); return 1; }
 static int seh_proc(IAudioProcessor* p, ProcessData* pd){ if(!p||!pd) return 0; p->process(*pd); return 1; }
+static int seh_ctrl_create(IPluginFactory* fac, const TUID cid, IEditController** c){
+    if(!fac||!c) return 0; *c=nullptr;
+    return (fac->createInstance(cid, IEditController::iid,(void**)c)==kResultOk && *c)?1:0; }
+static int seh_ctrl_init(IEditController* c, IHostApplication* host){ return (c && c->initialize(host)==kResultOk)?1:0; }
 
 extern "C" NovaVst3* nova_vst3_open(const char* path, double sampleRate, int maxBlock){
+#ifdef _WIN32
+    /* Muchos plugins (Native Instruments, iZotope...) usan COM internamente y PETAN al
+       cargarse si el hilo no tiene COM inicializado. Lo inicializamos una vez por hilo. */
+    { static thread_local bool comInit=false;
+      if(!comInit){ CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED); comInit=true; } }
+#endif
     std::string bin=resolveBinary(path);
     dso_t d=dso_open(bin.c_str());
     if(!d) return nullptr;
     IPluginFactory* fac=getFactory(d);
     if(!fac){ dso_close(d); return nullptr; }
 
-    IComponent* comp=nullptr; PClassInfo ci; std::string nm;
+    IComponent* comp=nullptr; PClassInfo ci; std::string nm; TUID ctrlCid; bool haveCtrlCid=false;
     int32 nc=fac->countClasses();
     for(int32 i=0;i<nc;i++){
         if(fac->getClassInfo(i,&ci)!=kResultOk) continue;
@@ -119,8 +136,7 @@ extern "C" NovaVst3* nova_vst3_open(const char* path, double sampleRate, int max
         if(cr==1){ nm=ci.name; break; }                 // instanciado OK
         comp=nullptr;                                    // cr==0 fallo normal, cr==-1 petó: probar siguiente clase
     }
-    fac->release();
-    if(!comp){ dso_close(d); return nullptr; }
+    if(!comp){ fac->release(); dso_close(d); return nullptr; }
 
     NovaVst3* h=new NovaVst3();
     h->dso=d; h->comp=comp; h->name=nm.empty()?"VST3":nm;
@@ -151,8 +167,29 @@ extern "C" NovaVst3* nova_vst3_open(const char* path, double sampleRate, int max
     setup.maxSamplesPerBlock=h->maxBlock; setup.sampleRate=h->sr;
     if(seh_setup(h->proc,&setup)!=1){ delete h; return nullptr; }  // petó en setupProcessing
 
-    /* controlador de edición (plugin single-component: el mismo objeto lo implementa) */
+    /* ---- CONTROLADOR DE EDICIÓN ----
+       single-component: el mismo objeto implementa IEditController.
+       SEPARADO (Native Instruments, Waves, muchos comerciales): hay que pedir su class-id al
+       componente, instanciarlo con la factoría, inicializarlo y CONECTAR ambos por IConnectionPoint,
+       o el plugin no funciona (o peta). */
     if(comp->queryInterface(IEditController::iid,(void**)&h->ctrl)!=kResultOk) h->ctrl=nullptr;
+    if(!h->ctrl){
+        TUID cid;
+        if(comp->getControllerClassId(cid)==kResultOk){
+            IEditController* c2=nullptr;
+            if(seh_ctrl_create(fac,cid,&c2)==1 && c2){
+                if(seh_ctrl_init(c2,&h->host)==1){
+                    h->ctrl=c2; h->ctrlSeparate=true;
+                    IConnectionPoint* a=nullptr; IConnectionPoint* b=nullptr;
+                    if(comp->queryInterface(IConnectionPoint::iid,(void**)&a)==kResultOk && a &&
+                       c2->queryInterface(IConnectionPoint::iid,(void**)&b)==kResultOk && b){
+                        a->connect(b); b->connect(a); h->cpComp=a; h->cpCtrl=b;
+                    } else { if(a)a->release(); if(b)b->release(); }
+                } else { /* el controlador petó al iniciar: seguimos sin él (el audio funciona) */ if(c2) c2->release(); }
+            }
+        }
+    }
+    fac->release();   // la factoría ya no hace falta
 
     if(seh_activate(comp,h->proc)!=1){ delete h; return nullptr; }  // petó al activar
     h->active=true; h->processing=true;
@@ -209,7 +246,24 @@ extern "C" void nova_vst3_process(NovaVst3* h, const float* inL, const float* in
     pd.processMode=kRealtime; pd.symbolicSampleSize=kSample32; pd.numSamples=n;
     pd.numInputs=1; pd.numOutputs=1; pd.inputs=&ib; pd.outputs=&ob;
     pd.inputParameterChanges=nullptr; pd.outputParameterChanges=nullptr;
-    pd.inputEvents=nullptr; pd.outputEvents=nullptr; pd.processContext=nullptr;
+    pd.inputEvents=nullptr; pd.outputEvents=nullptr;
+    /* ProcessContext VÁLIDO: tempo, sample rate y posición. Muchos plugins (sobre todo
+       instrumentos y efectos con sincronía) lo exigen; con null se portan mal o petan. */
+    Steinberg::Vst::ProcessContext ctx; memset(&ctx,0,sizeof(ctx));
+    double bpm=120.0;
+    ctx.state = Steinberg::Vst::ProcessContext::kPlaying
+              | Steinberg::Vst::ProcessContext::kTempoValid
+              | Steinberg::Vst::ProcessContext::kTimeSigValid
+              | Steinberg::Vst::ProcessContext::kProjectTimeMusicValid
+              | Steinberg::Vst::ProcessContext::kContTimeValid;
+    ctx.sampleRate = h->sr;
+    ctx.projectTimeSamples = h->timeSamples;
+    ctx.continousTimeSamples = h->timeSamples;
+    ctx.tempo = bpm;
+    ctx.timeSigNumerator = 4; ctx.timeSigDenominator = 4;
+    ctx.projectTimeMusic = (double)h->timeSamples / h->sr * (bpm/60.0);   // en negras
+    pd.processContext=&ctx;
+    h->timeSamples += n;
     if(seh_proc(h->proc,&pd)!=1){            // el plugin petó al procesar: lo desactivo y paso el audio sin tocar
         h->proc=nullptr;
         if(outL&&inL)memcpy(outL,inL,n*sizeof(float)); if(outR&&inR)memcpy(outR,inR,n*sizeof(float)); return; }
@@ -222,7 +276,12 @@ extern "C" void nova_vst3_close(NovaVst3* h){
     if(!h) return;
     if(h->proc){ if(h->processing) h->proc->setProcessing(false); }
     if(h->comp && h->active) h->comp->setActive(false);
-    if(h->ctrl) h->ctrl->release();
+    /* desconectar componente <-> controlador (plugins con controlador separado) */
+    if(h->cpComp){ h->cpComp->disconnect(h->cpCtrl); }
+    if(h->cpCtrl){ h->cpCtrl->disconnect(h->cpComp); }
+    if(h->cpCtrl) h->cpCtrl->release();
+    if(h->cpComp) h->cpComp->release();
+    if(h->ctrl){ if(h->ctrlSeparate) h->ctrl->terminate(); h->ctrl->release(); }
     if(h->proc) h->proc->release();
     if(h->comp){ h->comp->terminate(); h->comp->release(); }
     dso_close(h->dso);

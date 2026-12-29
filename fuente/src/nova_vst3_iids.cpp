@@ -4,6 +4,7 @@
 #include "pluginterfaces/vst/ivstaudioprocessor.h"
 #include "pluginterfaces/vst/ivsthostapplication.h"
 #include "pluginterfaces/vst/ivsteditcontroller.h"
+#include "pluginterfaces/vst/ivstmessage.h"
 
 namespace Steinberg {
 namespace Vst {
@@ -11,5 +12,6 @@ DEF_CLASS_IID (IComponent)
 DEF_CLASS_IID (IAudioProcessor)
 DEF_CLASS_IID (IHostApplication)
 DEF_CLASS_IID (IEditController)
+DEF_CLASS_IID (IConnectionPoint)
 }
 }
