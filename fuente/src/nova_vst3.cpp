@@ -38,6 +38,70 @@ using namespace Steinberg::Vst;
 
 typedef IPluginFactory* (PLUGIN_API *GetFactoryProc)();
 
+/* ============================================================================
+   CORTAFUEGOS DE FALLOS + LOG
+   Un plugin mal portado (Kontakt, Komplete Kontrol...) puede provocar un fallo de
+   memoria dentro de SU propio código. Sin protección, ese fallo mata TODO NovaDAW.
+   MinGW/GCC no admite el __try/__except de MSVC, pero sí la API de Windows
+   AddVectoredExceptionHandler, que combinada con setjmp/longjmp permite "atrapar" el
+   fallo y volver a un punto seguro: el plugin se descarta, pero el programa sigue vivo.
+   Además dejamos un registro en nova_plugin_log.txt (junto al .exe) con la última fase
+   alcanzada, para saber DÓNDE falla cada plugin. ============================================================================ */
+#include <setjmp.h>
+#include <stdio.h>
+#include <time.h>
+
+static thread_local jmp_buf g_pluginJmp;
+static thread_local volatile int g_inPlugin=0;   // 1 = estamos dentro de una llamada al plugin
+
+#ifdef _WIN32
+static LPTOP_LEVEL_EXCEPTION_FILTER g_prevUef=nullptr;
+static LONG WINAPI novaPluginUef(EXCEPTION_POINTERS* ep){
+    DWORD code = ep && ep->ExceptionRecord ? ep->ExceptionRecord->ExceptionCode : 0;
+    /* Este filtro SOLO se invoca cuando NADIE más gestionó el fallo, o sea cuando el proceso
+       iba a morir. Si fue DENTRO de una llamada al plugin, volvemos a un punto seguro. Un
+       plugin con su propio __try/__except sigue funcionando porque ese se ejecuta antes.
+       NO tocamos excepciones de C++ (aquí no llegan). */
+    if(g_inPlugin && (code==EXCEPTION_ACCESS_VIOLATION || code==EXCEPTION_ILLEGAL_INSTRUCTION ||
+                      code==EXCEPTION_PRIV_INSTRUCTION  || code==EXCEPTION_IN_PAGE_ERROR)){
+        g_inPlugin=0;
+        longjmp(g_pluginJmp, (int)(code?code:1));   // salta de vuelta al punto seguro
+    }
+    return g_prevUef ? g_prevUef(ep) : EXCEPTION_CONTINUE_SEARCH;
+}
+static void novaInstallVeh(){
+    static bool done=false;
+    if(!done){ g_prevUef = SetUnhandledExceptionFilter(novaPluginUef); done=true; }
+}
+#else
+static void novaInstallVeh(){}
+#endif
+
+/* Ruta del log, junto al ejecutable. */
+static std::string novaLogPath(){
+#ifdef _WIN32
+    char buf[MAX_PATH]={0}; DWORD n=GetModuleFileNameA(nullptr,buf,MAX_PATH);
+    std::string p(buf, n>0?n:0); size_t s=p.find_last_of("\\/");
+    std::string dir = (s==std::string::npos)? std::string(".") : p.substr(0,s);
+    return dir + "\\nova_plugin_log.txt";
+#else
+    return "/tmp/nova_plugin_log.txt";
+#endif
+}
+static void novaLog(const char* stage, const char* detail=nullptr){
+    FILE* f=fopen(novaLogPath().c_str(),"a");
+    if(!f) return;
+    time_t t=time(nullptr); struct tm* lt=localtime(&t); char ts[32]="";
+    if(lt) strftime(ts,sizeof(ts),"%H:%M:%S",lt);
+    fprintf(f,"[%s] %s%s%s\n", ts, stage, detail?" : ":"", detail?detail:"");
+    fclose(f);
+}
+
+/* Macro: ejecuta una interacción con el plugin bajo el cortafuegos.
+   Si el plugin provoca un fallo duro, en vez de morir ejecutamos 'onFault'. */
+#define NOVA_PLUGIN_TRY()      (setjmp(g_pluginJmp)==0 ? (g_inPlugin=1,1) : (g_inPlugin=0,0))
+#define NOVA_PLUGIN_END()      do{ g_inPlugin=0; }while(0)
+
 /* Resuelve el binario real dentro de un bundle .vst3 (carpeta) o usa la ruta tal cual. */
 static std::string resolveBinary(const char* path){
     std::string p(path?path:"");
@@ -135,20 +199,47 @@ static IPluginFactory* getFactory(dso_t d){
    punteros/estados inválidos). No captura violaciones de acceso: mingw/GCC no
    tiene __try/__except; el aislamiento total de un plugin que peta se diagnostica
    aparte. Devuelve 1 OK, 0 fallo normal. ---- */
-/* Validación defensiva de cada llamada al plugin. Devuelve 1 OK, 0 fallo. */
+/* Cada llamada al plugin pasa por el cortafuegos: devuelve 1 OK, 0 fallo normal, -1 si
+   el plugin PROVOCÓ UN FALLO DURO (y entonces no se le vuelve a llamar). */
 static int seh_create(IPluginFactory* fac, const PClassInfo* ci, IComponent** comp){
     if(!fac||!ci||!comp) return 0; *comp=nullptr;
-    return (fac->createInstance(ci->cid, IComponent::iid,(void**)comp)==kResultOk && *comp)?1:0; }
-static int seh_init(IComponent* c, IHostApplication* host){ return (c && c->initialize(host)==kResultOk)?1:0; }
-static int seh_setup(IAudioProcessor* p, ProcessSetup* s){ if(!p||!s) return 0; p->setupProcessing(*s); return 1; }
-static int seh_activate(IComponent* c, IAudioProcessor* p){ if(!c||!p) return 0; c->setActive(true); p->setProcessing(true); return 1; }
-static int seh_proc(IAudioProcessor* p, ProcessData* pd){ if(!p||!pd) return 0; p->process(*pd); return 1; }
+    if(!NOVA_PLUGIN_TRY()) return -1;
+    tresult r=fac->createInstance(ci->cid, IComponent::iid,(void**)comp); NOVA_PLUGIN_END();
+    return (r==kResultOk && *comp)?1:0; }
+static int seh_init(IComponent* c, IHostApplication* host){
+    if(!c) return 0;
+    if(!NOVA_PLUGIN_TRY()) return -1;
+    tresult r=c->initialize(host); NOVA_PLUGIN_END();
+    return (r==kResultOk)?1:0; }
+static int seh_setup(IAudioProcessor* p, ProcessSetup* s){
+    if(!p||!s) return 0;
+    if(!NOVA_PLUGIN_TRY()) return -1;
+    p->setupProcessing(*s); NOVA_PLUGIN_END(); return 1; }
+static int seh_activate(IComponent* c, IAudioProcessor* p){
+    if(!c||!p) return 0;
+    if(!NOVA_PLUGIN_TRY()) return -1;
+    c->setActive(true); p->setProcessing(true); NOVA_PLUGIN_END(); return 1; }
+static int seh_proc(IAudioProcessor* p, ProcessData* pd){
+    if(!p||!pd) return 0;
+    if(!NOVA_PLUGIN_TRY()) return -1;
+    p->process(*pd); NOVA_PLUGIN_END(); return 1; }
 static int seh_ctrl_create(IPluginFactory* fac, const TUID cid, IEditController** c){
     if(!fac||!c) return 0; *c=nullptr;
-    return (fac->createInstance(cid, IEditController::iid,(void**)c)==kResultOk && *c)?1:0; }
-static int seh_ctrl_init(IEditController* c, IHostApplication* host){ return (c && c->initialize(host)==kResultOk)?1:0; }
+    if(!NOVA_PLUGIN_TRY()) return -1;
+    tresult r=fac->createInstance(cid, IEditController::iid,(void**)c); NOVA_PLUGIN_END();
+    return (r==kResultOk && *c)?1:0; }
+static int seh_ctrl_init(IEditController* c, IHostApplication* host){
+    if(!c) return 0;
+    if(!NOVA_PLUGIN_TRY()) return -1;
+    tresult r=c->initialize(host); NOVA_PLUGIN_END();
+    return (r==kResultOk)?1:0; }
+/* Guarda genérica para llamadas sueltas (queryInterface, buses, setBusArrangements...).
+   Ejecuta 'call' bajo el cortafuegos; devuelve 1 OK, -1 si reventó. */
+#define SEH_RUN(call)  ( !NOVA_PLUGIN_TRY() ? -1 : ((call), g_inPlugin=0, 1) )
 
 extern "C" NovaVst3* nova_vst3_open(const char* path, double sampleRate, int maxBlock){
+    novaInstallVeh();                 // cortafuegos activo antes de tocar ningún plugin
+    novaLog("ABRIR", path);
 #ifdef _WIN32
     /* Muchos plugins (Native Instruments, iZotope...) usan COM internamente y PETAN al
        cargarse si el hilo no tiene COM inicializado. Lo inicializamos una vez por hilo. */
@@ -157,79 +248,103 @@ extern "C" NovaVst3* nova_vst3_open(const char* path, double sampleRate, int max
 #endif
     std::string bin=resolveBinary(path);
     dso_t d=dso_open(bin.c_str());
-    if(!d) return nullptr;
+    if(!d){ novaLog("FALLO cargar binario (DLL no abre)", bin.c_str()); return nullptr; }
     IPluginFactory* fac=getFactory(d);
-    if(!fac){ dso_close(d); return nullptr; }
+    if(!fac){ novaLog("FALLO sin factoria"); dso_close(d); return nullptr; }
 
-    IComponent* comp=nullptr; PClassInfo ci; std::string nm; TUID ctrlCid; bool haveCtrlCid=false;
+    IComponent* comp=nullptr; PClassInfo ci; std::string nm;
     int32 nc=fac->countClasses();
     for(int32 i=0;i<nc;i++){
         if(fac->getClassInfo(i,&ci)!=kResultOk) continue;
         if(strcmp(ci.category, kVstAudioEffectClass)!=0) continue;
+        novaLog("instanciar componente", ci.name);
         int cr=seh_create(fac,&ci,&comp);
         if(cr==1){ nm=ci.name; break; }                 // instanciado OK
-        comp=nullptr;                                    // cr==0 fallo normal, cr==-1 petó: probar siguiente clase
+        if(cr==-1) novaLog("  -> REVENTO al instanciar (atrapado), probando siguiente clase");
+        comp=nullptr;
     }
-    if(!comp){ fac->release(); dso_close(d); return nullptr; }
+    if(!comp){ novaLog("FALLO sin componente de audio"); fac->release(); dso_close(d); return nullptr; }
 
     NovaVst3* h=new NovaVst3();
     h->dso=d; h->comp=comp; h->name=nm.empty()?"VST3":nm;
     h->sr=sampleRate>0?sampleRate:48000; h->maxBlock=maxBlock>0?maxBlock:2048;
 
+    novaLog("initialize componente");
     int ir=seh_init(comp,&h->host);
-    if(ir!=1){ // 0 = rechazó init; -1 = petó. Si petó, NO llamamos más métodos del plugin (estado corrupto).
+    if(ir!=1){ novaLog(ir==-1?"  -> REVENTO en initialize (atrapado)":"  -> initialize rechazado");
         if(ir==0){ comp->release(); dso_close(d); } delete h; return nullptr; }
-    if(comp->queryInterface(IAudioProcessor::iid,(void**)&h->proc)!=kResultOk || !h->proc){
-        comp->terminate(); comp->release(); dso_close(d); delete h; return nullptr; }
+
+    novaLog("queryInterface IAudioProcessor");
+    IAudioProcessor* ap=nullptr;
+    if(SEH_RUN(comp->queryInterface(IAudioProcessor::iid,(void**)&ap))!=1 || !ap){
+        novaLog("  -> sin IAudioProcessor"); comp->terminate(); comp->release(); dso_close(d); delete h; return nullptr; }
+    h->proc=ap;
 
     /* nº de buses de AUDIO: un instrumento (Komplete Kontrol, Massive...) tiene 0 entradas
        de audio. Pasarle una entrada que no existe hace que PETE al procesar. */
-    h->audioIn  = comp->getBusCount(kAudio, kInput);
-    h->audioOut = comp->getBusCount(kAudio, kOutput);
-    if(h->audioIn<0)  h->audioIn=0;
-    if(h->audioOut<1) h->audioOut=1;
-    /* activa los buses que existan */
-    for(int b=0;b<h->audioIn;b++)  comp->activateBus(kAudio, kInput,  b, true);
-    for(int b=0;b<h->audioOut;b++) comp->activateBus(kAudio, kOutput, b, true);
+    novaLog("getBusCount / activateBus");
+    { int32 ain=0, aout=0;
+      SEH_RUN(ain = comp->getBusCount(kAudio, kInput));
+      SEH_RUN(aout= comp->getBusCount(kAudio, kOutput));
+      h->audioIn  = ain<0?0:ain;
+      h->audioOut = aout<1?1:aout;
+      for(int b=0;b<h->audioIn;b++)  SEH_RUN(comp->activateBus(kAudio, kInput,  b, true));
+      for(int b=0;b<h->audioOut;b++) SEH_RUN(comp->activateBus(kAudio, kOutput, b, true)); }
+
     /* configura las disposiciones de altavoces solo para los buses presentes */
-    SpeakerArrangement in=SpeakerArr::kStereo, out=SpeakerArr::kStereo;
-    h->proc->setBusArrangements(h->audioIn>0?&in:nullptr, h->audioIn>0?1:0, &out, 1);
-    if(h->proc->canProcessSampleSize(kSample32)!=kResultOk){
-        h->proc->release(); comp->terminate(); comp->release(); dso_close(d); delete h; return nullptr; }
+    novaLog("setBusArrangements");
+    { SpeakerArrangement in=SpeakerArr::kStereo, out=SpeakerArr::kStereo;
+      SEH_RUN(h->proc->setBusArrangements(h->audioIn>0?&in:nullptr, h->audioIn>0?1:0, &out, 1)); }
+
+    novaLog("canProcessSampleSize");
+    { int can=0; int r=SEH_RUN(can = (h->proc->canProcessSampleSize(kSample32)==kResultOk)?1:0);
+      if(r!=1 || !can){ novaLog("  -> no admite 32 bits"); h->proc->release(); comp->terminate(); comp->release(); dso_close(d); delete h; return nullptr; } }
 
     ProcessSetup setup; setup.processMode=kRealtime; setup.symbolicSampleSize=kSample32;
     setup.maxSamplesPerBlock=h->maxBlock; setup.sampleRate=h->sr;
-    if(seh_setup(h->proc,&setup)!=1){ delete h; return nullptr; }  // petó en setupProcessing
+    novaLog("setupProcessing");
+    { int r=seh_setup(h->proc,&setup); if(r!=1){ novaLog(r==-1?"  -> REVENTO en setupProcessing (atrapado)":"  -> setupProcessing rechazado"); delete h; return nullptr; } }
 
     /* ---- CONTROLADOR DE EDICIÓN ----
        single-component: el mismo objeto implementa IEditController.
        SEPARADO (Native Instruments, Waves, muchos comerciales): hay que pedir su class-id al
        componente, instanciarlo con la factoría, inicializarlo y CONECTAR ambos por IConnectionPoint,
        o el plugin no funciona (o peta). */
-    if(comp->queryInterface(IEditController::iid,(void**)&h->ctrl)!=kResultOk) h->ctrl=nullptr;
+    novaLog("queryInterface IEditController (single)");
+    IEditController* ec=nullptr;
+    if(SEH_RUN(comp->queryInterface(IEditController::iid,(void**)&ec))==1 && ec) h->ctrl=ec; else h->ctrl=nullptr;
     if(!h->ctrl){
-        TUID cid;
-        if(comp->getControllerClassId(cid)==kResultOk){
+        TUID cid; int gr=0;
+        SEH_RUN(gr = (comp->getControllerClassId(cid)==kResultOk)?1:0);
+        if(gr==1){
+            novaLog("instanciar controlador SEPARADO");
             IEditController* c2=nullptr;
-            if(seh_ctrl_create(fac,cid,&c2)==1 && c2){
-                if(seh_ctrl_init(c2,&h->host)==1){
+            int cc=seh_ctrl_create(fac,cid,&c2);
+            if(cc==1 && c2){
+                int ci2=seh_ctrl_init(c2,&h->host);
+                if(ci2==1){
                     h->ctrl=c2; h->ctrlSeparate=true;
+                    novaLog("conectar componente <-> controlador");
                     IConnectionPoint* a=nullptr; IConnectionPoint* b=nullptr;
-                    if(comp->queryInterface(IConnectionPoint::iid,(void**)&a)==kResultOk && a &&
-                       c2->queryInterface(IConnectionPoint::iid,(void**)&b)==kResultOk && b){
-                        a->connect(b); b->connect(a); h->cpComp=a; h->cpCtrl=b;
+                    int qa=SEH_RUN(comp->queryInterface(IConnectionPoint::iid,(void**)&a));
+                    int qb=SEH_RUN(c2->queryInterface(IConnectionPoint::iid,(void**)&b));
+                    if(qa==1 && a && qb==1 && b){
+                        if(SEH_RUN(a->connect(b))==1 && SEH_RUN(b->connect(a))==1){ h->cpComp=a; h->cpCtrl=b; }
+                        else { novaLog("  -> REVENTO al conectar (atrapado); sigo sin conexion"); if(a)a->release(); if(b)b->release(); }
                     } else { if(a)a->release(); if(b)b->release(); }
-                } else { /* el controlador petó al iniciar: seguimos sin él (el audio funciona) */ if(c2) c2->release(); }
-            }
+                } else { novaLog(ci2==-1?"  -> REVENTO al iniciar controlador (atrapado)":"  -> controlador rechazo init"); if(c2) c2->release(); }
+            } else if(cc==-1) novaLog("  -> REVENTO al instanciar controlador (atrapado)");
         }
     }
     fac->release();   // la factoría ya no hace falta
 
     /* dar al controlador un IComponentHandler (obligatorio para muchos plugins) */
-    if(h->ctrl) h->ctrl->setComponentHandler(&h->chandler);
+    if(h->ctrl) SEH_RUN(h->ctrl->setComponentHandler(&h->chandler));
 
-    if(seh_activate(comp,h->proc)!=1){ delete h; return nullptr; }  // petó al activar
+    novaLog("setActive / setProcessing");
+    { int r=seh_activate(comp,h->proc); if(r!=1){ novaLog(r==-1?"  -> REVENTO al activar (atrapado)":"  -> activar rechazado"); delete h; return nullptr; } }
     h->active=true; h->processing=true;
+    novaLog("CARGADO OK", h->name.c_str());
     return h;
 }
 
@@ -314,32 +429,41 @@ extern "C" const char* nova_vst3_name(NovaVst3* h){ return h? h->name.c_str():""
    Windows) donde incrustarla. Sin esto, un plugin como Kontakt no es usable. */
 extern "C" int nova_vst3_has_editor(NovaVst3* h){
     if(!h||!h->ctrl) return 0;
-    IPlugView* v=h->ctrl->createView(ViewType::kEditor);
-    if(!v) return 0;
+    novaInstallVeh();
+    IPlugView* v=nullptr;
+    if(SEH_RUN(v=h->ctrl->createView(ViewType::kEditor))!=1 || !v){ novaLog("has_editor: sin vista"); return 0; }
 #ifdef _WIN32
-    int ok = (v->isPlatformTypeSupported(kPlatformTypeHWND)==kResultTrue)?1:0;
+    const FIDString pt=kPlatformTypeHWND;
 #else
-    int ok = (v->isPlatformTypeSupported(kPlatformTypeX11EmbedWindowID)==kResultTrue)?1:0;
+    const FIDString pt=kPlatformTypeX11EmbedWindowID;
 #endif
-    v->release();
+    int ok=0; SEH_RUN(ok=(v->isPlatformTypeSupported(pt)==kResultTrue)?1:0);
+    SEH_RUN(v->release());
     return ok;
 }
 /* Abre la GUI del plugin incrustada en 'parent' (HWND en Windows). Devuelve 1 y el tamaño. */
 extern "C" int nova_vst3_open_editor(NovaVst3* h, void* parent, int* wOut, int* hOut){
     if(!h||!h->ctrl||!parent) return 0;
     if(h->view) return 1;   // ya abierta
-    IPlugView* v=h->ctrl->createView(ViewType::kEditor);
-    if(!v) return 0;
+    novaInstallVeh();
+    novaLog("abrir editor: createView");
+    IPlugView* v=nullptr;
+    if(SEH_RUN(v=h->ctrl->createView(ViewType::kEditor))!=1 || !v){ novaLog("  -> sin vista/REVENTO (atrapado)"); return 0; }
 #ifdef _WIN32
     const FIDString pt=kPlatformTypeHWND;
 #else
     const FIDString pt=kPlatformTypeX11EmbedWindowID;
 #endif
-    if(v->isPlatformTypeSupported(pt)!=kResultTrue){ v->release(); return 0; }
-    v->setFrame(&h->frame);
-    if(v->attached(parent, pt)!=kResultOk){ v->setFrame(nullptr); v->release(); return 0; }
-    ViewRect r; if(v->getSize(&r)==kResultOk){ if(wOut)*wOut=r.right-r.left; if(hOut)*hOut=r.bottom-r.top; }
+    int sup=0; SEH_RUN(sup=(v->isPlatformTypeSupported(pt)==kResultTrue)?1:0);
+    if(!sup){ novaLog("  -> plataforma HWND no soportada"); SEH_RUN(v->release()); return 0; }
+    SEH_RUN(v->setFrame(&h->frame));
+    novaLog("abrir editor: attached");
+    int at=0; SEH_RUN(at=(v->attached(parent, pt)==kResultOk)?1:0);
+    if(!at){ novaLog("  -> attached fallo/REVENTO (atrapado)"); SEH_RUN(v->setFrame(nullptr)); SEH_RUN(v->release()); return 0; }
+    ViewRect r; int gs=0; SEH_RUN(gs=(v->getSize(&r)==kResultOk)?1:0);
+    if(gs){ if(wOut)*wOut=r.right-r.left; if(hOut)*hOut=r.bottom-r.top; }
     h->view=v;
+    novaLog("editor ABIERTO OK");
     return 1;
 }
 extern "C" void nova_vst3_editor_size(NovaVst3* h, int* wOut, int* hOut){

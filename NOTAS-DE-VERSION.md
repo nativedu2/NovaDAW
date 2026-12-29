@@ -5,6 +5,28 @@ Historial de cambios del proyecto. La descarga está siempre en
 
 ---
 
+## v5.21 — Cortafuegos de fallos + registro de diagnóstico
+
+Si un plugin mal portado (Kontakt, Komplete Kontrol…) provoca un fallo de memoria dentro
+de SU propio código, ya **no se lleva por delante todo NovaDAW**.
+
+- **Cortafuegos con `SetUnhandledExceptionFilter` + `setjmp/longjmp`.** MinGW no admite el
+  `__try/__except` de MSVC, pero este mecanismo sí funciona: envuelve cada llamada al
+  plugin (instanciar, inicializar, configurar, activar, procesar, abrir ventana). Si el
+  plugin revienta, NovaDAW lo descarta y **sigue vivo** en vez de cerrarse. Solo atrapa
+  fallos duros de memoria/instrucción; las excepciones de C++ que el plugin lanza y captura
+  por su cuenta se respetan (si no, lo romperíamos), y el `__try` interno del propio plugin
+  se ejecuta antes que este filtro.
+- **Registro de carga** en `nova_plugin_log.txt`, junto al ejecutable. Apunta cada fase de
+  la carga del plugin (instanciar, initialize, buses, controlador, activar, abrir
+  ventana…) y marca con «REVENTO (atrapado)» el punto exacto donde un plugin falla. Así se
+  sabe DÓNDE muere cada plugin y se puede corregir con precisión en vez de a ciegas.
+
+Si Kontakt o Komplete Kontrol siguen sin cargar, ese fichero de log dirá en qué paso
+concreto fallan.
+
+---
+
 ## v5.20 — Ventana contenedora: GUI nativa de los plugins (Kontakt, Komplete Kontrol…)
 
 La causa real de que Kontakt 8 y Komplete Kontrol tumbaran el programa era que NovaDAW
