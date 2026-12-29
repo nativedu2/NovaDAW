@@ -5,6 +5,16 @@ Historial de cambios del proyecto. La descarga está siempre en
 
 ---
 
+## v5.18 — Opción para desinstalar los plugins VST3
+
+- Nuevo: **Opciones → Desinstalar plugins VST3 de NovaDAW…**. Busca los plugins de
+  NovaDAW instalados en las carpetas VST3 del sistema, los lista con casillas y borra
+  los que elijas. Si alguna carpeta está protegida, avisa de que hay que ejecutar el
+  desinstalador como administrador. (El desinstalador completo del instalador ya los
+  quitaba; esto permite quitar solo los plugins sin desinstalar el programa.)
+
+---
+
 ## v5.17 — Correcciones de diseño del mezclador y las ganancias
 
 - **Mezclador completo visible.** Las tiras se recortaban y los botones **Silenciar /

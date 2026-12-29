@@ -1919,6 +1919,60 @@ private:
         refreshProj(); needEngineRebuild=true; if(m_arr){ m_arr->recomputeGroupCounts(); m_arr->update(); }
         statusBar()->showMessage(QString("Comp volcado y ajustado en la pista de audio \u00AB%1\u00BB").arg(audioName),5000);
     }
+    // --- Desinstalar los plugins VST3 de NovaDAW del sistema (carpetas VST3 estándar) ---
+    void uninstallPlugins(){
+        // carpetas VST3 donde el instalador coloca los plugins
+        QStringList dirs;
+#ifdef _WIN32
+        auto env=[](const char*k){ return QString::fromLocal8Bit(qgetenv(k)); };
+        QString cpf=env("CommonProgramFiles"); if(cpf.isEmpty()) cpf=env("ProgramFiles")+"/Common Files";
+        dirs << cpf+"/VST3";
+        QString cpf32=env("CommonProgramFiles(x86)"); if(!cpf32.isEmpty()) dirs << cpf32+"/VST3";
+        QString la=env("LOCALAPPDATA"); if(!la.isEmpty()) dirs << la+"/Programs/Common/VST3";
+#else
+        QString home=QDir::homePath();
+        dirs << home+"/.vst3" << "/usr/lib/vst3" << "/usr/local/lib/vst3";
+#endif
+        // buscar los .vst3 de NovaDAW (empiezan por "Nova")
+        struct Found{ QString path, name; };
+        QVector<Found> found;
+        for(const QString& dir : dirs){ QDir vd(dir); if(!vd.exists()) continue;
+            for(const QFileInfo& fi : vd.entryInfoList(QStringList()<<"*.vst3", QDir::Dirs|QDir::Files|QDir::NoDotAndDotDot)){
+                QString nm=fi.fileName();
+                if(nm.startsWith("Nova", Qt::CaseInsensitive)){ bool dup=false; for(auto&f:found) if(f.path==fi.absoluteFilePath())dup=true;
+                    if(!dup) found.push_back({fi.absoluteFilePath(), nm}); } } }
+        if(found.isEmpty()){ QMessageBox::information(this,"Desinstalar plugins",
+            "No se han encontrado plugins VST3 de NovaDAW instalados en el sistema.\n\nBuscado en:\n"+dirs.join("\n")); return; }
+        // diálogo con casillas
+        QDialog d(this); d.setWindowTitle("Desinstalar plugins VST3 de NovaDAW"); d.setMinimumWidth(460);
+        QVBoxLayout* V=new QVBoxLayout(&d);
+        V->addWidget(new QLabel("Selecciona los plugins que quieres desinstalar (se borran del sistema):"));
+        QVector<QCheckBox*> cbs;
+        for(const Found& f : found){ QCheckBox* cb=new QCheckBox(f.name+"   —   "+QDir::toNativeSeparators(f.path));
+            cb->setChecked(true); V->addWidget(cb); cbs.push_back(cb); }
+        QHBoxLayout* bh=new QHBoxLayout(); QPushButton* all=new QPushButton("Marcar todos"); QPushButton* none=new QPushButton("Ninguno");
+        bh->addWidget(all); bh->addWidget(none); bh->addStretch(); V->addLayout(bh);
+        connect(all,&QPushButton::clicked,[cbs]{ for(auto*c:cbs)c->setChecked(true); });
+        connect(none,&QPushButton::clicked,[cbs]{ for(auto*c:cbs)c->setChecked(false); });
+        QDialogButtonBox* bb=new QDialogButtonBox(QDialogButtonBox::Ok|QDialogButtonBox::Cancel);
+        static_cast<QPushButton*>(bb->button(QDialogButtonBox::Ok))->setText("Desinstalar");
+        V->addWidget(bb); connect(bb,&QDialogButtonBox::accepted,&d,&QDialog::accept); connect(bb,&QDialogButtonBox::rejected,&d,&QDialog::reject);
+        if(d.exec()!=QDialog::Accepted) return;
+        // borrar los marcados
+        QStringList okList, failList;
+        for(int i=0;i<found.size();++i){ if(!cbs[i]->isChecked()) continue;
+            QFileInfo fi(found[i].path); bool ok=false;
+            if(fi.isDir()){ QDir dd(found[i].path); ok=dd.removeRecursively(); }
+            else ok=QFile::remove(found[i].path);
+            if(ok) okList<<found[i].name; else failList<<found[i].name; }
+        QString msg;
+        if(!okList.isEmpty()) msg+=QString("Desinstalados (%1):\n  %2\n\n").arg(okList.size()).arg(okList.join("\n  "));
+        if(!failList.isEmpty()) msg+=QString("No se pudieron borrar (%1):\n  %2\n\nEstán en una carpeta protegida del sistema. "
+            "Cierra NovaDAW y ejecuta el DESINSTALADOR como administrador, o borra esas carpetas a mano.").arg(failList.size()).arg(failList.join("\n  "));
+        if(msg.isEmpty()) msg="No se seleccionó ningún plugin.";
+        if(!failList.isEmpty()) QMessageBox::warning(this,"Desinstalar plugins",msg);
+        else QMessageBox::information(this,"Desinstalar plugins",msg);
+    }
     void showPrefs(){
         QDialog d(this); d.setWindowTitle("Dispositivo de audio"); d.setMinimumWidth(420);
         QFormLayout *fl=new QFormLayout(&d);
@@ -2287,6 +2341,7 @@ public:
                 statusBar()->showMessage("Sync IN ON · NovaDAW seguirá el tempo y el play/stop del MIDI Clock entrante",5000); }
             else statusBar()->showMessage("Sync IN OFF",2500); }); }
         op->addAction("Dispositivo de audio (ASIO / Focusrite)...", [this](){ showPrefs(); });
+        op->addAction("Desinstalar plugins VST3 de NovaDAW...", [this](){ uninstallPlugins(); });
         op->addAction("Preferencias...", [this](){ showPrefs(); });
         // ---------- AYUDA ----------
         QMenu *ayuda=mb->addMenu("Ayuda");
