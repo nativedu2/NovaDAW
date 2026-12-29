@@ -2420,7 +2420,7 @@ public:
         vert->setHandleWidth(7); vert->setChildrenCollapsible(true);   // arrastra hasta pantalla completa
         vert->setOpaqueResize(true);          // redimensionado en vivo con el raton
         vert->setObjectName("vsplit");
-        vert->setSizes(QList<int>()<<560<<300);
+        vert->setSizes(QList<int>()<<560<<360);   // panel inferior: el mezclador (tira de 338) cabe entero
         // divisores arrastrables y visibles (vertical y horizontal del cuerpo)
         QString splitCss="QSplitter::handle{background:#0d0d0d;} "
             "QSplitter::handle:vertical{height:7px;} QSplitter::handle:horizontal{width:7px;} "

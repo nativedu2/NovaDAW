@@ -5,6 +5,20 @@ Historial de cambios del proyecto. La descarga está siempre en
 
 ---
 
+## v5.17 — Correcciones de diseño del mezclador y las ganancias
+
+- **Mezclador completo visible.** Las tiras se recortaban y los botones **Silenciar /
+  Solo / Armar** (y el fader en dB) quedaban por debajo del panel. Ahora la tira es
+  compacta y se ve entera, y el panel inferior arranca con más altura.
+- **dB coherente.** El fader muestra **0.0 dB en la unidad** (antes el master marcaba
+  +2.2 dB y las pistas no eran coherentes). La lectura en dB es la ganancia real.
+- **Pistas a 0 dB por defecto** (unidad, como Ableton) en vez de a -2 dB.
+- **Ganancia hasta +6 dB.** El motor limitaba la ganancia a la unidad, así que subir el
+  fader por encima de 0 dB no hacía nada; ahora sí.
+- Botón **RACK** con etiqueta legible.
+
+---
+
 ## v5.16 — MPE (note expression), Rack de efectos en paralelo y sincronía de tempo
 
 Tres de las grandes piezas que faltaban frente a Ableton Live:

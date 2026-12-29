@@ -304,7 +304,7 @@ public:
           QLabel *tl=new QLabel("Cadena:\n"+title); tl->setStyleSheet("color:#d0d0d0;font-weight:bold;font-size:11px;");
           tl->setAlignment(Qt::AlignTop|Qt::AlignLeft); tv->addWidget(tl);
           if(trackIdx>=0 && trackIdx<P->tracks.size()){ int ti=trackIdx;
-            QPushButton* rk=new QPushButton(QString::fromUtf8("RACK \xE2\xAB\xB4")); rk->setCheckable(true);
+            QPushButton* rk=new QPushButton("RACK"); rk->setCheckable(true);
             rk->setChecked(P->tracks[ti].rackOn); rk->setFixedHeight(18);
             rk->setToolTip("Rack de efectos: procesa los plugins en cadenas PARALELAS (asigna cada plugin a una cadena 0-3)");
             rk->setStyleSheet("QPushButton{background:#1a1a1a;border:1px solid #333;border-radius:2px;color:#aaa;font-size:9px;}"
@@ -1373,9 +1373,9 @@ public:
                  QString inFrom={}, int modelIdx=-1) : QFrame(p) {
         m_eng=engTrack; m_master=master; m_return=isReturn; m_name=name;
         bool live = (!master && g_engine && engTrack>=0);   // retornos con índice de motor también se conectan
-        setFixedWidth(118); setMinimumHeight(300);
+        setFixedWidth(118); setMinimumHeight(338);   // compacto: toda la tira (hasta M/S/Armar) cabe en el panel
         setObjectName("chStrip");
-        QVBoxLayout *v=new QVBoxLayout(this); v->setContentsMargins(6,5,6,5); v->setSpacing(3);
+        QVBoxLayout *v=new QVBoxLayout(this); v->setContentsMargins(6,5,6,5); v->setSpacing(2);
         QString comboCss="QComboBox{background:#141414;color:#b8b8b8;border:1px solid #333;border-radius:2px;font-size:8px;padding:1px 3px;}"
             "QComboBox::drop-down{width:11px;border:0;}"
             "QComboBox QAbstractItemView{background:#191919;color:#ccc;selection-background-color:#e8b200;selection-color:#111;font-size:9px;}";
@@ -1491,7 +1491,7 @@ public:
             if(g_engine&&engTrack>=0) nova_track_pan(g_engine,engTrack,v); novaRepaintArranger(); };
         else if(live) pk->onChange=[engTrack](float v){ if(g_engine) nova_track_pan(g_engine,engTrack,v); };
         pf->addWidget(pk,0,Qt::AlignTop);
-        QSlider *f=new QSlider(Qt::Vertical); f->setRange(0,120);   // 0..120 -> ganancia 0..1.2 (100 = unidad)
+        QSlider *f=new QSlider(Qt::Vertical); f->setRange(0,120); f->setMinimumHeight(96);   // 0..120 -> ganancia 0..1.2 (100 = unidad)
         f->setValue(master?100:(useModel? int(MP->tracks[modelIdx].volume*100+0.5): (live? int(nova_track_get_gain(g_engine,engTrack)*100):70)));
         f->setStyleSheet(QString(
             "QSlider::groove:vertical{width:4px;background:#333;border-radius:2px;}"
@@ -1504,10 +1504,10 @@ public:
         pf->addWidget(f,1);
         ChannelMeter *mtr=new ChannelMeter; pf->addWidget(mtr);
         novaMeters().append(qMakePair(master?-1:(engTrack>=0?engTrack:-2), mtr));
-        v->addLayout(pf,1);
+        v->addLayout(pf);
         // lectura de ganancia en dB
         QLabel *dbl=new QLabel("0.0 dB"); dbl->setStyleSheet("color:#8a8a8a;font-size:8px;"); dbl->setAlignment(Qt::AlignCenter); v->addWidget(dbl);
-        auto updDb=[dbl](int val){ if(val<=0){ dbl->setText("-inf"); return; } double db=20.0*std::log10(val/78.0); dbl->setText(QString::number(db,'f',1)+" dB"); };
+        auto updDb=[dbl](int val){ if(val<=0){ dbl->setText("-inf"); return; } double db=20.0*std::log10(val/100.0); dbl->setText(QString::number(db,'f',1)+" dB"); };
         QObject::connect(f,&QSlider::valueChanged,updDb); updDb(f->value());
 
         // --- Crossfader (master) / asignacion A-B (pistas) ---
@@ -1561,6 +1561,7 @@ public:
             QObject::connect(sB,&QPushButton::clicked,[engTrack](bool on){ if(g_engine) nova_track_solo(g_engine,engTrack,on); });
         }
         v->addLayout(b);
+        v->addStretch();   // el espacio sobrante va ABAJO, no estira el fader (M/S/Armar quedan visibles)
     }
 };
 

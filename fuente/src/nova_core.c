@@ -311,7 +311,7 @@ int nova_add_track(NovaEngine*e,const char*name){
     return e->ntracks++;
 }
 static Track* tk(NovaEngine*e,int i){ return (e&&i>=0&&i<e->ntracks)?&e->tracks[i]:NULL; }
-void nova_track_gain(NovaEngine*e,int i,float g){ Track*t=tk(e,i); if(t)t->gain=g<0?0:(g>1?1:g); }
+void nova_track_gain(NovaEngine*e,int i,float g){ Track*t=tk(e,i); if(t)t->gain=g<0?0:(g>2?2:g); }   /* hasta +6 dB (como Ableton) */
 void nova_track_pan (NovaEngine*e,int i,float p){ Track*t=tk(e,i); if(t)t->pan=p<0?0:(p>1?1:p); }
 void nova_track_sends(NovaEngine*e,int i,float a,float b){ Track*t=tk(e,i); if(t){ t->sendA=a<0?0:(a>1?1:a); t->sendB=b<0?0:(b>1?1:b); } }
 void nova_track_sends_cd(NovaEngine*e,int i,float c,float d){ Track*t=tk(e,i); if(t){ t->sendC=c<0?0:(c>1?1:c); t->sendD=d<0?0:(d>1?1:d); } }

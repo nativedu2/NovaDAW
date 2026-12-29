@@ -180,7 +180,7 @@ struct Track {
     // --- parámetros del instrumento (editor del bajo): dan forma al sonido ---
     double    iTono=0.62, iAtaque=0.0, iLiberacion=0.28, iPegada=0.5, iDrive=0.12, iNivel=0.85;
     QColor    edge;             // color del borde/identidad
-    double    volume=0.78, pan=0.5;
+    double    volume=1.0, pan=0.5;   // unidad = 0 dB (como Ableton)
     float     meter=0;          // nivel de salida en vivo (VU de la cabecera), 0..1
     bool      mute=false, solo=false, armed=false;
     // --- E/S de pista (como la cabecera de Ableton) ---
