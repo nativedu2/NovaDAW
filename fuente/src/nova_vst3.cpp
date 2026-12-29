@@ -9,6 +9,7 @@
 #include "pluginterfaces/vst/ivstmessage.h"
 #include "pluginterfaces/vst/ivstprocesscontext.h"
 #include "pluginterfaces/vst/vstspeaker.h"
+#include "pluginterfaces/gui/iplugview.h"
 #include <string.h>
 #include <string>
 #include <vector>
@@ -75,6 +76,36 @@ public:
     uint32 PLUGIN_API release() SMTG_OVERRIDE { return 1000; }
 };
 
+/* IComponentHandler mínimo: muchos plugins (Native Instruments, Waves...) lo EXIGEN en el
+   controlador y petan si no se les da uno al notificar cambios de parámetro. */
+class NovaCompHandler : public IComponentHandler {
+public:
+    tresult PLUGIN_API beginEdit(ParamID) SMTG_OVERRIDE { return kResultOk; }
+    tresult PLUGIN_API performEdit(ParamID, ParamValue) SMTG_OVERRIDE { return kResultOk; }
+    tresult PLUGIN_API endEdit(ParamID) SMTG_OVERRIDE { return kResultOk; }
+    tresult PLUGIN_API restartComponent(int32) SMTG_OVERRIDE { return kResultOk; }
+    tresult PLUGIN_API queryInterface(const TUID _iid, void** obj) SMTG_OVERRIDE {
+        if(FUnknownPrivate::iidEqual(_iid, FUnknown::iid) || FUnknownPrivate::iidEqual(_iid, IComponentHandler::iid)){ *obj=this; return kResultTrue; }
+        if(obj)*obj=nullptr; return kResultFalse; }
+    uint32 PLUGIN_API addRef() SMTG_OVERRIDE { return 1000; }
+    uint32 PLUGIN_API release() SMTG_OVERRIDE { return 1000; }
+};
+
+/* IPlugFrame: el host que CONTIENE la vista del plugin. El plugin lo usa para pedir
+   redimensionar su ventana. Sin un frame válido, algunos plugins no abren su GUI o petan. */
+class NovaPlugFrame : public IPlugFrame {
+public:
+    void* onResize=nullptr;   // callback opcional (no usado por ahora)
+    tresult PLUGIN_API resizeView(IPlugView* v, ViewRect* r) SMTG_OVERRIDE {
+        if(v && r) v->onSize(r);   // aceptamos el tamaño que pide el plugin
+        return kResultTrue; }
+    tresult PLUGIN_API queryInterface(const TUID _iid, void** obj) SMTG_OVERRIDE {
+        if(FUnknownPrivate::iidEqual(_iid, FUnknown::iid) || FUnknownPrivate::iidEqual(_iid, IPlugFrame::iid)){ *obj=this; return kResultTrue; }
+        if(obj)*obj=nullptr; return kResultFalse; }
+    uint32 PLUGIN_API addRef() SMTG_OVERRIDE { return 1000; }
+    uint32 PLUGIN_API release() SMTG_OVERRIDE { return 1000; }
+};
+
 struct NovaVst3 {
     dso_t dso=nullptr;
     IComponent* comp=nullptr;
@@ -83,6 +114,9 @@ struct NovaVst3 {
     bool ctrlSeparate=false;                 // true = controlador en objeto aparte (Native Instruments, etc.)
     IConnectionPoint* cpComp=nullptr;        // conexión componente <-> controlador
     IConnectionPoint* cpCtrl=nullptr;
+    NovaCompHandler chandler;                // handler de parámetros (lo exigen muchos plugins)
+    NovaPlugFrame   frame;                   // ventana contenedora de la GUI del plugin
+    IPlugView*      view=nullptr;            // vista/GUI nativa del plugin cuando está abierta
     NovaHost host;
     std::string name;
     int maxBlock=2048; double sr=48000;
@@ -191,6 +225,9 @@ extern "C" NovaVst3* nova_vst3_open(const char* path, double sampleRate, int max
     }
     fac->release();   // la factoría ya no hace falta
 
+    /* dar al controlador un IComponentHandler (obligatorio para muchos plugins) */
+    if(h->ctrl) h->ctrl->setComponentHandler(&h->chandler);
+
     if(seh_activate(comp,h->proc)!=1){ delete h; return nullptr; }  // petó al activar
     h->active=true; h->processing=true;
     return h;
@@ -272,8 +309,50 @@ extern "C" void nova_vst3_process(NovaVst3* h, const float* inL, const float* in
 
 extern "C" const char* nova_vst3_name(NovaVst3* h){ return h? h->name.c_str():""; }
 
+/* ---- GUI NATIVA del plugin (Kontakt, Komplete Kontrol, etc.) ----
+   El plugin dibuja su propia ventana; el host solo le da una ventana CONTENEDORA (HWND en
+   Windows) donde incrustarla. Sin esto, un plugin como Kontakt no es usable. */
+extern "C" int nova_vst3_has_editor(NovaVst3* h){
+    if(!h||!h->ctrl) return 0;
+    IPlugView* v=h->ctrl->createView(ViewType::kEditor);
+    if(!v) return 0;
+#ifdef _WIN32
+    int ok = (v->isPlatformTypeSupported(kPlatformTypeHWND)==kResultTrue)?1:0;
+#else
+    int ok = (v->isPlatformTypeSupported(kPlatformTypeX11EmbedWindowID)==kResultTrue)?1:0;
+#endif
+    v->release();
+    return ok;
+}
+/* Abre la GUI del plugin incrustada en 'parent' (HWND en Windows). Devuelve 1 y el tamaño. */
+extern "C" int nova_vst3_open_editor(NovaVst3* h, void* parent, int* wOut, int* hOut){
+    if(!h||!h->ctrl||!parent) return 0;
+    if(h->view) return 1;   // ya abierta
+    IPlugView* v=h->ctrl->createView(ViewType::kEditor);
+    if(!v) return 0;
+#ifdef _WIN32
+    const FIDString pt=kPlatformTypeHWND;
+#else
+    const FIDString pt=kPlatformTypeX11EmbedWindowID;
+#endif
+    if(v->isPlatformTypeSupported(pt)!=kResultTrue){ v->release(); return 0; }
+    v->setFrame(&h->frame);
+    if(v->attached(parent, pt)!=kResultOk){ v->setFrame(nullptr); v->release(); return 0; }
+    ViewRect r; if(v->getSize(&r)==kResultOk){ if(wOut)*wOut=r.right-r.left; if(hOut)*hOut=r.bottom-r.top; }
+    h->view=v;
+    return 1;
+}
+extern "C" void nova_vst3_editor_size(NovaVst3* h, int* wOut, int* hOut){
+    if(!h||!h->view) return; ViewRect r; if(h->view->getSize(&r)==kResultOk){ if(wOut)*wOut=r.right-r.left; if(hOut)*hOut=r.bottom-r.top; }
+}
+extern "C" void nova_vst3_close_editor(NovaVst3* h){
+    if(!h||!h->view) return;
+    h->view->setFrame(nullptr); h->view->removed(); h->view->release(); h->view=nullptr;
+}
+
 extern "C" void nova_vst3_close(NovaVst3* h){
     if(!h) return;
+    if(h->view){ h->view->setFrame(nullptr); h->view->removed(); h->view->release(); h->view=nullptr; }
     if(h->proc){ if(h->processing) h->proc->setProcessing(false); }
     if(h->comp && h->active) h->comp->setActive(false);
     /* desconectar componente <-> controlador (plugins con controlador separado) */

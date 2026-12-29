@@ -1131,6 +1131,27 @@ inline void novaShowPluginEditor(QWidget* parent, const QString& pluginName,
     if(pluginName.toLower().contains("tune")){ novaShowTuneEditor(parent,pluginName,resolve,dev,onChanged); return; }
     NovaVst3* h0=resolve();
     if(!h0){ if(parent) if(QMainWindow*mw=qobject_cast<QMainWindow*>(parent->window())) mw->statusBar()->showMessage("Pon el plugin en una pista y pulsa reproducir para abrir su pantalla",4000); return; }
+    // --- GUI NATIVA del plugin (Kontakt, Komplete Kontrol, Massive...) ---
+    // Si el plugin trae su propia ventana, se la damos incrustada en un contenedor nativo
+    // en vez del panel de mandos genérico (que esos plugins ni siquiera pueden exponer).
+    if(nova_vst3_has_editor(h0)){
+        QDialog* dl=new QDialog(parent); dl->setWindowTitle(pluginName+" \u2014 NovaDAW");
+        dl->setAttribute(Qt::WA_DeleteOnClose);
+        QWidget* holder=new QWidget(dl);
+        holder->setAttribute(Qt::WA_NativeWindow, true);   // fuerza una ventana nativa (HWND) para incrustar
+        QVBoxLayout* vv=new QVBoxLayout(dl); vv->setContentsMargins(0,0,0,0); vv->setSpacing(0); vv->addWidget(holder);
+        holder->winId();                                   // crea el HWND antes de incrustar
+        int w=800, hgt=520;
+        if(nova_vst3_open_editor(h0,(void*)holder->winId(),&w,&hgt)){
+            if(w<80)w=800; if(hgt<60)hgt=520;
+            holder->setFixedSize(w,hgt); dl->setFixedSize(w,hgt);
+            std::function<NovaVst3*()> res=resolve;
+            QObject::connect(dl,&QObject::destroyed,[res](){ if(NovaVst3* x=res()) nova_vst3_close_editor(x); });
+            dl->show(); dl->raise();
+            return;
+        }
+        dl->deleteLater();   // no se pudo incrustar: usar el panel genérico
+    }
     int np=nova_vst3_param_count(h0);
     QColor accent=novaPluginAccent(pluginName);
     QString accCss=QString("rgb(%1,%2,%3)").arg(accent.red()).arg(accent.green()).arg(accent.blue());

@@ -5,6 +5,32 @@ Historial de cambios del proyecto. La descarga está siempre en
 
 ---
 
+## v5.20 — Ventana contenedora: GUI nativa de los plugins (Kontakt, Komplete Kontrol…)
+
+La causa real de que Kontakt 8 y Komplete Kontrol tumbaran el programa era que NovaDAW
+les ofrecía un panel de mandos genérico en vez de **su propia ventana**. Esos plugins
+no funcionan sin su interfaz nativa: necesitan que el host les dé una **ventana
+contenedora** donde dibujarse. Ahora NovaDAW lo hace:
+
+- **GUI nativa incrustada.** Al abrir un plugin que trae su propia pantalla, NovaDAW
+  crea una ventana contenedora nativa (HWND en Windows) y le incrusta la vista del
+  plugin mediante `IPlugView` (`attached` sobre `kPlatformTypeHWND`), ajustando el
+  tamaño al que pide el plugin. Si el plugin no tiene GUI nativa, se usa el panel de
+  mandos de siempre.
+- **`IPlugFrame`.** NovaDAW actúa de marco contenedor: el plugin puede pedir
+  redimensionar su ventana y el host lo acepta (`resizeView` → `onSize`). Sin un marco
+  válido muchos plugins ni abren su interfaz.
+- **`IComponentHandler`.** Se le entrega al controlador un gestor de parámetros. Es
+  **obligatorio** en la norma VST3 y plugins como los de Native Instruments petaban al
+  notificar cambios de parámetro si no lo encontraban.
+- Cierre limpio de la vista (`removed` + `release`) al cerrar la ventana del plugin.
+
+Nota: no puedo probar aquí los plugins de Native Instruments reales; esta versión
+implementa el hospedaje de ventana nativa según la norma VST3. Verifica abriendo
+Kontakt/Komplete Kontrol en una pista y pulsando su botón de edición.
+
+---
+
 ## v5.19 — Compatibilidad con plugins exigentes (Native Instruments, etc.)
 
 Mejoras en el host VST3 para que los plugins grandes (Kontakt, Massive, Komplete
