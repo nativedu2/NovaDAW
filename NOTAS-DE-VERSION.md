@@ -5,6 +5,22 @@ Historial de cambios del proyecto. La descarga está siempre en
 
 ---
 
+## v5.29 — NovaDAW escucha TODOS los puertos MIDI (teclado + guitarra Fishman TriplePlay)
+
+Para tocar un instrumento con la guitarra MIDI de Fishman **no hace falta el plugin de
+Fishman** dentro de NovaDAW: el TriplePlay convierte las pastillas en MIDI y lo saca por su
+propio puerto. El problema era que NovaDAW abría **solo el primer dispositivo MIDI** (el
+teclado), así que nunca recibía el Fishman.
+
+- **Ahora NovaDAW abre TODOS los puertos de entrada MIDI a la vez** (hasta 16): teclado,
+  Fishman TriplePlay y cualquier otro controlador, sin tener que elegir. Lo que toques en
+  cualquiera de ellos entra en NovaDAW y va al instrumento VST3 de la pista armada.
+
+Así, con la pista del instrumento (Komplete Kontrol, Kontakt…) armada, puedes tocar con la
+guitarra MIDI de Fishman y oír el instrumento en tiempo real.
+
+---
+
 ## v5.28 — Los instrumentos VST3 YA SUENAN al tocar en vivo (Kontakt, Komplete Kontrol…)
 
 La pieza de fondo que faltaba: NovaDAW pasaba los instrumentos VST3 en *bypass* y no les

@@ -16,7 +16,9 @@ static int   g_open = 0;
 #include <mmsystem.h>
 #include <stdio.h>
 
-static HMIDIIN g_hmi = NULL;
+#define NM_MAXDEV 16
+static HMIDIIN g_hmis[NM_MAXDEV];     /* abrimos TODOS los puertos MIDI de entrada (teclado, Fishman, etc.) */
+static int     g_ndev = 0;
 static CRITICAL_SECTION g_cs;
 static int g_cs_init = 0;
 
@@ -66,22 +68,34 @@ int nova_midi_open(void){
     UINT n = midiInGetNumDevs();
     if(n == 0) return 0;
     if(!g_cs_init){ InitializeCriticalSection(&g_cs); g_cs_init = 1; }
-    MIDIINCAPSA caps; memset(&caps,0,sizeof(caps));
-    if(midiInGetDevCapsA(0, &caps, sizeof(caps)) == MMSYSERR_NOERROR){
-        strncpy(g_devname, caps.szPname, sizeof(g_devname)-1);
-    } else { strncpy(g_devname, "Entrada MIDI", sizeof(g_devname)-1); }
-    if(midiInOpen(&g_hmi, 0, (DWORD_PTR)midiCb, 0, CALLBACK_FUNCTION) != MMSYSERR_NOERROR){
-        g_hmi = NULL; return 0;
+    g_ndev = 0; g_devname[0] = 0;
+    /* Abrimos TODOS los puertos de entrada MIDI, para recibir el teclado Y la guitarra
+       MIDI de Fishman (y cualquier otro controlador) sin tener que elegir uno. */
+    for(UINT d = 0; d < n && g_ndev < NM_MAXDEV; ++d){
+        HMIDIIN h = NULL;
+        if(midiInOpen(&h, d, (DWORD_PTR)midiCb, 0, CALLBACK_FUNCTION) == MMSYSERR_NOERROR && h){
+            midiInStart(h);
+            g_hmis[g_ndev++] = h;
+            MIDIINCAPSA caps; memset(&caps, 0, sizeof(caps));
+            if(midiInGetDevCapsA(d, &caps, sizeof(caps)) == MMSYSERR_NOERROR){
+                size_t used = strlen(g_devname);
+                if(used && used < sizeof(g_devname)-3){ strncat(g_devname, ", ", sizeof(g_devname)-used-1); used+=2; }
+                strncat(g_devname, caps.szPname, sizeof(g_devname)-used-1);
+            }
+        }
     }
+    if(g_ndev == 0) return 0;
     g_head = 0; g_count = 0; g_read = 0;
-    midiInStart(g_hmi);
     g_open = 1;
     return 1;
 }
 
 void nova_midi_close(void){
     if(!g_open) return;
-    if(g_hmi){ midiInStop(g_hmi); midiInReset(g_hmi); midiInClose(g_hmi); g_hmi = NULL; }
+    for(int i = 0; i < g_ndev; ++i){
+        if(g_hmis[i]){ midiInStop(g_hmis[i]); midiInReset(g_hmis[i]); midiInClose(g_hmis[i]); g_hmis[i] = NULL; }
+    }
+    g_ndev = 0;
     g_open = 0;
 }
 
