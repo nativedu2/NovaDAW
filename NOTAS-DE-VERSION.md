@@ -5,6 +5,18 @@ Historial de cambios del proyecto. La descarga está siempre en
 
 ---
 
+## v5.33 — El piano roll tiene regla de tiempo y loop, como el editor de audio
+
+- **Regla de tiempo numerada** en la parte superior del piano roll, con los números de
+  compás y las líneas de compás/tiempo, igual que el editor de audio. Las notas y la rejilla
+  se alinean bajo la regla.
+- **Loop en el piano roll:** arrastra en la franja superior (la regla) para marcar la región
+  de bucle, igual que en el editor. El bucle se aplica al transporte (se mapea del clip a la
+  posición de la canción), así reproduces en bucle ese tramo. Botón derecho en la regla para
+  quitarlo.
+
+---
+
 ## v5.32 — Los plugins CONSERVAN su estado al editar/grabar (no más pantalla negra ni perder el instrumento)
 
 Causa del problema: al grabar o editar, NovaDAW reconstruía el motor antes de reproducir y
