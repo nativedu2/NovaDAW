@@ -5,6 +5,23 @@ Historial de cambios del proyecto. La descarga está siempre en
 
 ---
 
+## v5.25 — La ventana del plugin se redimensiona cuando el plugin lo pide (presets visibles)
+
+Con v5.24 la ventana de los plugins de Native Instruments ya se abre dentro de NovaDAW. Pero
+al abrir, por ejemplo, el navegador de presets de Komplete Kontrol, no se veían los presets.
+
+Causa: cuando el plugin necesita agrandar su ventana (abrir el navegador, cambiar de vista),
+llama a `IPlugFrame::resizeView` para pedir al anfitrión que redimensione el contenedor.
+NovaDAW aceptaba la petición pero **no redimensionaba de verdad la ventana contenedora**, así
+que el contenido nuevo (los presets) quedaba recortado y no se veía.
+
+- **Ahora NovaDAW redimensiona el contenedor al tamaño que pide el plugin.** El host avisa al
+  lado gráfico (Qt) a través de un callback y ajusta la ventana; después confirma el tamaño a
+  la vista para que se redibuje. Así el navegador de presets y las vistas que cambian de
+  tamaño se ven completos.
+
+---
+
 ## v5.24 — ARREGLO de raíz: los plugins de Native Instruments ya cargan (InitDll)
 
 El registro de diagnóstico señaló la causa exacta: plugins como **Maschine, Kontakt,

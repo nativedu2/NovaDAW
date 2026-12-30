@@ -170,9 +170,15 @@ public:
    redimensionar su ventana. Sin un frame válido, algunos plugins no abren su GUI o petan. */
 class NovaPlugFrame : public IPlugFrame {
 public:
-    void* onResize=nullptr;   // callback opcional (no usado por ahora)
+    void (*resizeCb)(void*,int,int)=nullptr;   // avisa al lado Qt para redimensionar el contenedor
+    void* resizeCtx=nullptr;
     tresult PLUGIN_API resizeView(IPlugView* v, ViewRect* r) SMTG_OVERRIDE {
-        if(v && r) v->onSize(r);   // aceptamos el tamaño que pide el plugin
+        if(!v || !r) return kResultFalse;
+        int w=r->right-r->left, h=r->bottom-r->top;
+        // 1) el host redimensiona su ventana contenedora al tamaño que pide el plugin
+        if(resizeCb) resizeCb(resizeCtx, w, h);
+        // 2) y luego confirma el tamaño a la vista para que se redibuje dentro
+        v->onSize(r);
         return kResultTrue; }
     tresult PLUGIN_API queryInterface(const TUID _iid, void** obj) SMTG_OVERRIDE {
         if(FUnknownPrivate::iidEqual(_iid, FUnknown::iid) || FUnknownPrivate::iidEqual(_iid, IPlugFrame::iid)){ *obj=this; return kResultTrue; }
@@ -470,6 +476,9 @@ extern "C" const char* nova_vst3_name(NovaVst3* h){ return h? h->name.c_str():""
 /* ---- GUI NATIVA del plugin (Kontakt, Komplete Kontrol, etc.) ----
    El plugin dibuja su propia ventana; el host solo le da una ventana CONTENEDORA (HWND en
    Windows) donde incrustarla. Sin esto, un plugin como Kontakt no es usable. */
+extern "C" void nova_vst3_set_resize_cb(NovaVst3* h, void(*cb)(void*,int,int), void* ctx){
+    if(!h) return; h->frame.resizeCb=cb; h->frame.resizeCtx=ctx;
+}
 extern "C" int nova_vst3_has_editor(NovaVst3* h){
     if(!h||!h->ctrl) return 0;
     novaInstallVeh();

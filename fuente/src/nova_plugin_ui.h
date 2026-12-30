@@ -1,3 +1,4 @@
+#include <QPointer>
 /* NovaDAW3 - pantalla propia de los plugins VST3 (diseño original, uno distinto
    por plugin). Lee/escribe los parámetros por la API del host (nova_vst3_param_*)
    sobre el handle VIVO que suena, y además guarda los valores en el Device. */
@@ -1150,8 +1151,23 @@ inline void novaShowPluginEditor(QWidget* parent, const QString& pluginName,
         if(nova_vst3_open_editor(h0,(void*)holder->winId(),&w,&hgt)){
             if(w<80)w=800; if(hgt<60)hgt=520;
             holder->setFixedSize(w,hgt); dl->setFixedSize(w,hgt);
+            // --- redimensionado dirigido por el plugin ---
+            // Cuando el plugin pide agrandar/encoger su ventana (p.ej. Komplete Kontrol al abrir
+            // el navegador de presets), redimensionamos de verdad el contenedor; si no, el
+            // contenido nuevo (los presets) se queda recortado y no se ve.
+            struct EdCtx { QPointer<QWidget> holder; QPointer<QDialog> dl; };
+            EdCtx* ctx=new EdCtx{ QPointer<QWidget>(holder), QPointer<QDialog>(dl) };
+            auto rcb=[](void* c,int nw,int nh){
+                EdCtx* e=(EdCtx*)c; if(!e) return; if(nw<80||nh<60) return;
+                if(e->holder) e->holder->setFixedSize(nw,nh);
+                if(e->dl)     e->dl->setFixedSize(nw,nh);
+            };
+            nova_vst3_set_resize_cb(h0, rcb, ctx);
             std::function<NovaVst3*()> res=resolve;
-            QObject::connect(dl,&QObject::destroyed,[res](){ if(NovaVst3* x=res()) nova_vst3_close_editor(x); });
+            QObject::connect(dl,&QObject::destroyed,[res,ctx](){
+                if(NovaVst3* x=res()){ nova_vst3_set_resize_cb(x,nullptr,nullptr); nova_vst3_close_editor(x); }
+                delete ctx;
+            });
             dl->raise();
             return;
         }
