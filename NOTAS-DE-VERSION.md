@@ -5,6 +5,27 @@ Historial de cambios del proyecto. La descarga está siempre en
 
 ---
 
+## v5.22 — Versión visible, log de arranque y contenedor visible antes de incrustar
+
+Mejoras para diagnosticar y abrir correctamente la ventana de los plugins grandes:
+
+- **La versión aparece en el título** de la ventana (`NovaDAW3 v5.22 · …`) y en una línea de
+  arranque del `nova_plugin_log.txt`. Así se confirma de un vistazo qué versión se está
+  ejecutando (evita trabajar con una copia antigua abierta en memoria).
+- **El contenedor del plugin se muestra ANTES de incrustar su ventana.** Muchos plugins de
+  Native Instruments exigen que la ventana anfitriona ya esté creada y visible para dibujarse;
+  si se incrusta sobre una ventana aún no realizada, no aparece nada. Ahora se muestra el
+  diálogo, se procesan los eventos de Qt para que la ventana nativa exista de verdad y
+  entonces se incrusta la GUI del plugin.
+- El log registra `abrir editor: createView` / `attached` / `editor ABIERTO OK`, para ver si
+  la ventana del plugin llega a crearse o en qué paso se queda.
+
+Nota sobre Fishman TriplePlay y similares: NovaDAW aloja plugins **VST3 y CLAP**. Un plugin
+que solo venga en formato **VST2** (un `.dll` suelto) no aparece en la lista, porque ese
+formato no está soportado.
+
+---
+
 ## v5.21 — Cortafuegos de fallos + registro de diagnóstico
 
 Si un plugin mal portado (Kontakt, Komplete Kontrol…) provoca un fallo de memoria dentro

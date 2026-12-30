@@ -1140,17 +1140,22 @@ inline void novaShowPluginEditor(QWidget* parent, const QString& pluginName,
         QWidget* holder=new QWidget(dl);
         holder->setAttribute(Qt::WA_NativeWindow, true);   // fuerza una ventana nativa (HWND) para incrustar
         QVBoxLayout* vv=new QVBoxLayout(dl); vv->setContentsMargins(0,0,0,0); vv->setSpacing(0); vv->addWidget(holder);
-        holder->winId();                                   // crea el HWND antes de incrustar
+        // IMPORTANTE: muchos plugins (Native Instruments) exigen que la ventana contenedora ya
+        // esté CREADA Y VISIBLE antes de incrustarse. Mostramos el diálogo primero.
         int w=800, hgt=520;
+        holder->resize(w,hgt); dl->resize(w,hgt);
+        dl->show(); dl->raise();
+        holder->winId();                                   // realiza el HWND
+        if(parent) QCoreApplication::processEvents();       // deja que Qt cree la ventana de verdad
         if(nova_vst3_open_editor(h0,(void*)holder->winId(),&w,&hgt)){
             if(w<80)w=800; if(hgt<60)hgt=520;
             holder->setFixedSize(w,hgt); dl->setFixedSize(w,hgt);
             std::function<NovaVst3*()> res=resolve;
             QObject::connect(dl,&QObject::destroyed,[res](){ if(NovaVst3* x=res()) nova_vst3_close_editor(x); });
-            dl->show(); dl->raise();
+            dl->raise();
             return;
         }
-        dl->deleteLater();   // no se pudo incrustar: usar el panel genérico
+        dl->close(); dl->deleteLater();   // no se pudo incrustar: usar el panel genérico
     }
     int np=nova_vst3_param_count(h0);
     QColor accent=novaPluginAccent(pluginName);

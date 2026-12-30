@@ -56,7 +56,7 @@ static QString novaBackendLabel(void){
     return QString::fromUtf8(nova_audio_backend());
 }
 
-static const char *NOVADAW_VERSION = "5.00";  // NovaDAW3, continua de la perdida v0.67
+static const char *NOVADAW_VERSION = "5.22";  // NovaDAW3, continua de la perdida v0.67
 NovaEngine *g_engine = nullptr;               // motor de audio en C (global, lo usa views.h)
 bool g_streamingOn = false;                   // streaming de clips desde disco: OFF por defecto
                                               // (el streaming daba reproducción MUDA; RAM suena bien).
@@ -1299,7 +1299,7 @@ public:
     QString m_projPath;   // ruta del .ndaw del proyecto actual (vacío si sin guardar)
     void updateTitle(){
         QString nm = proj.name.isEmpty()? QStringLiteral("Proyecto sin t\u00EDtulo") : proj.name;
-        setWindowTitle(QString("NovaDAW3 \u00B7 %1%2").arg(nm).arg(dirty?" *":""));
+        setWindowTitle(QString("NovaDAW3 v%1 \u00B7 %2%3").arg(NOVADAW_VERSION).arg(nm).arg(dirty?" *":""));
     }
     // Guardado estilo Ableton Live: cada proyecto en SU carpeta y con SU nombre,
     // con el audio de las tomas recopilado al lado (como la carpeta de proyecto de Live).
@@ -3090,6 +3090,8 @@ static bool exportWav(const char* path){ return exportWavRange(path,0,0,false); 
 extern "C" int nova_sampler_load(const char* dir);
 int main(int argc, char **argv) {
     QApplication app(argc, argv);
+    nova_vst3_logline("=========================================");
+    nova_vst3_logline("NovaDAW3 ARRANCADO  v" "5.22");
     if (qEnvironmentVariableIsSet("NOVA_LIGHT")) novaLight()=true;
     // Cargar el banco de muestras del bajo realista (junto al .exe: samples/bass).
     { QString sd=QCoreApplication::applicationDirPath()+"/samples/bass";

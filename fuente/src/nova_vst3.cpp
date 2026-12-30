@@ -102,6 +102,9 @@ static void novaLog(const char* stage, const char* detail=nullptr){
 #define NOVA_PLUGIN_TRY()      (setjmp(g_pluginJmp)==0 ? (g_inPlugin=1,1) : (g_inPlugin=0,0))
 #define NOVA_PLUGIN_END()      do{ g_inPlugin=0; }while(0)
 
+/* Línea de log accesible desde el resto del programa (p.ej. para marcar el arranque). */
+extern "C" void nova_vst3_logline(const char* msg){ novaLog(msg?msg:""); }
+
 /* Resuelve el binario real dentro de un bundle .vst3 (carpeta) o usa la ruta tal cual. */
 static std::string resolveBinary(const char* path){
     std::string p(path?path:"");

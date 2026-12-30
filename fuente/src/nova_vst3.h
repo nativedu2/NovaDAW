@@ -13,6 +13,7 @@ void nova_vst3_process(NovaVst3* h, const float* inL, const float* inR,
                        float* outL, float* outR, int n);
 const char* nova_vst3_name(NovaVst3* h);
 void nova_vst3_close(NovaVst3* h);
+void nova_vst3_logline(const char* msg);   // escribe una línea en nova_plugin_log.txt
 /* GUI nativa del plugin (Kontakt, Komplete Kontrol...): se incrusta en una ventana contenedora. */
 int  nova_vst3_has_editor(NovaVst3* h);
 int  nova_vst3_open_editor(NovaVst3* h, void* parentHwnd, int* w, int* h2);
