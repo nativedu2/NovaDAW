@@ -5,6 +5,21 @@ Historial de cambios del proyecto. La descarga está siempre en
 
 ---
 
+## v5.31 — Grabar MIDI crea un clip, y el instrumento suena mientras grabas
+
+- **Grabar MIDI crea un CLIP en la pista** (como el audio). Al parar la grabación, las notas
+  tocadas se guardan en un clip colocado en el beat donde empezaste, con su longitud
+  redondeada a compases. El clip aparece en el arreglo y se abre en el piano roll, y al
+  reproducir suena por el instrumento VST3 (gracias a v5.30).
+- **El instrumento suena mientras grabas.** Al empezar a grabar MIDI en una pista de
+  instrumento, el teclado se enruta a su instrumento VST3, así que lo oyes en tiempo real
+  mientras tocas y grabas.
+
+Pendiente (lo siguiente): darle al piano roll la misma **regla de tiempo numerada** (compases/
+tiempos) que el editor de audio, y la misma rejilla/cuadrícula.
+
+---
+
 ## v5.30 — Las notas de los clips suenan por el instrumento VST3 + la pista toma su nombre
 
 Dos cosas que cierran el flujo de trabajo con instrumentos VST3:

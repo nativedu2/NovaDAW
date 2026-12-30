@@ -56,7 +56,7 @@ static QString novaBackendLabel(void){
     return QString::fromUtf8(nova_audio_backend());
 }
 
-static const char *NOVADAW_VERSION = "5.30";  // NovaDAW3, continua de la perdida v0.67
+static const char *NOVADAW_VERSION = "5.31";  // NovaDAW3, continua de la perdida v0.67
 NovaEngine *g_engine = nullptr;               // motor de audio en C (global, lo usa views.h)
 bool g_streamingOn = false;                   // streaming de clips desde disco: OFF por defecto
                                               // (el streaming daba reproducción MUDA; RAM suena bien).
@@ -945,6 +945,7 @@ class MainWindow : public QMainWindow {
     bool m_countIn=false;                        // cuenta atras de 1 compas al grabar (como Ableton)
     bool m_punch=false;                          // punch in/out: grabar solo dentro de la region de bucle
     bool m_midiRecording=false; double m_midiRecStartMs=0;   // grabación MIDI en vivo (instrumento)
+    double m_midiRecStartBeat=0;                             // beat donde empezó la grabación MIDI
     // --- MIDI learn (control remoto): CC -> {kind,index}. kind: 0=master vol, 1=vol pista, 2=pan pista, 3=play/stop ---
     QHash<int,QPair<int,int>> m_midiMap;     // número de CC -> destino
     double m_midiPollMs=0;                    // último ms de MIDI procesado por el poll
@@ -996,6 +997,31 @@ public:
         std::sort(out.begin(),out.end(),[](const PianoRoll::CapNote&a,const PianoRoll::CapNote&b){ return a.startBeat<b.startBeat; });
         PianoRoll::active->loadCaptured(out,replace);
         return out.size();
+    }
+    // Encuentra el instrumento VST3 de una pista del modelo (para sonar en vivo al grabar).
+    NovaVst3* novaInstrumentForModelTrack(int mt){
+        for(int d=0; d<16; ++d){ NovaVst3* v=novaLiveVst3At(mt,d); if(v && nova_vst3_is_instrument(v)) return v; }
+        return nullptr;
+    }
+    // Convierte eventos MIDI capturados en notas de CLIP (para crear un clip grabado).
+    QVector<ClipNote> midiEventsToClipNotes(const QVector<NovaMidiEvt>& evs, int got, double t0){
+        double bpm=proj.bpm>0?proj.bpm:120;
+        auto ms2beat=[&](double ms){ double b=(ms-t0)/1000.0*bpm/60.0; return b<0?0:b; };
+        struct Open{ int pitch; double startBeat; int vel; int ch; float bend; };
+        QVector<Open> open; QVector<ClipNote> out;
+        for(int i=0;i<got;++i){ unsigned char st=evs[i].status, hi=st&0xF0; int ch=st&0x0F;
+            int d1=evs[i].data1, d2=evs[i].data2; double b=ms2beat(evs[i].tMs);
+            if(hi==0x90 && d2>0) open.push_back({d1,b,d2,ch,0.0f});
+            else if(hi==0x80 || (hi==0x90 && d2==0)){
+                for(int k=open.size()-1;k>=0;--k) if(open[k].pitch==d1){
+                    ClipNote cn; cn.pitch=open[k].pitch; cn.start=open[k].startBeat;
+                    cn.len=qMax(0.0625, b-open[k].startBeat); cn.vel=open[k].vel; cn.bend=open[k].bend;
+                    out.push_back(cn); open.remove(k); break; } }
+            else if(hi==0xE0){ float bendSemi=(((d2<<7)|d1)-8192)/8192.0f*2.0f;
+                for(Open&o:open) if(o.ch==ch) o.bend=bendSemi; } }
+        for(const Open&o:open){ ClipNote cn; cn.pitch=o.pitch; cn.start=o.startBeat; cn.len=0.25; cn.vel=o.vel; cn.bend=o.bend; out.push_back(cn); }
+        std::sort(out.begin(),out.end(),[](const ClipNote&a,const ClipNote&b){ return a.start<b.start; });
+        return out;
     }
     // Aplica un CC MIDI a su destino mapeado (kind: 0=master,1=vol pista,2=pan pista,3=play/stop)
     void applyMidiCC(int kind,int idx,float v){
@@ -1158,8 +1184,11 @@ public:
             if(proj.tracks[recTarget].kind==TrackKind::Instrument){
                 if(!nova_midi_is_open()) nova_midi_open();
                 m_midiRecording=true; m_midiRecStartMs=nova_midi_now_ms();
+                m_midiRecStartBeat = g_engine? nova_get_pos_beat(g_engine):0.0;   // beat de inicio del clip
+                // Que el instrumento SUENE mientras grabo: enruto el teclado a su instrumento VST3.
+                if(NovaVst3* iv = novaInstrumentForModelTrack(recTarget)) novaLiveInstVst3().store(iv, std::memory_order_relaxed);
                 m_tr->recording=true; m_tr->startPlay();
-                if(g_arranger) g_arranger->setRecording(true, recTarget, nova_get_pos_beat(g_engine));
+                if(g_arranger) g_arranger->setRecording(true, recTarget, m_midiRecStartBeat);
                 statusBar()->showMessage(nova_midi_is_open()
                     ? QString("\u25CF Grabando MIDI en \u00AB%1\u00BB \u00B7 toca el teclado y pulsa Grabar otra vez").arg(proj.tracks[recTarget].name)
                     : "\u25CF Grabando (sin entrada MIDI conectada: no entrarán notas)",0);
@@ -1237,10 +1266,25 @@ public:
             if(g_engine) nova_stop(g_engine); m_tr->playing=false;
             QVector<NovaMidiEvt> evs(8192);
             int got=nova_midi_snapshot(evs.data(),evs.size(), m_midiRecStartMs);   // solo lo tocado durante la grabación
-            int nn=midiEventsToPiano(evs,got,m_midiRecStartMs,true);
-            if(nn>0){ if(QStackedWidget*s=findChild<QStackedWidget*>("editorStack")) s->setCurrentIndex(1);
-                if(QTabWidget*tw=findChild<QTabWidget*>()) tw->setCurrentIndex(1); dirty=true;
-                statusBar()->showMessage(QString("Grabadas %1 notas MIDI \u2192 piano roll").arg(nn),5000); }
+            QVector<ClipNote> cnotes = midiEventsToClipNotes(evs, got, m_midiRecStartMs);
+            if(!cnotes.isEmpty() && recTarget>=0 && recTarget<proj.tracks.size()){
+                // --- CREAR EL CLIP MIDI grabado en la pista (como el audio) ---
+                pushUndo();
+                double maxEnd=0; for(const ClipNote& n:cnotes) maxEnd=qMax(maxEnd, n.start+n.len);
+                double bar = proj.tsNum>0?proj.tsNum:4;
+                Clip c; c.name=proj.tracks[recTarget].name;
+                c.startBeat=m_midiRecStartBeat;
+                c.lenBeat=qMax(bar, std::ceil(maxEnd));   // al menos un compás, redondeado
+                c.notes=cnotes;
+                proj.tracks[recTarget].clips.push_back(c);
+                refreshProj(); needEngineRebuild=true; rebuildEngineFromProject(); dirty=true;
+                if(PianoRoll::active && !proj.tracks[recTarget].clips.isEmpty())
+                    PianoRoll::active->loadFrom(&proj.tracks[recTarget].clips.last());   // abrir el clip en el piano roll
+                if(QStackedWidget*s=findChild<QStackedWidget*>("editorStack")) s->setCurrentIndex(1);
+                if(QTabWidget*tw=findChild<QTabWidget*>()) tw->setCurrentIndex(1);
+                if(g_arranger) g_arranger->update();
+                statusBar()->showMessage(QString("Grabado clip con %1 notas en \u00AB%2\u00BB").arg(cnotes.size()).arg(proj.tracks[recTarget].name),5000);
+            }
             else statusBar()->showMessage(nova_midi_is_open()?"No entró ninguna nota MIDI durante la grabación":"No hay entrada MIDI conectada",4000);
         } else {
             float* pcm=nullptr; int frames=0, ch=2;
@@ -3175,7 +3219,7 @@ extern "C" int nova_sampler_load(const char* dir);
 int main(int argc, char **argv) {
     QApplication app(argc, argv);
     nova_vst3_logline("=========================================");
-    nova_vst3_logline("NovaDAW3 ARRANCADO  v" "5.30");
+    nova_vst3_logline("NovaDAW3 ARRANCADO  v" "5.31");
     if (qEnvironmentVariableIsSet("NOVA_LIGHT")) novaLight()=true;
     // Cargar el banco de muestras del bajo realista (junto al .exe: samples/bass).
     { QString sd=QCoreApplication::applicationDirPath()+"/samples/bass";
