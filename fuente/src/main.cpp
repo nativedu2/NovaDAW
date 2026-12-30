@@ -56,7 +56,7 @@ static QString novaBackendLabel(void){
     return QString::fromUtf8(nova_audio_backend());
 }
 
-static const char *NOVADAW_VERSION = "5.31";  // NovaDAW3, continua de la perdida v0.67
+static const char *NOVADAW_VERSION = "5.32";  // NovaDAW3, continua de la perdida v0.67
 NovaEngine *g_engine = nullptr;               // motor de audio en C (global, lo usa views.h)
 bool g_streamingOn = false;                   // streaming de clips desde disco: OFF por defecto
                                               // (el streaming daba reproducción MUDA; RAM suena bien).
@@ -467,7 +467,31 @@ static void buildContent(NovaEngine* e);
 // construye el motor desde el arreglo; si claps!=null, carga los plugins CLAP de
 // cada pista en *claps (alineado al indice de pista del motor) y engancha el post-FX.
 // un plugin externo cargado: CLAP o VST3 (solo uno de los dos no es NULL)
-struct LoadedPlugin { NovaClap* clap=nullptr; NovaVst3* vst=nullptr; int chain=0; };   // chain = cadena del rack (0..3)
+struct LoadedPlugin { NovaClap* clap=nullptr; NovaVst3* vst=nullptr; int chain=0; QString path; };   // chain = cadena del rack (0..3); path para reutilizar la instancia
+
+// --- POOL de plugins: al reconstruir el motor, en vez de cerrar y reabrir los plugins (lo que
+//     hacía perder el instrumento de Kontakt/Komplete Kontrol, dejaba la ventana en negro y
+//     cortaba el sonido), guardamos las instancias y las REUTILIZAMOS si siguen en el proyecto.
+//     Así conservan su estado, su ventana y su sonido entre ediciones/grabaciones. ---
+inline QHash<QString, QVector<LoadedPlugin>>& novaPluginPool(){ static QHash<QString, QVector<LoadedPlugin>> m; return m; }
+static void poolChains(QVector<QVector<LoadedPlugin>>& chains){   // mueve las instancias actuales al pool
+    for(auto& ch : chains) for(const LoadedPlugin& p : ch)
+        if((p.vst||p.clap) && !p.path.isEmpty()) novaPluginPool()[p.path].push_back(p);
+    chains.clear();
+}
+static bool poolTake(const QString& path, bool clap, LoadedPlugin& out){   // reutiliza una del pool (misma ruta y tipo)
+    auto it=novaPluginPool().find(path);
+    if(it!=novaPluginPool().end()){
+        for(int i=0;i<it.value().size();++i){ const LoadedPlugin& p=it.value()[i];
+            if((clap && p.clap) || (!clap && p.vst)){ out=p; it.value().removeAt(i); return true; } }
+    }
+    return false;
+}
+static void poolCloseLeftovers(){   // cierra las que ya no están en el proyecto
+    for(auto it=novaPluginPool().begin(); it!=novaPluginPool().end(); ++it)
+        for(LoadedPlugin& p : it.value()){ if(p.clap) nova_clap_close(p.clap); if(p.vst) nova_vst3_close(p.vst); }
+    novaPluginPool().clear();
+}
 // Registro de handles VST3 VIVOS del motor principal, por (pista modelo, dispositivo),
 // para que la PANTALLA del plugin controle la instancia que suena. Clave=(track<<16)|dev.
 inline QHash<quint32,NovaVst3*>& novaLiveVst3(){ static QHash<quint32,NovaVst3*> m; return m; }
@@ -1362,12 +1386,13 @@ private:
         bool wasPlaying = m_tr && m_tr->playing;
         double keepBeat = g_engine ? nova_get_pos_beat(g_engine) : 0.0;   // PRESERVA la posición (barra amarilla)
         novaOutStop();
-        freeClaps(m_claps); freeClaps(m_groupClaps);   // cierra los plugins (pista y grupo) antes de recrear
+        poolChains(m_claps); poolChains(m_groupClaps);   // GUARDA las instancias para reutilizarlas (no las cierra)
         if(g_engine) nova_destroy(g_engine);
         g_engine = nova_create(48000);
         nova_set_live_midi_hook(novaLiveMidiToVst3);   // el teclado en vivo llega al instrumento VST3 armado
         nova_set_seq_cb(novaSeqEmit, nullptr);         // las notas de los clips suenan por el instrumento VST3
         buildFromProject(g_engine, proj, &m_claps, &m_fxCtx, &m_groupClaps);
+        poolCloseLeftovers();                    // cierra solo los plugins que ya no están en el proyecto
         nova_set_pos_beat(g_engine, keepBeat);   // el motor nuevo arranca donde estaba (no en 0)
         nova_live_attach(g_engine);              // el motor nuevo es el que suena en vivo (teclado MIDI)
         novaOutStart(g_engine, 48000);
@@ -2904,9 +2929,16 @@ static void buildFromProject(NovaEngine* e, const Project& P, PluginChains* clap
             if(groupClaps){ int gi=gbusOf[ti]; if(gi>=0 && gi<groupClaps->size()){
                 QVector<LoadedPlugin>& gchain=(*groupClaps)[gi];
                 for(const Device& d : t.devices){ if(d.pluginPath.isEmpty()||d.bypass) continue;
-                    if(d.pluginClap){ NovaClap* h=nova_clap_open(d.pluginPath.toLocal8Bit().constData(), esr, 8192); if(h){ LoadedPlugin lp; lp.clap=h; gchain.push_back(lp);} }
-                    else { NovaVst3* v=nova_vst3_open(d.pluginPath.toLocal8Bit().constData(), esr, 8192); if(v){ LoadedPlugin lp; lp.vst=v; gchain.push_back(lp);
-                        for(int pi=0;pi<d.params.size();++pi) nova_vst3_param_set(v, pi, d.params[pi].norm); } } }
+                    bool gMain=(e==g_engine);
+                    if(d.pluginClap){ NovaClap* h=nullptr; LoadedPlugin pooled;
+                        if(gMain && poolTake(d.pluginPath, true, pooled)) h=pooled.clap;
+                        if(!h) h=nova_clap_open(d.pluginPath.toLocal8Bit().constData(), esr, 8192);
+                        if(h){ LoadedPlugin lp; lp.clap=h; lp.path=d.pluginPath; gchain.push_back(lp);} }
+                    else { NovaVst3* v=nullptr; bool reused=false; LoadedPlugin pooled;
+                        if(gMain && poolTake(d.pluginPath, false, pooled)){ v=pooled.vst; reused=true; }
+                        if(!v) v=nova_vst3_open(d.pluginPath.toLocal8Bit().constData(), esr, 8192);
+                        if(v){ LoadedPlugin lp; lp.vst=v; lp.path=d.pluginPath; gchain.push_back(lp);
+                            if(!reused) for(int pi=0;pi<d.params.size();++pi) nova_vst3_param_set(v, pi, d.params[pi].norm); } } }
             } }
             continue;                                  // los grupos no son pistas de audio (son buses)
         }
@@ -3068,10 +3100,16 @@ static void buildFromProject(NovaEngine* e, const Project& P, PluginChains* clap
             const Device& d = t.devices[di];
             if(!d.pluginPath.isEmpty()){              // --- plugin externo (CLAP o VST3) ---
                 if(!d.bypass){
-                    if(d.pluginClap){ NovaClap* h=nova_clap_open(d.pluginPath.toLocal8Bit().constData(), esr, 8192);
-                        if(h){ LoadedPlugin lp; lp.clap=h; lp.chain=qBound(0,d.chain,3); chain.push_back(lp); } }
-                    else { NovaVst3* v=nova_vst3_open(d.pluginPath.toLocal8Bit().constData(), esr, 8192);
-                        if(v){ LoadedPlugin lp; lp.vst=v; lp.chain=qBound(0,d.chain,3); chain.push_back(lp);
+                    if(d.pluginClap){
+                        NovaClap* h=nullptr; LoadedPlugin pooled;
+                        if(mainBuild && poolTake(d.pluginPath, true, pooled)) h=pooled.clap;   // reutilizar instancia
+                        if(!h) h=nova_clap_open(d.pluginPath.toLocal8Bit().constData(), esr, 8192);
+                        if(h){ LoadedPlugin lp; lp.clap=h; lp.chain=qBound(0,d.chain,3); lp.path=d.pluginPath; chain.push_back(lp); } }
+                    else {
+                        NovaVst3* v=nullptr; bool reused=false; LoadedPlugin pooled;
+                        if(mainBuild && poolTake(d.pluginPath, false, pooled)){ v=pooled.vst; reused=true; }  // reutilizar (conserva Kontakt)
+                        if(!v) v=nova_vst3_open(d.pluginPath.toLocal8Bit().constData(), esr, 8192);
+                        if(v){ LoadedPlugin lp; lp.vst=v; lp.chain=qBound(0,d.chain,3); lp.path=d.pluginPath; chain.push_back(lp);
                             if(mainBuild){
                                 novaLiveVst3().insert(((quint32)mti<<16)|(quint32)(di&0xffff), v);
                                 // El teclado en vivo va al instrumento VST3: la pista ARMADA tiene
@@ -3095,13 +3133,13 @@ static void buildFromProject(NovaEngine* e, const Project& P, PluginChains* clap
                                               [](const NovaSeqEvt& a, const NovaSeqEvt& b){ return a.beat<b.beat; });
                                     if(!sch.evs.empty()) newScheds.push_back(std::move(sch));
                                 }
-                                // Solo aplicar los valores guardados si encajan con los parámetros
-                                // REALES del plugin. Proyectos antiguos traen 3 params genéricos
-                                // falsos que NO coinciden -> se ignoran y el plugin usa sus propios
-                                // valores por defecto (así el efecto se oye en vez de pasar en seco).
-                                int realNp = nova_vst3_param_count(v);
-                                if(d.params.size()==realNp && realNp>0)
-                                    for(int pi=0;pi<d.params.size();++pi) nova_vst3_param_set(v, pi, d.params[pi].norm);
+                                // Aplicar los valores guardados SOLO al abrir nuevo (no al reutilizar:
+                                // reaplicar reiniciaría el plugin y perdería su estado/instrumento).
+                                if(!reused){
+                                    int realNp = nova_vst3_param_count(v);
+                                    if(d.params.size()==realNp && realNp>0)
+                                        for(int pi=0;pi<d.params.size();++pi) nova_vst3_param_set(v, pi, d.params[pi].norm);
+                                }
                             } } }
                 }
                 continue;                             // no mapear a FX interno
@@ -3219,7 +3257,7 @@ extern "C" int nova_sampler_load(const char* dir);
 int main(int argc, char **argv) {
     QApplication app(argc, argv);
     nova_vst3_logline("=========================================");
-    nova_vst3_logline("NovaDAW3 ARRANCADO  v" "5.31");
+    nova_vst3_logline("NovaDAW3 ARRANCADO  v" "5.32");
     if (qEnvironmentVariableIsSet("NOVA_LIGHT")) novaLight()=true;
     // Cargar el banco de muestras del bajo realista (junto al .exe: samples/bass).
     { QString sd=QCoreApplication::applicationDirPath()+"/samples/bass";

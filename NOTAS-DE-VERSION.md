@@ -5,6 +5,28 @@ Historial de cambios del proyecto. La descarga está siempre en
 
 ---
 
+## v5.32 — Los plugins CONSERVAN su estado al editar/grabar (no más pantalla negra ni perder el instrumento)
+
+Causa del problema: al grabar o editar, NovaDAW reconstruía el motor antes de reproducir y
+**cerraba y reabría todos los plugins**. Eso reinstanciaba Komplete Kontrol/Kontakt y
+cualquier otro: perdían el instrumento cargado, la ventana se quedaba en negro y se cortaba
+el sonido.
+
+- **Pool de instancias de plugin.** Ahora, al reconstruir el motor, las instancias de los
+  plugins **se guardan y se reutilizan** si siguen en el proyecto, en vez de cerrarlas y
+  volver a abrirlas. Conservan su estado (instrumento cargado, preset, parámetros), su
+  ventana abierta y su sonido entre ediciones y grabaciones. Solo se cierran los plugins que
+  de verdad quitas del proyecto.
+- A una instancia reutilizada **no se le reaplican** los parámetros guardados (eso la
+  reiniciaría); se respeta su estado actual.
+- Es **universal**: vale para cualquier plugin VST3 o CLAP de cualquier fabricante, tanto en
+  pistas como en buses de grupo.
+
+Con esto, los instrumentos de terceros funcionan de forma estable para grabar notas, componer
+y tocar en tiempo real sin perder el sonido ni el instrumento al editar.
+
+---
+
 ## v5.31 — Grabar MIDI crea un clip, y el instrumento suena mientras grabas
 
 - **Grabar MIDI crea un CLIP en la pista** (como el audio). Al parar la grabación, las notas
