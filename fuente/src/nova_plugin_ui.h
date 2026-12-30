@@ -1140,8 +1140,6 @@ inline void novaShowPluginEditor(QWidget* parent, const QString& pluginName,
         dl->setAttribute(Qt::WA_DeleteOnClose);
         QWidget* holder=new QWidget(dl);
         holder->setAttribute(Qt::WA_NativeWindow, true);   // fuerza una ventana nativa (HWND) para incrustar
-        holder->setAttribute(Qt::WA_NoSystemBackground, true); // Qt no borra el fondo sobre la zona del plugin
-        holder->setAttribute(Qt::WA_OpaquePaintEvent, true);
         QVBoxLayout* vv=new QVBoxLayout(dl); vv->setContentsMargins(0,0,0,0); vv->setSpacing(0); vv->addWidget(holder);
         // IMPORTANTE: muchos plugins (Native Instruments) exigen que la ventana contenedora ya
         // esté CREADA Y VISIBLE antes de incrustarse. Mostramos el diálogo primero.
@@ -1168,12 +1166,13 @@ inline void novaShowPluginEditor(QWidget* parent, const QString& pluginName,
                 if(e->holder) nova_vst3_repaint((void*)e->holder->winId());  // repinta tras cambiar tamaño
             };
             nova_vst3_set_resize_cb(h0, rcb, ctx);
-            // --- pump por fotograma: mantiene viva y repintada la GUI del plugin ---
-            QTimer* pump=new QTimer(dl); pump->setInterval(33);   // ~30 fps
-            QObject::connect(pump,&QTimer::timeout,[holder](){
-                if(holder) nova_vst3_pump((void*)holder->winId());
-            });
-            pump->start();
+            // Unos repintados PUNTUALES tras abrir, para pillar el dibujado perezoso del plugin.
+            // (Sin pump continuo: forzar RedrawWindow 30 veces/seg bloqueaba el hilo de la interfaz
+            //  y ralentizaba todo el DAW, además de interferir con el propio dibujado del plugin.)
+            QPointer<QWidget> hp(holder);
+            for(int ms : {60, 250, 700}){
+                QTimer::singleShot(ms, dl, [hp](){ if(hp) nova_vst3_repaint((void*)hp->winId()); });
+            }
             std::function<NovaVst3*()> res=resolve;
             QObject::connect(dl,&QObject::destroyed,[res,ctx](){
                 if(NovaVst3* x=res()){ nova_vst3_set_resize_cb(x,nullptr,nullptr); nova_vst3_close_editor(x); }

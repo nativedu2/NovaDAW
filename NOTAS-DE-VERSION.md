@@ -5,6 +5,26 @@ Historial de cambios del proyecto. La descarga está siempre en
 
 ---
 
+## v5.27 — Corrige la lentitud y la interferencia de dibujado de v5.26
+
+v5.26 añadió un repintado forzado a ~30 fps (`RedrawWindow` con `RDW_UPDATENOW`) que resultó
+contraproducente: bloqueaba el hilo de la interfaz (todo el DAW iba lento) y peleaba con el
+propio dibujado de Komplete Kontrol (dejaba knobs y presets en blanco).
+
+- **Quitado el repintado continuo.** Se mantiene `WS_CLIPCHILDREN | WS_CLIPSIBLINGS` en el
+  contenedor (que es lo correcto para no pintar encima del plugin), pero en vez de forzar el
+  repintado 30 veces por segundo, ahora se hacen unos pocos repintados **puntuales** tras abrir
+  la ventana (a 60/250/700 ms) y uno cada vez que el plugin cambia de tamaño.
+- Quitados los atributos de Qt que impedían pintar el fondo, que también contribuían al blanco.
+
+Resultado: el DAW vuelve a ir fluido y la GUI del plugin se dibuja sin pelear con él.
+
+Pendiente (siguiente versión): que los instrumentos VST3 (Kontakt, Komplete Kontrol) SUENEN
+desde NovaDAW en tiempo real al tocar el teclado. Hoy el motor los pasa en bypass y no les
+envía MIDI; esa ruta (MIDI → instrumento → audio) es la que falta por construir.
+
+---
+
 ## v5.26 — GUI de plugins incrustada robusta (sin zonas sin pintar) — versión estable
 
 Cierra el alojamiento de las GUIs nativas de plugins (Native Instruments, etc.) siguiendo
