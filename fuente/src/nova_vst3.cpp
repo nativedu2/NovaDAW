@@ -49,6 +49,7 @@ typedef IPluginFactory* (PLUGIN_API *GetFactoryProc)();
    alcanzada, para saber DÓNDE falla cada plugin. ============================================================================ */
 #include <setjmp.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <time.h>
 
 static thread_local jmp_buf g_pluginJmp;
@@ -77,13 +78,20 @@ static void novaInstallVeh(){
 static void novaInstallVeh(){}
 #endif
 
-/* Ruta del log, junto al ejecutable. */
+/* Ruta del log. En Windows NO lo ponemos junto al exe: si el programa está instalado en
+   "C:\Program Files\NovaDAW3" (carpeta protegida), Windows bloquea la escritura ahí. Lo
+   ponemos en %LOCALAPPDATA%\NovaDAW3, que siempre es escribible. */
 static std::string novaLogPath(){
 #ifdef _WIN32
-    char buf[MAX_PATH]={0}; DWORD n=GetModuleFileNameA(nullptr,buf,MAX_PATH);
-    std::string p(buf, n>0?n:0); size_t s=p.find_last_of("\\/");
-    std::string dir = (s==std::string::npos)? std::string(".") : p.substr(0,s);
-    return dir + "\\nova_plugin_log.txt";
+    const char* la=getenv("LOCALAPPDATA");
+    if(la && *la){
+        std::string dir = std::string(la) + "\\NovaDAW3";
+        CreateDirectoryA(dir.c_str(), nullptr);     // crea la carpeta si no existe
+        return dir + "\\nova_plugin_log.txt";
+    }
+    const char* tmp=getenv("TEMP");
+    if(tmp && *tmp) return std::string(tmp) + "\\nova_plugin_log.txt";
+    return "nova_plugin_log.txt";
 #else
     return "/tmp/nova_plugin_log.txt";
 #endif

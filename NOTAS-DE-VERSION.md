@@ -5,6 +5,21 @@ Historial de cambios del proyecto. La descarga está siempre en
 
 ---
 
+## v5.23 — El registro de diagnóstico ahora funciona también en la versión instalada
+
+Si el programa está instalado en `C:\Program Files\NovaDAW3` (carpeta protegida por
+Windows), no podía escribir `nova_plugin_log.txt` a su lado, así que el registro de
+diagnóstico salía vacío por mucho que el plugin fallara.
+
+- **El log se escribe ahora en `%LOCALAPPDATA%\NovaDAW3\nova_plugin_log.txt`**, una ubicación
+  siempre escribible, se ejecute el programa desde donde se ejecute (instalado o portable).
+  Así se puede ver por fin en qué fase concreta se queda la carga/ventana de cada plugin.
+
+El título de la ventana sigue mostrando la versión (`NovaDAW3 v5.23 · …`) para confirmar de
+un vistazo qué build se está ejecutando.
+
+---
+
 ## v5.22 — Versión visible, log de arranque y contenedor visible antes de incrustar
 
 Mejoras para diagnosticar y abrir correctamente la ventana de los plugins grandes:
