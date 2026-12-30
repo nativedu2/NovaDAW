@@ -56,7 +56,7 @@ static QString novaBackendLabel(void){
     return QString::fromUtf8(nova_audio_backend());
 }
 
-static const char *NOVADAW_VERSION = "5.27";  // NovaDAW3, continua de la perdida v0.67
+static const char *NOVADAW_VERSION = "5.28";  // NovaDAW3, continua de la perdida v0.67
 NovaEngine *g_engine = nullptr;               // motor de audio en C (global, lo usa views.h)
 bool g_streamingOn = false;                   // streaming de clips desde disco: OFF por defecto
                                               // (el streaming daba reproducción MUDA; RAM suena bien).
@@ -472,6 +472,21 @@ struct LoadedPlugin { NovaClap* clap=nullptr; NovaVst3* vst=nullptr; int chain=0
 // para que la PANTALLA del plugin controle la instancia que suena. Clave=(track<<16)|dev.
 inline QHash<quint32,NovaVst3*>& novaLiveVst3(){ static QHash<quint32,NovaVst3*> m; return m; }
 inline NovaVst3* novaLiveVst3At(int track,int dev){ return novaLiveVst3().value(((quint32)track<<16)|(quint32)(dev&0xffff), nullptr); }
+// Instrumento VST3 de la pista ARMADA al que va el teclado en vivo (y las notas dibujadas).
+#include <atomic>
+inline std::atomic<NovaVst3*>& novaLiveInstVst3(){ static std::atomic<NovaVst3*> p{nullptr}; return p; }
+extern "C" void nova_set_live_midi_hook(int(*cb)(unsigned char,unsigned char,unsigned char));
+// Hook (hilo de audio): entrega el MIDI en vivo al instrumento VST3 armado. Devuelve 1 si lo
+// consumió (para no disparar también el sintetizador interno).
+static int novaLiveMidiToVst3(unsigned char status, unsigned char d1, unsigned char d2){
+    NovaVst3* v = novaLiveInstVst3().load(std::memory_order_relaxed);
+    if(!v) return 0;
+    unsigned char hi=status&0xF0, ch=status&0x0F;
+    if(hi==0x90 && d2>0){ nova_vst3_note_on(v, d1, d2/127.0f, ch); return 1; }
+    if(hi==0x80 || (hi==0x90 && d2==0)){ nova_vst3_note_off(v, d1, ch); return 1; }
+    if(hi==0xB0 && d1==123){ nova_vst3_all_notes_off(v); return 1; }
+    return 0;   // pitch-bend y demás: que los trate el motor
+}
 typedef QVector<QVector<LoadedPlugin>> PluginChains;   // por pista del motor
 struct TrackFxCtx;
 static void buildFromProject(NovaEngine* e, const Project& P, PluginChains* claps=nullptr, TrackFxCtx* fxctx=nullptr, PluginChains* groupClaps=nullptr);
@@ -1277,6 +1292,7 @@ private:
         freeClaps(m_claps); freeClaps(m_groupClaps);   // cierra los plugins (pista y grupo) antes de recrear
         if(g_engine) nova_destroy(g_engine);
         g_engine = nova_create(48000);
+        nova_set_live_midi_hook(novaLiveMidiToVst3);   // el teclado en vivo llega al instrumento VST3 armado
         buildFromProject(g_engine, proj, &m_claps, &m_fxCtx, &m_groupClaps);
         nova_set_pos_beat(g_engine, keepBeat);   // el motor nuevo arranca donde estaba (no en 0)
         nova_live_attach(g_engine);              // el motor nuevo es el que suena en vivo (teclado MIDI)
@@ -2729,7 +2745,7 @@ static inline void applyFades(float* buf, int fr, int ch, long fin, long fout){
 static inline bool hasRealTakes(const Track& t){ for(const Take& k:t.takes) if(!k.pcm.isEmpty()) return true; return false; }
 
 static void buildFromProject(NovaEngine* e, const Project& P, PluginChains* claps, TrackFxCtx* fxctx, PluginChains* groupClaps){
-    if(e==g_engine) novaLiveVst3().clear();   // se repuebla abajo con los handles vivos
+    if(e==g_engine){ novaLiveVst3().clear(); novaLiveInstVst3().store(nullptr, std::memory_order_relaxed); }  // se repuebla abajo
     // --- streaming desde disco: solo el motor en tiempo real y si está activado ---
     bool rtEngine = (e==g_engine);
     bool doStream = rtEngine && g_streamingOn;
@@ -2972,6 +2988,11 @@ static void buildFromProject(NovaEngine* e, const Project& P, PluginChains* clap
                         if(v){ LoadedPlugin lp; lp.vst=v; lp.chain=qBound(0,d.chain,3); chain.push_back(lp);
                             if(mainBuild){
                                 novaLiveVst3().insert(((quint32)mti<<16)|(quint32)(di&0xffff), v);
+                                // El teclado en vivo va al instrumento VST3: la pista ARMADA tiene
+                                // prioridad; si no hay ninguna armada, el primer instrumento que aparezca.
+                                if(nova_vst3_is_instrument(v) &&
+                                   (t.armed || novaLiveInstVst3().load(std::memory_order_relaxed)==nullptr))
+                                    novaLiveInstVst3().store(v, std::memory_order_relaxed);
                                 // Solo aplicar los valores guardados si encajan con los parámetros
                                 // REALES del plugin. Proyectos antiguos traen 3 params genéricos
                                 // falsos que NO coinciden -> se ignoran y el plugin usa sus propios
@@ -3091,7 +3112,7 @@ extern "C" int nova_sampler_load(const char* dir);
 int main(int argc, char **argv) {
     QApplication app(argc, argv);
     nova_vst3_logline("=========================================");
-    nova_vst3_logline("NovaDAW3 ARRANCADO  v" "5.27");
+    nova_vst3_logline("NovaDAW3 ARRANCADO  v" "5.28");
     if (qEnvironmentVariableIsSet("NOVA_LIGHT")) novaLight()=true;
     // Cargar el banco de muestras del bajo realista (junto al .exe: samples/bass).
     { QString sd=QCoreApplication::applicationDirPath()+"/samples/bass";

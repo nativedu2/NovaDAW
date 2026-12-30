@@ -592,21 +592,32 @@ static void syn_live_render(int frames,int sr,float* outLR){
     }
 }
 
+/* Hook opcional: el MIDI en vivo se entrega también a un instrumento VST3 de la pista armada.
+   Devuelve 1 si lo ha consumido (entonces NO disparamos el sintetizador interno, para no
+   oír las dos cosas a la vez). Lo registra main.cpp con nova_set_live_midi_hook(). */
+static int (*g_liveMidiHook)(unsigned char,unsigned char,unsigned char)=0;
+void nova_set_live_midi_hook(int(*cb)(unsigned char,unsigned char,unsigned char)){ g_liveMidiHook=cb; }
+
 /* Consume los eventos MIDI nuevos y mezcla las voces vivas en 'out' (solo motor principal). */
 static void nova_live_pump_and_mix(NovaEngine*e,float*out,int nframes){
-    if(!g_liveOn || e!=g_liveEng) return;
+    if(e!=g_liveEng) return;    /* solo el motor principal */
     NovaMidiEvt ev[256];
     int got=nova_midi_poll(ev,256);
     for(int k=0;k<got;k++){
         unsigned char hi=ev[k].status&0xF0, d1=ev[k].data1, d2=ev[k].data2;
+        /* El teclado va SIEMPRE al instrumento VST3 de la pista armada, si lo hay (aunque la
+           monitorización interna esté apagada). Su audio lo genera el inserto de la pista. */
+        int consumed = g_liveMidiHook ? g_liveMidiHook(ev[k].status, d1, d2) : 0;
+        if(consumed) continue;
+        if(!g_liveOn) continue;   /* sin instrumento VST3 ni monitorización interna: nada que disparar */
         if(hi==0x90 && d2>0){ if(g_liveIsSampler) nova_sampler_live_on(d1,d2); else syn_note_on(d1,d2); }
         else if(hi==0x80 || (hi==0x90 && d2==0)){ if(g_liveIsSampler) nova_sampler_live_off(d1); else syn_note_off(d1); }
         else if(hi==0xB0 && d1==123){ nova_sampler_live_all_off(); for(int i=0;i<NSYNV;i++) g_sv[i].active=0; }  /* all notes off */
         else if(hi==0xE0){ float semis=(((d2<<7)|d1)-8192)/8192.0f*2.0f;   /* MPE: ±2 semitonos */
             g_liveBendMul=powf(2.0f, semis/12.0f); nova_sampler_live_set_bend(g_liveBendMul); }
     }
-    if(g_liveIsSampler) nova_sampler_live_render(nframes,e->sr,out);
-    else                syn_live_render(nframes,e->sr,out);
+    if(g_liveOn){ if(g_liveIsSampler) nova_sampler_live_render(nframes,e->sr,out);
+                  else                syn_live_render(nframes,e->sr,out); }
 }
 
 int nova_add_note(NovaEngine*e,int i,const char*preset,double freq,double startBeat,double lenBeats,float amp){

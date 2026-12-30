@@ -5,6 +5,7 @@
 #include "pluginterfaces/vst/ivsthostapplication.h"
 #include "pluginterfaces/vst/ivsteditcontroller.h"
 #include "pluginterfaces/vst/ivstmessage.h"
+#include "pluginterfaces/vst/ivstevents.h"
 #include "pluginterfaces/gui/iplugview.h"
 
 namespace Steinberg {
@@ -15,6 +16,7 @@ DEF_CLASS_IID (IHostApplication)
 DEF_CLASS_IID (IEditController)
 DEF_CLASS_IID (IConnectionPoint)
 DEF_CLASS_IID (IComponentHandler)
+DEF_CLASS_IID (IEventList)
 }
 DEF_CLASS_IID (IPlugView)
 DEF_CLASS_IID (IPlugFrame)

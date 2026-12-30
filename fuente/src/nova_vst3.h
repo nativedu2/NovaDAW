@@ -14,6 +14,11 @@ void nova_vst3_process(NovaVst3* h, const float* inL, const float* inR,
 const char* nova_vst3_name(NovaVst3* h);
 void nova_vst3_close(NovaVst3* h);
 void nova_vst3_logline(const char* msg);   // escribe una línea en nova_plugin_log.txt
+/* Instrumentos VST3: encolar notas MIDI (teclado en vivo o secuenciador). */
+int  nova_vst3_is_instrument(NovaVst3* h);
+void nova_vst3_note_on(NovaVst3* h, int pitch, float vel, int chan);
+void nova_vst3_note_off(NovaVst3* h, int pitch, int chan);
+void nova_vst3_all_notes_off(NovaVst3* h);
 /* GUI nativa del plugin (Kontakt, Komplete Kontrol...): se incrusta en una ventana contenedora. */
 void nova_vst3_set_resize_cb(NovaVst3* h, void(*cb)(void*,int,int), void* ctx); // redimensionar contenedor
 void nova_vst3_prepare_container(void* hwnd);  // WS_CLIPCHILDREN para no pintar encima del plugin

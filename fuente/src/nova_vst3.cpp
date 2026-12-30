@@ -8,11 +8,13 @@
 #include "pluginterfaces/vst/ivsteditcontroller.h"
 #include "pluginterfaces/vst/ivstmessage.h"
 #include "pluginterfaces/vst/ivstprocesscontext.h"
+#include "pluginterfaces/vst/ivstevents.h"
 #include "pluginterfaces/vst/vstspeaker.h"
 #include "pluginterfaces/gui/iplugview.h"
 #include <string.h>
 #include <string>
 #include <vector>
+#include <mutex>
 
 using namespace Steinberg;
 using namespace Steinberg::Vst;
@@ -187,6 +189,27 @@ public:
     uint32 PLUGIN_API release() SMTG_OVERRIDE { return 1000; }
 };
 
+/* IEventList: la lista de eventos MIDI (notas) que el host le pasa al instrumento en cada
+   bloque de proceso. Es como un instrumento VST3 recibe las notas (igual que Ableton/Cubase). */
+class NovaEventList : public IEventList {
+public:
+    std::vector<Event> evs;
+    void clear(){ evs.clear(); }
+    int32 PLUGIN_API getEventCount() SMTG_OVERRIDE { return (int32)evs.size(); }
+    tresult PLUGIN_API getEvent(int32 index, Event& e) SMTG_OVERRIDE {
+        if(index<0 || index>=(int32)evs.size()) return kResultFalse; e=evs[index]; return kResultOk; }
+    tresult PLUGIN_API addEvent(Event& e) SMTG_OVERRIDE { evs.push_back(e); return kResultOk; }
+    tresult PLUGIN_API queryInterface(const TUID _iid, void** obj) SMTG_OVERRIDE {
+        if(FUnknownPrivate::iidEqual(_iid, FUnknown::iid) || FUnknownPrivate::iidEqual(_iid, IEventList::iid)){ *obj=this; return kResultTrue; }
+        if(obj)*obj=nullptr; return kResultFalse; }
+    uint32 PLUGIN_API addRef() SMTG_OVERRIDE { return 1000; }
+    uint32 PLUGIN_API release() SMTG_OVERRIDE { return 1000; }
+};
+
+/* Una nota pendiente de entregar al plugin (la encola el hilo de MIDI / secuenciador,
+   la consume el hilo de audio en el siguiente bloque). */
+struct NovaPendNote { int on; int pitch; float vel; int chan; };
+
 struct NovaVst3 {
     dso_t dso=nullptr;
     IComponent* comp=nullptr;
@@ -204,7 +227,32 @@ struct NovaVst3 {
     bool active=false, processing=false;
     int audioIn=1, audioOut=1;   // nº de buses de audio (0 entradas = instrumento: no se le enruta audio)
     long long timeSamples=0;     // posición para el ProcessContext (avanza por bloque)
+    // --- cola de notas MIDI para instrumentos ---
+    std::mutex       noteMx;
+    std::vector<NovaPendNote> noteQ;   // notas encoladas desde el teclado o el secuenciador
+    NovaEventList    elist;            // lista de eventos reutilizada por bloque
+    bool isInstrument=false;          // true si no tiene entradas de audio (genera sonido desde MIDI)
 };
+
+/* ---- Notas MIDI para instrumentos VST3 ----
+   Se encolan desde el teclado (tiempo real) o el secuenciador (notas dibujadas) y las
+   consume el hilo de audio en el siguiente bloque de proceso. */
+extern "C" int  nova_vst3_is_instrument(NovaVst3* h){ return (h && h->isInstrument)?1:0; }
+extern "C" void nova_vst3_note_on(NovaVst3* h, int pitch, float vel, int chan){
+    if(!h) return; if(pitch<0||pitch>127) return; if(vel<0)vel=0; if(vel>1)vel=1;
+    std::lock_guard<std::mutex> lk(h->noteMx);
+    if(h->noteQ.size()<4096) h->noteQ.push_back({1,pitch,vel,chan&0x0f});
+}
+extern "C" void nova_vst3_note_off(NovaVst3* h, int pitch, int chan){
+    if(!h) return; if(pitch<0||pitch>127) return;
+    std::lock_guard<std::mutex> lk(h->noteMx);
+    if(h->noteQ.size()<4096) h->noteQ.push_back({0,pitch,0.0f,chan&0x0f});
+}
+extern "C" void nova_vst3_all_notes_off(NovaVst3* h){
+    if(!h) return;
+    std::lock_guard<std::mutex> lk(h->noteMx);
+    for(int p=0;p<128;p++) h->noteQ.push_back({0,p,0.0f,0});
+}
 
 /* La norma VST3 EXIGE inicializar el módulo antes de pedir la factoría:
    - Windows: InitDll()            (y ExitDll() al descargar)
@@ -337,6 +385,7 @@ extern "C" NovaVst3* nova_vst3_open(const char* path, double sampleRate, int max
       SEH_RUN(aout= comp->getBusCount(kAudio, kOutput));
       h->audioIn  = ain<0?0:ain;
       h->audioOut = aout<1?1:aout;
+      h->isInstrument = (h->audioIn<=0);   // sin entradas de audio -> instrumento (suena desde MIDI)
       for(int b=0;b<h->audioIn;b++)  SEH_RUN(comp->activateBus(kAudio, kInput,  b, true));
       for(int b=0;b<h->audioOut;b++) SEH_RUN(comp->activateBus(kAudio, kOutput, b, true)); }
 
@@ -431,23 +480,35 @@ extern "C" void nova_vst3_process(NovaVst3* h, const float* inL, const float* in
                                   float* outL, float* outR, int n){
     if(n<=0) return;
     if(!h || !h->proc){ if(outL&&inL)memcpy(outL,inL,n*sizeof(float)); if(outR&&inR)memcpy(outR,inR,n*sizeof(float)); return; }
-    /* Instrumento (0 entradas de audio, p.ej. Komplete Kontrol): genera sonido desde MIDI,
-       no procesa audio. En una pista de audio lo dejamos en bypass -> no peta y la guitarra
-       se sigue oyendo. (Antes: pasarle una entrada inexistente tiraba el DAW al reproducir.) */
-    if(h->audioIn<=0){ if(outL&&inL)memcpy(outL,inL,n*sizeof(float)); if(outR&&inR)memcpy(outR,inR,n*sizeof(float)); return; }
     if(n>h->maxBlock) n=h->maxBlock;
+    const bool inst = h->isInstrument;   // instrumento: genera audio desde MIDI (no procesa entrada)
     static thread_local std::vector<float> L,R,OL,OR;
     if((int)L.size()<n){ L.resize(n); R.resize(n); OL.resize(n); OR.resize(n); }
-    for(int i=0;i<n;i++){ L[i]=inL?inL[i]:0.f; R[i]=inR?inR[i]:0.f; }
+    for(int i=0;i<n;i++){ L[i]=(!inst&&inL)?inL[i]:0.f; R[i]=(!inst&&inR)?inR[i]:0.f; OL[i]=0.f; OR[i]=0.f; }
     float* ic[2]={L.data(),R.data()};
     float* oc[2]={OL.data(),OR.data()};
     AudioBusBuffers ib; ib.numChannels=2; ib.silenceFlags=0; ib.channelBuffers32=ic;
     AudioBusBuffers ob; ob.numChannels=2; ob.silenceFlags=0; ob.channelBuffers32=oc;
+    /* --- construir la lista de eventos MIDI de este bloque desde la cola de notas --- */
+    h->elist.clear();
+    {
+        std::lock_guard<std::mutex> lk(h->noteMx);
+        for(const NovaPendNote& pn : h->noteQ){
+            Event e; memset(&e,0,sizeof(e));
+            e.busIndex=0; e.sampleOffset=0; e.ppqPosition=0; e.flags=Event::kIsLive;
+            if(pn.on){ e.type=Event::kNoteOnEvent;  e.noteOn.channel=pn.chan;  e.noteOn.pitch=pn.pitch;  e.noteOn.velocity=pn.vel; e.noteOn.noteId=-1; }
+            else     { e.type=Event::kNoteOffEvent; e.noteOff.channel=pn.chan; e.noteOff.pitch=pn.pitch; e.noteOff.velocity=0;      e.noteOff.noteId=-1; }
+            h->elist.addEvent(e);
+        }
+        h->noteQ.clear();
+    }
     ProcessData pd;
     pd.processMode=kRealtime; pd.symbolicSampleSize=kSample32; pd.numSamples=n;
-    pd.numInputs=1; pd.numOutputs=1; pd.inputs=&ib; pd.outputs=&ob;
+    if(inst){ pd.numInputs=0; pd.inputs=nullptr; } else { pd.numInputs=1; pd.inputs=&ib; }
+    pd.numOutputs=1; pd.outputs=&ob;
     pd.inputParameterChanges=nullptr; pd.outputParameterChanges=nullptr;
-    pd.inputEvents=nullptr; pd.outputEvents=nullptr;
+    pd.inputEvents = h->elist.getEventCount()>0 ? (IEventList*)&h->elist : nullptr;
+    pd.outputEvents=nullptr;
     /* ProcessContext VÁLIDO: tempo, sample rate y posición. Muchos plugins (sobre todo
        instrumentos y efectos con sincronía) lo exigen; con null se portan mal o petan. */
     Steinberg::Vst::ProcessContext ctx; memset(&ctx,0,sizeof(ctx));

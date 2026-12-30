@@ -5,6 +5,29 @@ Historial de cambios del proyecto. La descarga está siempre en
 
 ---
 
+## v5.28 — Los instrumentos VST3 YA SUENAN al tocar en vivo (Kontakt, Komplete Kontrol…)
+
+La pieza de fondo que faltaba: NovaDAW pasaba los instrumentos VST3 en *bypass* y no les
+enviaba MIDI, así que no sonaban. Ahora los aloja como un instrumento de verdad, igual que
+hacen Ableton/Cubase:
+
+- **El instrumento genera audio desde MIDI.** Se le pasa al plugin una lista de eventos
+  (`IEventList`) con las notas (note-on/note-off, con `sampleOffset` dentro del bloque) y el
+  instrumento produce su audio, que se enruta a la salida de la pista. Un instrumento se
+  detecta por no tener entradas de audio (0 entradas → genera sonido desde notas).
+- **El teclado suena en tiempo real, sin grabar.** El MIDI de tu teclado va al instrumento
+  VST3 de la pista **armada** (o, si no hay ninguna armada, al primer instrumento VST3), y lo
+  oyes al instante. Su audio lo genera el inserto de la pista, que corre en cada bloque
+  también con el transporte parado.
+- Cola de notas con bloqueo mínimo entre el hilo de MIDI y el de audio; "all notes off" para
+  silenciar. Si un instrumento peta al procesar, el cortafuegos lo aísla y el DAW sigue.
+
+Pendiente (siguiente paso): que las notas **dibujadas en un clip** se reproduzcan también por
+el instrumento VST3 durante la reproducción (programar sus eventos según el cabezal). El tocar
+en vivo ya es la base de eso.
+
+---
+
 ## v5.27 — Corrige la lentitud y la interferencia de dibujado de v5.26
 
 v5.26 añadió un repintado forzado a ~30 fps (`RedrawWindow` con `RDW_UPDATENOW`) que resultó
