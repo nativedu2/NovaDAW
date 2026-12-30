@@ -479,6 +479,38 @@ extern "C" const char* nova_vst3_name(NovaVst3* h){ return h? h->name.c_str():""
 extern "C" void nova_vst3_set_resize_cb(NovaVst3* h, void(*cb)(void*,int,int), void* ctx){
     if(!h) return; h->frame.resizeCb=cb; h->frame.resizeCtx=ctx;
 }
+/* Prepara la ventana contenedora (HWND) para alojar la GUI de un plugin:
+   le pone WS_CLIPCHILDREN | WS_CLIPSIBLINGS para que el padre NO pinte su fondo encima de la
+   ventana del plugin (esa es la causa de las "zonas grises" sin pintar en Windows). */
+extern "C" void nova_vst3_prepare_container(void* hwnd){
+#ifdef _WIN32
+    if(!hwnd) return;
+    LONG_PTR st=GetWindowLongPtr((HWND)hwnd, GWL_STYLE);
+    SetWindowLongPtr((HWND)hwnd, GWL_STYLE, st | WS_CLIPCHILDREN | WS_CLIPSIBLINGS);
+#else
+    (void)hwnd;
+#endif
+}
+/* Repintado FUERTE (tras abrir o redimensionar): invalida marco, fondo e hijos y pinta ya. */
+extern "C" void nova_vst3_repaint(void* hwnd){
+#ifdef _WIN32
+    if(!hwnd) return;
+    RedrawWindow((HWND)hwnd, NULL, NULL,
+                 RDW_INVALIDATE | RDW_ERASE | RDW_FRAME | RDW_ALLCHILDREN | RDW_UPDATENOW);
+#else
+    (void)hwnd;
+#endif
+}
+/* Pump por fotograma (ligero): invalida hijos y los pinta, sin borrar fondo (sin parpadeo).
+   Mantiene viva la GUI del plugin (navegador, medidores, animaciones). */
+extern "C" void nova_vst3_pump(void* hwnd){
+#ifdef _WIN32
+    if(!hwnd) return;
+    RedrawWindow((HWND)hwnd, NULL, NULL, RDW_INVALIDATE | RDW_ALLCHILDREN | RDW_UPDATENOW);
+#else
+    (void)hwnd;
+#endif
+}
 extern "C" int nova_vst3_has_editor(NovaVst3* h){
     if(!h||!h->ctrl) return 0;
     novaInstallVeh();

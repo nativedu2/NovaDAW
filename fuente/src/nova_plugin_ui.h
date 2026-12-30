@@ -1140,6 +1140,8 @@ inline void novaShowPluginEditor(QWidget* parent, const QString& pluginName,
         dl->setAttribute(Qt::WA_DeleteOnClose);
         QWidget* holder=new QWidget(dl);
         holder->setAttribute(Qt::WA_NativeWindow, true);   // fuerza una ventana nativa (HWND) para incrustar
+        holder->setAttribute(Qt::WA_NoSystemBackground, true); // Qt no borra el fondo sobre la zona del plugin
+        holder->setAttribute(Qt::WA_OpaquePaintEvent, true);
         QVBoxLayout* vv=new QVBoxLayout(dl); vv->setContentsMargins(0,0,0,0); vv->setSpacing(0); vv->addWidget(holder);
         // IMPORTANTE: muchos plugins (Native Instruments) exigen que la ventana contenedora ya
         // esté CREADA Y VISIBLE antes de incrustarse. Mostramos el diálogo primero.
@@ -1147,10 +1149,12 @@ inline void novaShowPluginEditor(QWidget* parent, const QString& pluginName,
         holder->resize(w,hgt); dl->resize(w,hgt);
         dl->show(); dl->raise();
         holder->winId();                                   // realiza el HWND
+        nova_vst3_prepare_container((void*)holder->winId()); // WS_CLIPCHILDREN: no pintar encima del plugin
         if(parent) QCoreApplication::processEvents();       // deja que Qt cree la ventana de verdad
         if(nova_vst3_open_editor(h0,(void*)holder->winId(),&w,&hgt)){
             if(w<80)w=800; if(hgt<60)hgt=520;
             holder->setFixedSize(w,hgt); dl->setFixedSize(w,hgt);
+            nova_vst3_repaint((void*)holder->winId());      // repintado completo inicial
             // --- redimensionado dirigido por el plugin ---
             // Cuando el plugin pide agrandar/encoger su ventana (p.ej. Komplete Kontrol al abrir
             // el navegador de presets), redimensionamos de verdad el contenedor; si no, el
@@ -1159,10 +1163,17 @@ inline void novaShowPluginEditor(QWidget* parent, const QString& pluginName,
             EdCtx* ctx=new EdCtx{ QPointer<QWidget>(holder), QPointer<QDialog>(dl) };
             auto rcb=[](void* c,int nw,int nh){
                 EdCtx* e=(EdCtx*)c; if(!e) return; if(nw<80||nh<60) return;
-                if(e->holder) e->holder->setFixedSize(nw,nh);
+                if(e->holder){ e->holder->setFixedSize(nw,nh); }
                 if(e->dl)     e->dl->setFixedSize(nw,nh);
+                if(e->holder) nova_vst3_repaint((void*)e->holder->winId());  // repinta tras cambiar tamaño
             };
             nova_vst3_set_resize_cb(h0, rcb, ctx);
+            // --- pump por fotograma: mantiene viva y repintada la GUI del plugin ---
+            QTimer* pump=new QTimer(dl); pump->setInterval(33);   // ~30 fps
+            QObject::connect(pump,&QTimer::timeout,[holder](){
+                if(holder) nova_vst3_pump((void*)holder->winId());
+            });
+            pump->start();
             std::function<NovaVst3*()> res=resolve;
             QObject::connect(dl,&QObject::destroyed,[res,ctx](){
                 if(NovaVst3* x=res()){ nova_vst3_set_resize_cb(x,nullptr,nullptr); nova_vst3_close_editor(x); }

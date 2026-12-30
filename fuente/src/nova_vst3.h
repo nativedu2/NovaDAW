@@ -16,6 +16,9 @@ void nova_vst3_close(NovaVst3* h);
 void nova_vst3_logline(const char* msg);   // escribe una línea en nova_plugin_log.txt
 /* GUI nativa del plugin (Kontakt, Komplete Kontrol...): se incrusta en una ventana contenedora. */
 void nova_vst3_set_resize_cb(NovaVst3* h, void(*cb)(void*,int,int), void* ctx); // redimensionar contenedor
+void nova_vst3_prepare_container(void* hwnd);  // WS_CLIPCHILDREN para no pintar encima del plugin
+void nova_vst3_repaint(void* hwnd);            // repintado fuerte (tras abrir/redimensionar)
+void nova_vst3_pump(void* hwnd);               // repintado por fotograma (mantiene viva la GUI)
 int  nova_vst3_has_editor(NovaVst3* h);
 int  nova_vst3_open_editor(NovaVst3* h, void* parentHwnd, int* w, int* h2);
 void nova_vst3_editor_size(NovaVst3* h, int* w, int* h2);

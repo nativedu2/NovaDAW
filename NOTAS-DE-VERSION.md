@@ -5,6 +5,27 @@ Historial de cambios del proyecto. La descarga está siempre en
 
 ---
 
+## v5.26 — GUI de plugins incrustada robusta (sin zonas sin pintar) — versión estable
+
+Cierra el alojamiento de las GUIs nativas de plugins (Native Instruments, etc.) siguiendo
+cómo lo hacen los hosts profesionales en Windows. Resuelve las zonas que quedaban sin pintar
+("grises") dentro de la ventana del plugin:
+
+- **`WS_CLIPCHILDREN | WS_CLIPSIBLINGS` en la ventana contenedora.** Sin esos estilos, Windows
+  pinta el fondo del contenedor **encima** de la ventana del plugin y deja huecos sin dibujar.
+  Ahora el contenedor recorta correctamente y no tapa al plugin. Además, el contenedor de Qt
+  ya no borra su fondo sobre esa zona (`WA_NoSystemBackground` / `WA_OpaquePaintEvent`).
+- **Repintado por fotograma (~30 fps)** con `RedrawWindow(RDW_UPDATENOW | RDW_ALLCHILDREN)`, que
+  es como los hosts mantienen vivas y repintadas las ventanas hijas del plugin (navegador,
+  medidores, animaciones). Se activa al abrir la ventana y se detiene al cerrarla.
+- **Repintado completo al abrir y cada vez que el plugin cambia de tamaño**, para que el
+  contenido nuevo (p. ej. el navegador de presets) aparezca entero de inmediato.
+
+Con esto, la cadena de alojamiento de plugins queda completa: cargar (v5.24, InitDll),
+redimensionar (v5.25) y repintar correctamente (v5.26).
+
+---
+
 ## v5.25 — La ventana del plugin se redimensiona cuando el plugin lo pide (presets visibles)
 
 Con v5.24 la ventana de los plugins de Native Instruments ya se abre dentro de NovaDAW. Pero
