@@ -5,6 +5,23 @@ Historial de cambios del proyecto. La descarga está siempre en
 
 ---
 
+## v5.34 — El piano roll, con todas las opciones del editor de audio
+
+Completa el editor MIDI con lo mismo que tiene el editor de audio:
+
+- **Asas de loop arrastrables** (deslizadores): tras marcar el loop, agarras sus bordes en la
+  regla para ajustarlo, igual que en el editor de audio. Botón derecho para quitarlo.
+- **Rejilla fina**: subdivisiones de la cuadrícula según la denominación elegida (1/4, 1/8,
+  1/16…), dibujadas tenues bajo las líneas de compás/tiempo.
+- **Cabezal de reproducción (línea de tiempo)**: una línea roja recorre el piano roll al
+  reproducir, sincronizada con el sonido (con compensación de latencia), igual que en el
+  editor de audio.
+
+Con la regla numerada (v5.33), el loop, la rejilla y el cabezal, el editor MIDI tiene ya las
+mismas opciones de tiempo que el de audio.
+
+---
+
 ## v5.33 — El piano roll tiene regla de tiempo y loop, como el editor de audio
 
 - **Regla de tiempo numerada** en la parte superior del piano roll, con los números de

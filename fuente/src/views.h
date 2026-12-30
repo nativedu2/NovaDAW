@@ -1888,6 +1888,8 @@ class PianoRoll : public QWidget {
     double m_clipStart=0;           /* beat de inicio del clip en la canción (para mapear el loop al transporte) */
     bool   loopOn=false, loopDrag=false;   /* loop en el piano roll, igual que el editor de audio */
     double loopA=0, loopB=0;        /* región de loop en beats relativos al clip */
+    int    dragLoopEdge=0;          /* 1=arrastrando asa A, 2=asa B (deslizadores de loop) */
+    static const int LOOP_GRAB=6;   /* tolerancia en px para agarrar un asa de loop */
     int noteH() const { return 12; }
     int rows() const { return hi-lo; }
     static const int RULER=18;   // franja superior: regla de tiempo (compases/tiempos), como el editor de audio
@@ -1902,7 +1904,10 @@ public:
     inline static int defVel=100;               // velocidad por defecto de notas nuevas
     double snapStart(double s) const { if(gridBeats<=0) return qMax(0.0,s); return qMax(0.0,qRound(s/gridBeats)*gridBeats); }
     PianoRoll(QWidget*p=nullptr):QWidget(p){
-        active=this; setFocusPolicy(Qt::StrongFocus);
+        active=this; setFocusPolicy(Qt::StrongFocus); setMouseTracking(true);
+        // repinta durante la reproducción para que el cabezal (línea de tiempo) avance
+        QTimer* t=new QTimer(this); QObject::connect(t,&QTimer::timeout,[this]{ if(g_engine && nova_is_playing(g_engine)) update(); });
+        t->start(33);
     }
     // Carga las notas del clip ligado (piano roll <-> clip). Vacío = lienzo en blanco.
     void loadFrom(Clip* c){
@@ -2050,6 +2055,11 @@ public:
                 else { g.setPen(QColor(0x66,0x66,0x66)); g.drawText(4,y+noteH()-2, lbl); }
             }
         }
+        // subdivisiones FINAS de la rejilla (según la denominación elegida), tenues y por debajo
+        if(gridBeats>0 && gridBeats<1.0){
+            g.setPen(L?QColor(0xb6,0xb6,0xba):QColor(0x1f,0x1f,0x23));
+            for(double bb=0; bb<=32.0+1e-6; bb+=gridBeats){ int x=keyW+int(bb*pxPerBeat); if(x>width())break; g.drawLine(x,RULER,x,H); }
+        }
         for(int b=0;b<32;b++){ int x=keyW+int(b*pxPerBeat);
             g.setPen(L?QColor(b%4==0?0x80:0xa4,0xa4,0xaa):QColor(b%4==0?0x44:0x26,0x26,0x26)); g.drawLine(x,RULER,x,H); }
         // --- REGLA DE TIEMPO arriba (compases/tiempos), como el editor de audio ---
@@ -2071,6 +2081,10 @@ public:
             g.fillRect(QRect(xa,0,qMax(1,xb-xa),RULER), QColor(0x4a,0xa8,0xff,120));
             g.fillRect(QRect(xa,0,qMax(1,xb-xa),H), QColor(0x4a,0xa8,0xff,22));
             g.setPen(QPen(QColor(0x4a,0xa8,0xff),1)); g.drawLine(xa,0,xa,H); g.drawLine(xb,0,xb,H);
+            // asas (deslizadores) en los bordes, como el editor de audio
+            g.setBrush(QColor(0x4a,0xa8,0xff)); g.setPen(Qt::NoPen);
+            g.drawRect(QRect(xa-2,0,4,RULER)); g.drawRect(QRect(xb-2,0,4,RULER));
+            g.setBrush(Qt::NoBrush);
         }
         for(const N&nt:notes){
             int x=keyW+int(nt.start*pxPerBeat), w=int(nt.len*pxPerBeat), y=pitchY(nt.pitch);
@@ -2090,12 +2104,28 @@ public:
         if(boxing){ QRect br=QRect(bx0,bx1).normalized();   // marco de seleccion
             g.setPen(QPen(QColor(0xff,0xff,0xff,180),1,Qt::DashLine)); g.setBrush(QColor(0xff,0xff,0xff,30));
             g.drawRect(br); g.setBrush(Qt::NoBrush); }
+        // --- CABEZAL DE REPRODUCCIÓN (la línea de tiempo pasa por el piano roll) ---
+        if(g_engine && nova_is_playing(g_engine)){
+            double beat=nova_get_pos_beat(g_engine);
+            double bpm=nova_get_bpm(g_engine); if(bpm<=0)bpm=120;
+            double latBeats = nova_asio_output_latency_frames() / (48000.0*60.0/bpm);  // compensa latencia de salida
+            double rel=(beat-latBeats) - m_clipStart;   // posición relativa al clip
+            if(rel>=0){ int px=keyW+int(rel*pxPerBeat);
+                if(px>=keyW && px<=width()){ g.setPen(QPen(QColor(0xff,0x3a,0x3a),2)); g.drawLine(px,RULER,px,H); } }
+        }
     }
     void mousePressEvent(QMouseEvent*e) override {
         setFocus(Qt::MouseFocusReason);
-        // --- LOOP en la regla (igual que el editor de audio): arrastra en la franja superior ---
+        // --- LOOP en la regla (igual que el editor de audio): asas arrastrables + crear nuevo ---
         if(e->y()<RULER && e->x()>=keyW){
             if(e->button()==Qt::RightButton){ loopOn=false; applyLoopToTransport(); update(); return; }  // botón derecho: quitar loop
+            // ¿agarrar un asa (deslizador) del loop existente?
+            if(loopOn && loopB>loopA){
+                int xa=keyW+int(loopA*pxPerBeat), xb=keyW+int(loopB*pxPerBeat);
+                int da=qAbs(e->x()-xa), db=qAbs(e->x()-xb);
+                if(da<=LOOP_GRAB || db<=LOOP_GRAB){ dragLoopEdge=(da<=db)?1:2; setCursor(Qt::SizeHorCursor); return; }
+            }
+            // si no, crear un loop nuevo arrastrando
             double b=(e->x()-keyW)/pxPerBeat; if(b<0)b=0; b=snapStart(b);
             loopA=b; loopB=b; loopDrag=true; loopOn=false; update(); return;
         }
@@ -2129,8 +2159,15 @@ public:
         if(pencilMode){ painting=true; lastPaintStart=start; lastPaintPitch=pit; } // lapiz: seguir pintando al arrastrar
     }
     void mouseMoveEvent(QMouseEvent*e) override {
+        if(dragLoopEdge){ double b=(e->x()-keyW)/pxPerBeat; if(b<0)b=0; b=snapStart(b);   // arrastrar un asa del loop
+            if(dragLoopEdge==1) loopA=qMin(b, loopB-0.0625); else loopB=qMax(b, loopA+0.0625);
+            if(loopA<0)loopA=0; applyLoopToTransport(); update(); return; }
         if(loopDrag){ double b=(e->x()-keyW)/pxPerBeat; if(b<0)b=0; b=snapStart(b);
             loopB=qMax(loopA,b); loopOn=(loopB>loopA); update(); return; }
+        if(loopOn && loopB>loopA && e->y()<RULER && e->x()>=keyW){   // cursor de asa al pasar por los bordes
+            int xa=keyW+int(loopA*pxPerBeat), xb=keyW+int(loopB*pxPerBeat);
+            if(qAbs(e->x()-xa)<=LOOP_GRAB || qAbs(e->x()-xb)<=LOOP_GRAB) setCursor(Qt::SizeHorCursor);
+        }
         if(rz>=0 && rz<notes.size()){ double len=(e->x()-keyW)/pxPerBeat-notes[rz].start;
             if(len<0.125)len=0.125; notes[rz].len=qRound(len*4)/4.0; update(); return; }
         if(mv>=0 && mv<notes.size()){                                  // mover nota/grupo (tono + tiempo, imantado)
@@ -2158,6 +2195,7 @@ public:
         if(boxing){ bx1=e->pos(); update(); }
     }
     void mouseReleaseEvent(QMouseEvent*) override {
+        if(dragLoopEdge){ dragLoopEdge=0; setCursor(Qt::ArrowCursor); applyLoopToTransport(); update(); return; }  // soltar asa
         if(loopDrag){ loopDrag=false; if(loopB<=loopA+1e-6) loopOn=false;   // click sin arrastre: quita el loop
             applyLoopToTransport();
             if(loopOn) novaStatus(QString("Loop del piano roll: [%1 \u2013 %2] beats").arg(loopA,0,'f',2).arg(loopB,0,'f',2));
