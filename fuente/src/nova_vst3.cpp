@@ -200,9 +200,41 @@ struct NovaVst3 {
     long long timeSamples=0;     // posición para el ProcessContext (avanza por bloque)
 };
 
+/* La norma VST3 EXIGE inicializar el módulo antes de pedir la factoría:
+   - Windows: InitDll()            (y ExitDll() al descargar)
+   - Linux:   ModuleEntry(handle)  (y ModuleExit())
+   Plugins como los de Native Instruments montan su estado aquí; sin esta llamada,
+   createInstance revienta. Los plugins de NovaDAW no la necesitan, por eso sí cargaban. */
+typedef bool (PLUGIN_API *InitDllProc)();            // Windows
+typedef bool (PLUGIN_API *ModuleEntryProc)(void*);   // Linux
+static void moduleInit(dso_t d){
+#ifdef _WIN32
+    InitDllProc init=(InitDllProc)dso_sym(d,"InitDll");
+    if(init){ if(NOVA_PLUGIN_TRY()){ init(); NOVA_PLUGIN_END(); } }
+#else
+    ModuleEntryProc init=(ModuleEntryProc)dso_sym(d,"ModuleEntry");
+    if(init){ if(NOVA_PLUGIN_TRY()){ init(d); NOVA_PLUGIN_END(); } }
+#endif
+}
+static void moduleExit(dso_t d){
+#ifdef _WIN32
+    typedef bool (PLUGIN_API *ExitProc)();
+    ExitProc ex=(ExitProc)dso_sym(d,"ExitDll");
+    if(ex){ if(NOVA_PLUGIN_TRY()){ ex(); NOVA_PLUGIN_END(); } }
+#else
+    typedef bool (PLUGIN_API *ExitProc)();
+    ExitProc ex=(ExitProc)dso_sym(d,"ModuleExit");
+    if(ex){ if(NOVA_PLUGIN_TRY()){ ex(); NOVA_PLUGIN_END(); } }
+#endif
+}
 static IPluginFactory* getFactory(dso_t d){
+    novaInstallVeh();            // cortafuegos activo
+    moduleInit(d);              // <-- InitDll(): el paso que faltaba
     GetFactoryProc gf=(GetFactoryProc)dso_sym(d,"GetPluginFactory");
-    return gf? gf() : nullptr;
+    if(!gf) return nullptr;
+    IPluginFactory* f=nullptr;
+    if(NOVA_PLUGIN_TRY()){ f=gf(); NOVA_PLUGIN_END(); }
+    return f;
 }
 
 /* Abre el primer componente de audio (categoria kVstAudioEffectClass). */
@@ -498,6 +530,7 @@ extern "C" void nova_vst3_close(NovaVst3* h){
     if(h->ctrl){ if(h->ctrlSeparate) h->ctrl->terminate(); h->ctrl->release(); }
     if(h->proc) h->proc->release();
     if(h->comp){ h->comp->terminate(); h->comp->release(); }
+    moduleExit(h->dso);          // ExitDll(): equilibra el InitDll() de la carga
     dso_close(h->dso);
     delete h;
 }

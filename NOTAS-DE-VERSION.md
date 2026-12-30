@@ -5,6 +5,26 @@ Historial de cambios del proyecto. La descarga está siempre en
 
 ---
 
+## v5.24 — ARREGLO de raíz: los plugins de Native Instruments ya cargan (InitDll)
+
+El registro de diagnóstico señaló la causa exacta: plugins como **Maschine, Kontakt,
+Komplete Kontrol o Massive** reventaban en el primer paso (`createInstance`), nada más
+intentar instanciarse.
+
+El motivo: la norma VST3 **exige que el host llame a la función `InitDll()` del módulo**
+(en Windows) nada más cargar el `.vst3` y **antes** de pedir la factoría. Native Instruments
+monta ahí su estado interno; sin esa llamada, instanciar el plugin accede a memoria sin
+inicializar y revienta. Los plugins de NovaDAW no usan `InitDll`, por eso siempre habían
+cargado y no se notaba la falta.
+
+- **Ahora NovaDAW llama a `InitDll()` al cargar cada plugin** (y a `ExitDll()` al
+  descargarlo; en Linux, `ModuleEntry`/`ModuleExit`). Con eso, los plugins de Native
+  Instruments se instancian correctamente y pueden abrir su ventana.
+- Tanto `InitDll()` como la obtención de la factoría van bajo el cortafuegos, así que un
+  plugin roto se descarta sin tumbar el programa, y el log lo refleja.
+
+---
+
 ## v5.23 — El registro de diagnóstico ahora funciona también en la versión instalada
 
 Si el programa está instalado en `C:\Program Files\NovaDAW3` (carpeta protegida por
