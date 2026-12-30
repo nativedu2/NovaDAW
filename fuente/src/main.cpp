@@ -56,7 +56,7 @@ static QString novaBackendLabel(void){
     return QString::fromUtf8(nova_audio_backend());
 }
 
-static const char *NOVADAW_VERSION = "5.29";  // NovaDAW3, continua de la perdida v0.67
+static const char *NOVADAW_VERSION = "5.30";  // NovaDAW3, continua de la perdida v0.67
 NovaEngine *g_engine = nullptr;               // motor de audio en C (global, lo usa views.h)
 bool g_streamingOn = false;                   // streaming de clips desde disco: OFF por defecto
                                               // (el streaming daba reproducción MUDA; RAM suena bien).
@@ -486,6 +486,35 @@ static int novaLiveMidiToVst3(unsigned char status, unsigned char d1, unsigned c
     if(hi==0x80 || (hi==0x90 && d2==0)){ nova_vst3_note_off(v, d1, ch); return 1; }
     if(hi==0xB0 && d1==123){ nova_vst3_all_notes_off(v); return 1; }
     return 0;   // pitch-bend y demás: que los trate el motor
+}
+
+// ---- Secuenciador -> instrumentos VST3 : reproducir las notas de los clips ----
+#include <mutex>
+#include <algorithm>
+struct NovaSeqEvt { double beat; int pitch; float vel; int on; };
+struct NovaInstSched { NovaVst3* v=nullptr; std::vector<NovaSeqEvt> evs; };
+static std::vector<NovaInstSched> g_instScheds;   // un calendario de notas por instrumento VST3
+static std::mutex g_schedMx;
+static bool       g_seqWasPlaying=false;
+extern "C" void nova_set_seq_cb(void(*cb)(void*,double,double,int), void* ud);
+// Hook del motor (hilo de audio): emite las notas que caen en el bloque [sb,eb) a su instrumento.
+static void novaSeqEmit(void* ud, double sb, double eb, int playing){
+    (void)ud; std::lock_guard<std::mutex> lk(g_schedMx);
+    if(!playing){
+        if(g_seqWasPlaying){ for(auto& is:g_instScheds) if(is.v) nova_vst3_all_notes_off(is.v); g_seqWasPlaying=false; }
+        return;
+    }
+    static double lastEb=0;
+    if(sb < lastEb-1e-6){ for(auto& is:g_instScheds) if(is.v) nova_vst3_all_notes_off(is.v); }  // loop/salto: cortar notas colgadas
+    lastEb=eb; g_seqWasPlaying=true;
+    for(auto& is : g_instScheds){ if(!is.v) continue;
+        for(const NovaSeqEvt& e : is.evs){
+            if(e.beat>=sb && e.beat<eb){
+                if(e.on) nova_vst3_note_on(is.v, e.pitch, e.vel, 0);
+                else     nova_vst3_note_off(is.v, e.pitch, 0);
+            }
+        }
+    }
 }
 typedef QVector<QVector<LoadedPlugin>> PluginChains;   // por pista del motor
 struct TrackFxCtx;
@@ -1293,6 +1322,7 @@ private:
         if(g_engine) nova_destroy(g_engine);
         g_engine = nova_create(48000);
         nova_set_live_midi_hook(novaLiveMidiToVst3);   // el teclado en vivo llega al instrumento VST3 armado
+        nova_set_seq_cb(novaSeqEmit, nullptr);         // las notas de los clips suenan por el instrumento VST3
         buildFromProject(g_engine, proj, &m_claps, &m_fxCtx, &m_groupClaps);
         nova_set_pos_beat(g_engine, keepBeat);   // el motor nuevo arranca donde estaba (no en 0)
         nova_live_attach(g_engine);              // el motor nuevo es el que suena en vivo (teclado MIDI)
@@ -2446,9 +2476,11 @@ public:
             //  por índice, sobrescribían los 3 primeros parámetros reales del plugin con valores
             //  equivocados y dejaban el efecto en seco: no se oía reverb ni nada.)
             d.params.clear();
+            bool isInst=false;
             if(!path.isEmpty() && !clap){
                 NovaVst3* tmpv = nova_vst3_open(path.toLocal8Bit().constData(), 48000, 8192);
                 if(tmpv){
+                    isInst = nova_vst3_is_instrument(tmpv);   // ¿instrumento? (para renombrar la pista)
                     int np = nova_vst3_param_count(tmpv);
                     for(int i=0;i<np;i++){
                         char nm[64]="", un[32]=""; double df=0.5;
@@ -2461,6 +2493,15 @@ public:
                 }
             }
             proj.tracks[ti].devices.push_back(d);
+            // Al meter un INSTRUMENTO, la pista toma el nombre del instrumento (como Ableton),
+            // salvo que el usuario ya le haya puesto un nombre propio.
+            if(isInst){
+                QString cur=proj.tracks[ti].name.trimmed(), low=cur.toLower();
+                bool defName = cur.isEmpty() || low.startsWith("instrumento") || low.startsWith("audio")
+                            || low.startsWith("pista") || low.startsWith("midi") || low.startsWith("track")
+                            || low.startsWith("inst ");
+                if(defName){ proj.tracks[ti].name = shown; if(g_arranger) g_arranger->update(); }
+            }
             if(DevicesView::instance) DevicesView::instance->showTrack(ti);
             needEngineRebuild=true;
             statusBar()->showMessage(QString("Plugin \u00AB%1\u00BB a\u00F1adido a \u00AB%2\u00BB%3").arg(shown).arg(proj.tracks[ti].name).arg(note),5000);
@@ -2745,6 +2786,7 @@ static inline void applyFades(float* buf, int fr, int ch, long fin, long fout){
 static inline bool hasRealTakes(const Track& t){ for(const Take& k:t.takes) if(!k.pcm.isEmpty()) return true; return false; }
 
 static void buildFromProject(NovaEngine* e, const Project& P, PluginChains* claps, TrackFxCtx* fxctx, PluginChains* groupClaps){
+    std::vector<NovaInstSched> newScheds;   // calendario de notas de los clips por instrumento VST3
     if(e==g_engine){ novaLiveVst3().clear(); novaLiveInstVst3().store(nullptr, std::memory_order_relaxed); }  // se repuebla abajo
     // --- streaming desde disco: solo el motor en tiempo real y si está activado ---
     bool rtEngine = (e==g_engine);
@@ -2993,6 +3035,22 @@ static void buildFromProject(NovaEngine* e, const Project& P, PluginChains* clap
                                 if(nova_vst3_is_instrument(v) &&
                                    (t.armed || novaLiveInstVst3().load(std::memory_order_relaxed)==nullptr))
                                     novaLiveInstVst3().store(v, std::memory_order_relaxed);
+                                // Aplanar las notas de los clips de esta pista -> calendario del instrumento
+                                if(nova_vst3_is_instrument(v)){
+                                    NovaInstSched sch; sch.v=v;
+                                    for(const Clip& cl : t.clips){
+                                        for(const ClipNote& nt : cl.notes){
+                                            double b0 = cl.startBeat + nt.start;
+                                            double b1 = b0 + (nt.len>0? nt.len : 0.25);
+                                            float vv = qBound(0, nt.vel, 127)/127.0f;
+                                            sch.evs.push_back({b0, nt.pitch, vv, 1});
+                                            sch.evs.push_back({b1, nt.pitch, 0.0f, 0});
+                                        }
+                                    }
+                                    std::sort(sch.evs.begin(), sch.evs.end(),
+                                              [](const NovaSeqEvt& a, const NovaSeqEvt& b){ return a.beat<b.beat; });
+                                    if(!sch.evs.empty()) newScheds.push_back(std::move(sch));
+                                }
                                 // Solo aplicar los valores guardados si encajan con los parámetros
                                 // REALES del plugin. Proyectos antiguos traen 3 params genéricos
                                 // falsos que NO coinciden -> se ignoran y el plugin usa sus propios
@@ -3050,6 +3108,11 @@ static void buildFromProject(NovaEngine* e, const Project& P, PluginChains* clap
     if(fxctx){ fxctx->claps=claps; fxctx->eng=e; nova_set_track_fx_cb(e, trackFxCb, fxctx);     // post-FX + sidechain
                fxctx->groupClaps=groupClaps; nova_set_group_fx_cb(e, groupFxCb, fxctx); }       // FX de los buses de grupo
     else if(claps) nova_set_track_fx_cb(e, clapTrackCb, claps);                                 // solo plugins
+    if(e==g_engine){   // publicar el calendario de notas para el hilo de audio (intercambio atómico)
+        std::lock_guard<std::mutex> lk(g_schedMx);
+        g_instScheds.swap(newScheds);
+        g_seqWasPlaying=false;
+    }
     if(doStream) nova_stream_start(e);   // prellena buffers y arranca el hilo lector de disco
 }
 
@@ -3112,7 +3175,7 @@ extern "C" int nova_sampler_load(const char* dir);
 int main(int argc, char **argv) {
     QApplication app(argc, argv);
     nova_vst3_logline("=========================================");
-    nova_vst3_logline("NovaDAW3 ARRANCADO  v" "5.29");
+    nova_vst3_logline("NovaDAW3 ARRANCADO  v" "5.30");
     if (qEnvironmentVariableIsSet("NOVA_LIGHT")) novaLight()=true;
     // Cargar el banco de muestras del bajo realista (junto al .exe: samples/bass).
     { QString sd=QCoreApplication::applicationDirPath()+"/samples/bass";

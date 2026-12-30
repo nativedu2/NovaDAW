@@ -686,10 +686,21 @@ static inline float clipf(float x){ /* limitador suave */
     return x;
 }
 
+/* Callback de secuenciador: se llama una vez por bloque (solo el motor en vivo) con el rango
+   de beats [startBeat, endBeat) y si está reproduciendo. Lo usa main.cpp para emitir las notas
+   de los clips a los instrumentos VST3 en el momento correcto. */
+static void (*g_seqCb)(void*,double,double,int)=0; static void* g_seqUd=0;
+void nova_set_seq_cb(void(*cb)(void*,double,double,int), void* ud){ g_seqCb=cb; g_seqUd=ud; }
+
 void nova_render(NovaEngine*e,float*out,int nframes){
     memset(out,0,sizeof(float)*nframes*2);
     if(!e) return;
     if(nframes>e->scratchCap) nframes=e->scratchCap;
+    /* emitir al instrumento VST3 las notas de los clips que caen en este bloque */
+    if(g_seqCb && e==g_liveEng){
+        double sb=e->posSample/spb(e), eb=(e->posSample+nframes)/spb(e);
+        g_seqCb(g_seqUd, sb, eb, e->playing);
+    }
     float peakL=0,peakR=0;
     float *sc=e->scratch;
     memset(e->busA,0,sizeof(float)*nframes*2);   /* buses de retorno a cero */

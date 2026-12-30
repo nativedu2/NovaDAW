@@ -5,6 +5,22 @@ Historial de cambios del proyecto. La descarga está siempre en
 
 ---
 
+## v5.30 — Las notas de los clips suenan por el instrumento VST3 + la pista toma su nombre
+
+Dos cosas que cierran el flujo de trabajo con instrumentos VST3:
+
+- **Las notas dibujadas o grabadas en un clip se reproducen por el instrumento VST3.** En cada
+  bloque de audio, el secuenciador emite al instrumento las notas que caen en ese momento
+  (note-on/note-off), con corte de notas colgadas al parar o al saltar/loopear. Así grabas
+  tocando (el teclado ya suena en vivo desde v5.28) y al reproducir se oye el instrumento.
+- **Al meter un instrumento VST (Kontakt, Komplete Kontrol, Massive…), la pista toma su
+  nombre** automáticamente, como en Ableton, salvo que ya le hayas puesto un nombre propio.
+
+Nota: esto vale para pistas cuyo sonido es el instrumento VST3 (sin sonido interno asignado),
+que es el caso normal al cargar Kontakt/Komplete Kontrol.
+
+---
+
 ## v5.29 — NovaDAW escucha TODOS los puertos MIDI (teclado + guitarra Fishman TriplePlay)
 
 Para tocar un instrumento con la guitarra MIDI de Fishman **no hace falta el plugin de
