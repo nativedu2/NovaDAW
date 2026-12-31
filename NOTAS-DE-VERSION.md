@@ -5,6 +5,19 @@ Historial de cambios del proyecto. La descarga está siempre en
 
 ---
 
+## v5.49 — Instrumento vs efecto por categoría VST3 (arregla Raum y otros efectos que quedaban mudos)
+
+Algunos efectos (p. ej. Raum) declaran bus de eventos MIDI, y desde v5.38 se trataban como
+instrumentos, por lo que recibían SILENCIO en su entrada de audio y la pista no sonaba.
+
+- La detección instrumento/efecto usa ahora la **subcategoría estándar VST3** (`IPluginFactory2`):
+  "Instrument" = instrumento (aunque declare entradas de audio, como Kontakt); "Fx" = efecto
+  SIEMPRE (aunque reciba MIDI); sin categoría, se deduce por las entradas de audio.
+- Es un criterio del estándar VST3, no por marca ni fabricante, así que cualquier plugin se trata
+  correctamente. El log anota la subcategoría detectada.
+
+---
+
 ## v5.48 — Los loops se ven repetidos dentro del clip al estirarlo
 
 Al estirar un clip MIDI en bucle hacia la derecha en el arreglo, ahora se dibujan las **repeticiones

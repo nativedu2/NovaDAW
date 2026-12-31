@@ -349,17 +349,26 @@ extern "C" NovaVst3* nova_vst3_open(const char* path, double sampleRate, int max
     IPluginFactory* fac=getFactory(d);
     if(!fac){ novaLog("FALLO sin factoria"); dso_close(d); return nullptr; }
 
-    IComponent* comp=nullptr; PClassInfo ci; std::string nm;
+    IComponent* comp=nullptr; PClassInfo ci; std::string nm; int32 selIdx=-1;
     int32 nc=fac->countClasses();
     for(int32 i=0;i<nc;i++){
         if(fac->getClassInfo(i,&ci)!=kResultOk) continue;
         if(strcmp(ci.category, kVstAudioEffectClass)!=0) continue;
         novaLog("instanciar componente", ci.name);
         int cr=seh_create(fac,&ci,&comp);
-        if(cr==1){ nm=ci.name; break; }                 // instanciado OK
+        if(cr==1){ nm=ci.name; selIdx=i; break; }        // instanciado OK
         if(cr==-1) novaLog("  -> REVENTO al instanciar (atrapado), probando siguiente clase");
         comp=nullptr;
     }
+    // Subcategoría VST3 ("Instrument" vs "Fx"): es lo FIABLE para saber si genera sonido o procesa.
+    std::string subCat;
+    { IPluginFactory2* fac2=nullptr;
+      if(fac->queryInterface(IPluginFactory2::iid,(void**)&fac2)==kResultOk && fac2){
+          if(selIdx>=0){ PClassInfo2 ci2; if(fac2->getClassInfo2(selIdx,&ci2)==kResultOk) subCat=ci2.subCategories; }
+          fac2->release();
+      }
+    }
+    for(char& ch:subCat) ch=(char)tolower((unsigned char)ch);   // a minúsculas para comparar
     if(!comp){ novaLog("FALLO sin componente de audio"); fac->release(); dso_close(d); return nullptr; }
 
     NovaVst3* h=new NovaVst3();
@@ -386,11 +395,18 @@ extern "C" NovaVst3* nova_vst3_open(const char* path, double sampleRate, int max
       SEH_RUN(ein = comp->getBusCount(kEvent, kInput));   // buses de EVENTO (MIDI) de entrada
       h->audioIn  = ain<0?0:ain;
       h->audioOut = aout<1?1:aout;
-      // Es instrumento si recibe MIDI (bus de eventos) O no tiene entradas de audio.
-      // Kontakt y otros instrumentos declaran entradas de audio pero reciben MIDI: también cuentan.
-      h->isInstrument = (ein>0) || (h->audioIn<=0);
-      { char b[96]; snprintf(b,sizeof(b),"audioIn=%d audioOut=%d eventIn=%d -> %s",
-          (int)h->audioIn,(int)h->audioOut,(int)ein, h->isInstrument?"INSTRUMENTO":"efecto"); novaLog(b); }
+      // Decisión FIABLE instrumento/efecto por la SUBCATEGORÍA VST3:
+      //  - "Instrument" -> instrumento (genera sonido desde MIDI), aunque declare entradas de audio (Kontakt).
+      //  - "Fx"         -> efecto SIEMPRE, aunque declare bus de eventos MIDI (p. ej. Raum, que recibe MIDI
+      //                    pero PROCESA el audio de entrada: tratarlo como instrumento lo dejaría mudo).
+      //  - sin categoría -> se deduce: sin entradas de audio = instrumento; con entradas = efecto.
+      bool hasInstr = subCat.find("instrument")!=std::string::npos;
+      bool hasFx    = subCat.find("fx")!=std::string::npos;
+      if(hasInstr)      h->isInstrument=true;
+      else if(hasFx)    h->isInstrument=false;
+      else              h->isInstrument=(h->audioIn<=0);
+      { char b[160]; snprintf(b,sizeof(b),"audioIn=%d audioOut=%d eventIn=%d subCat=[%s] -> %s",
+          (int)h->audioIn,(int)h->audioOut,(int)ein, subCat.c_str(), h->isInstrument?"INSTRUMENTO":"efecto"); novaLog(b); }
       // activa también los buses de evento (MIDI), o algunos instrumentos no reciben notas
       { int32 ne=ein; for(int b=0;b<ne;b++) SEH_RUN(comp->activateBus(kEvent, kInput, b, true)); }
       for(int b=0;b<h->audioIn;b++)  SEH_RUN(comp->activateBus(kAudio, kInput,  b, true));
