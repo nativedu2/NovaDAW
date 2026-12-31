@@ -5,6 +5,18 @@ Historial de cambios del proyecto. La descarga está siempre en
 
 ---
 
+## v5.59 — Grabar en varias pistas de audio a la vez (multipista)
+
+- El motor soporta **captura multipista** (hasta 16 pistas simultáneas).
+- Si **armas varias pistas de audio** (botón ● en más de una) y pulsas Grabar, se graba en **todas a la
+  vez** (captura interna del audio procesado de cada pista, incluido el bus ruteado por la multisalida).
+  Al parar, se crea un **clip de audio por pista**.
+- Combínalo con el ruteo multisalida (v5.58): envía cada salida de Kontakt/Maschine a una pista de
+  audio distinta y **grábalas todas a la vez** en sus pistas.
+- Con una sola pista armada, la grabación sigue como antes (comping por bucle, punch, cuenta atrás).
+
+---
+
 ## v5.58 — Multisalida reactivada de forma SEGURA (ruteo de buses de plugin a pistas)
 
 La multisalida vuelve, pero sin tocar la carga del plugin (que fue lo que rompía Kontakt):

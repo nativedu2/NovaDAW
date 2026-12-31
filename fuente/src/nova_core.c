@@ -206,6 +206,11 @@ struct NovaEngine {
     float* capBuf;               /* PCM estéreo capturado (intercalado L,R) */
     long   capLen;               /* frames capturados */
     long   capCap;               /* capacidad en frames */
+    /* --- captura MULTIPISTA: hasta 16 pistas a la vez (grabar en varias pistas de audio) --- */
+    int    capTrk[16];           /* pista de cada ranura de captura */
+    float* capB[16];             /* buffer de cada ranura */
+    long   capL[16], capC[16];   /* frames y capacidad de cada ranura */
+    int    ncap;                 /* nº de ranuras activas */
 };
 
 void nova_set_track_fx_cb(NovaEngine*e, nova_track_fx_cb cb, void* ud){ if(e){ e->trackFxCb=cb; e->trackFxUd=ud; } }
@@ -229,25 +234,43 @@ NovaEngine* nova_create(int sampleRate){
     e->swing=0; e->lastSub=-1;
     e->masterGain=1.0f; e->limiterOn=1;
     e->capTrack=-1; e->capBuf=0; e->capLen=0; e->capCap=0;
+    e->ncap=0; for(int i=0;i<16;i++){ e->capB[i]=0; e->capTrk[i]=-1; e->capL[i]=0; e->capC[i]=0; }
     return e;
 }
-/* --- Captura interna (resample/bounce) de una pista ya procesada --- */
-void nova_capture_start(NovaEngine*e,int track){
+/* --- Captura interna (resample/bounce) de una o VARIAS pistas ya procesadas --- */
+static void nova_cap_clear(NovaEngine*e){
     if(!e) return;
-    if(e->capBuf){ free(e->capBuf); e->capBuf=0; }
-    e->capCap = (long)e->sr * 2 * 60;   /* reserva inicial: 60 s estéreo */
-    e->capBuf = (float*)malloc(sizeof(float)*e->capCap);
-    e->capLen = 0;
-    e->capTrack = track;
+    for(int i=0;i<e->ncap;i++){ if(e->capB[i]) free(e->capB[i]); e->capB[i]=0; e->capL[i]=0; e->capC[i]=0; e->capTrk[i]=-1; }
+    e->ncap=0;
 }
-int nova_capture_active(NovaEngine*e){ return (e && e->capTrack>=0)?1:0; }
-/* Detiene la captura y entrega el PCM (el llamante hace free). Devuelve 1 si hay audio. */
+void nova_capture_start(NovaEngine*e,int track){   /* empieza DE NUEVO capturando solo esta pista */
+    if(!e) return;
+    nova_cap_clear(e);
+    nova_capture_add(e,track);
+}
+void nova_capture_add(NovaEngine*e,int track){     /* añade otra pista al conjunto de captura */
+    if(!e || track<0 || e->ncap>=16) return;
+    for(int i=0;i<e->ncap;i++) if(e->capTrk[i]==track) return;   /* ya está */
+    int s=e->ncap++;
+    e->capTrk[s]=track; e->capC[s]=(long)e->sr*2*60; e->capB[s]=(float*)malloc(sizeof(float)*e->capC[s]); e->capL[s]=0;
+}
+int nova_capture_active(NovaEngine*e){ return (e && e->ncap>0)?1:0; }
+int nova_capture_count(NovaEngine*e){ return e? e->ncap:0; }
+int nova_capture_slot_track(NovaEngine*e,int slot){ return (e&&slot>=0&&slot<e->ncap)? e->capTrk[slot] : -1; }
+/* Entrega el PCM de la ranura 'slot' (el llamante hace free). Devuelve 1 si hay audio. */
+int nova_capture_take(NovaEngine*e,int slot,float** pcm,int* frames,int* channels){
+    if(!e||slot<0||slot>=e->ncap){ if(pcm)*pcm=0; if(frames)*frames=0; return 0; }
+    if(pcm)*pcm=e->capB[slot]; if(frames)*frames=(int)e->capL[slot]; if(channels)*channels=2;
+    int ok=(e->capB[slot] && e->capL[slot]>0)?1:0;
+    e->capB[slot]=0; e->capL[slot]=0; e->capC[slot]=0;   /* la propiedad pasa al llamante */
+    return ok;
+}
+void nova_capture_reset(NovaEngine*e){ nova_cap_clear(e); }   /* termina la captura (tras recoger) */
+/* Compat: detiene y entrega la PRIMERA ranura; limpia el resto. */
 int nova_capture_stop(NovaEngine*e,float** pcm,int* frames,int* channels){
     if(!e){ if(pcm)*pcm=0; if(frames)*frames=0; return 0; }
-    e->capTrack=-1;
-    if(pcm)*pcm=e->capBuf; if(frames)*frames=(int)e->capLen; if(channels)*channels=2;
-    int ok = (e->capBuf && e->capLen>0)?1:0;
-    e->capBuf=0; e->capLen=0; e->capCap=0;   /* la propiedad pasa al llamante */
+    int ok = nova_capture_take(e,0,pcm,frames,channels);
+    nova_cap_clear(e);
     return ok;
 }
 void nova_set_master_gain(NovaEngine*e,float g){ if(e) e->masterGain=g<0?0:(g>2?2:g); }
@@ -276,6 +299,7 @@ void nova_destroy(NovaEngine *e){
     for(int g=0;g<NOVA_MAX_GBUS;g++) if(e->gbus[g]) free(e->gbus[g]);
     for(int t=0;t<e->ntracks;t++) if(e->tracks[t].tin) free(e->tracks[t].tin);
     if(e->capBuf) free(e->capBuf);
+    for(int i=0;i<16;i++) if(e->capB[i]) free(e->capB[i]);
     free(e);
 }
 
@@ -816,17 +840,19 @@ void nova_render(NovaEngine*e,float*out,int nframes){
         { double s2=0; for(int n=0;n<nframes;n++){ s2+=sc[n*2]*(double)sc[n*2]+sc[n*2+1]*(double)sc[n*2+1]; }
           float rms=(float)sqrt(s2/(nframes*2>0?nframes*2:1));
           tr->levelRMS = tr->levelRMS*0.6f + rms*0.4f; }
-        /* --- CAPTURA INTERNA (resample/bounce): guarda el audio ya procesado de esta pista
-               (post-FX, pre-fader), que incluye lo recibido por routing de otras pistas. --- */
-        if(e->playing && t==e->capTrack && e->capBuf){
-            long need=(e->capLen+nframes)*2;
-            if(need > e->capCap){ long nc=e->capCap*2; if(nc<need) nc=need+e->sr*2;
-                float* nb=(float*)realloc(e->capBuf,sizeof(float)*nc);
-                if(nb){ e->capBuf=nb; e->capCap=nc; } }
-            if((e->capLen+nframes)*2 <= e->capCap){
-                float* d=e->capBuf + e->capLen*2;
-                for(int n=0;n<nframes;n++){ d[n*2]=sc[n*2]; d[n*2+1]=sc[n*2+1]; }
-                e->capLen += nframes;
+        /* --- CAPTURA INTERNA (resample/bounce), MULTIPISTA: guarda el audio ya procesado de esta
+               pista (post-FX, pre-fader) en cada ranura de captura que la apunte. --- */
+        if(e->playing){
+            for(int s=0;s<e->ncap;s++){ if(e->capTrk[s]!=t || !e->capB[s]) continue;
+                long need=(e->capL[s]+nframes)*2;
+                if(need > e->capC[s]){ long nc=e->capC[s]*2; if(nc<need) nc=need+e->sr*2;
+                    float* nb=(float*)realloc(e->capB[s],sizeof(float)*nc);
+                    if(nb){ e->capB[s]=nb; e->capC[s]=nc; } }
+                if((e->capL[s]+nframes)*2 <= e->capC[s]){
+                    float* d=e->capB[s] + e->capL[s]*2;
+                    for(int n=0;n<nframes;n++){ d[n*2]=sc[n*2]; d[n*2+1]=sc[n*2+1]; }
+                    e->capL[s] += nframes;
+                }
             }
         }
         /* ganancia + pan -> master (solo si suena en seco) */

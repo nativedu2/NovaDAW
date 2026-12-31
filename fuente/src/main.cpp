@@ -56,7 +56,7 @@ static QString novaBackendLabel(void){
     return QString::fromUtf8(nova_audio_backend());
 }
 
-static const char *NOVADAW_VERSION = "5.58";  // NovaDAW3, continua de la perdida v0.67
+static const char *NOVADAW_VERSION = "5.59";  // NovaDAW3, continua de la perdida v0.67
 NovaEngine *g_engine = nullptr;               // motor de audio en C (global, lo usa views.h)
 bool g_streamingOn = false;                   // streaming de clips desde disco: OFF por defecto
                                               // (el streaming daba reproducción MUDA; RAM suena bien).
@@ -994,6 +994,8 @@ class MainWindow : public QMainWindow {
     bool needEngineRebuild=false;   // el arreglo cambio desde la ultima construccion del motor
     int recTarget=-1; double recStartBeat=0;   // grabacion: pista destino y beat de inicio
     bool m_recInternal=false;                   // grabación INTERNA (resample/bounce) en vez de entrada física
+    QVector<int> m_multiRecTracks;              // grabación MULTIPISTA: pistas de modelo que graban a la vez
+    double m_multiRecStartBeat=0;               // beat de inicio de la grabación multipista
     // índice de MOTOR de una pista del modelo (cuenta las no-grupo); -1 si es grupo
     int novaModelToEng(int mi){ int e=0; for(int k=0;k<proj.tracks.size();++k){ if(proj.tracks[k].isGroup) continue; if(k==mi) return e; e++; } return -1; }
     // ¿alguna pista enruta su salida hacia esta pista? (modelo idx) -> entonces grabamos internamente
@@ -1233,6 +1235,29 @@ public:
             // "resample" de un instrumento a un audio, armas la pista de audio (con entrada
             // Resample o que reciba el ruteo) y graba AHÍ, aunque tengas seleccionado el
             // instrumento. Si no hay ninguna armada, usa la pista seleccionada.
+            // --- GRABACIÓN MULTIPISTA: si hay VARIAS pistas de AUDIO armadas, graba en todas a la vez
+            //     (captura interna: cada pista graba su audio procesado, incluido el bus ruteado). ---
+            {
+                QVector<int> armedAudio;
+                for(int i=0;i<proj.tracks.size();++i)
+                    if(proj.tracks[i].armed && !proj.tracks[i].isGroup && proj.tracks[i].kind!=TrackKind::Instrument)
+                        armedAudio.push_back(i);
+                if(armedAudio.size()>=2 && g_engine){
+                    m_multiRecTracks=armedAudio;
+                    bool loopActive = m_arr && m_arr->getLoopOn() && m_arr->getLoopB()>m_arr->getLoopA();
+                    if(!loopActive && m_arr) nova_set_pos_beat(g_engine, m_arr->playhead());
+                    m_tr->startPlay();
+                    m_multiRecStartBeat = nova_get_pos_beat(g_engine);
+                    // arma la captura de todas las pistas (índices de MOTOR)
+                    bool first=true;
+                    for(int mi:armedAudio){ int ei=novaModelToEng(mi); if(ei<0) continue;
+                        if(first){ nova_capture_start(g_engine, ei); first=false; } else nova_capture_add(g_engine, ei); }
+                    m_tr->recording=true;
+                    if(g_arranger) g_arranger->setRecording(true, armedAudio.first(), m_multiRecStartBeat);
+                    statusBar()->showMessage(QString("\u25CF Grabando en %1 pistas a la vez \u00B7 pulsa Grabar otra vez para parar").arg(armedAudio.size()),0);
+                    return;
+                }
+            }
             recTarget = -1;
             for(int i=0;i<proj.tracks.size();++i) if(proj.tracks[i].armed && !proj.tracks[i].isGroup){ recTarget=i; break; }
             if(recTarget<0) recTarget = m_arr? m_arr->selectedTrack() : -1;
@@ -1320,6 +1345,38 @@ public:
                     ? QString("\u25CF Grabando con BUCLE en \u00AB%1\u00BB%2 \u00B7 cada pasada ser\u00E1 una toma \u00B7 Grabar otra vez para parar").arg(proj.tracks[recTarget].name).arg(diag)
                     : QString("\u25CF Grabando en \u00AB%1\u00BB%2 (pulsa Grabar otra vez para parar)").arg(proj.tracks[recTarget].name).arg(diag),0);
             }
+        } else if(!m_multiRecTracks.isEmpty()){
+            // --- parar GRABACIÓN MULTIPISTA: crea un clip de audio por cada pista capturada ---
+            m_tr->recording=false;
+            if(g_arranger) g_arranger->setRecording(false,-1,0);
+            if(g_engine) nova_stop(g_engine); m_tr->playing=false;
+            pushUndo();
+            double bpm=proj.bpm>0?proj.bpm:120;
+            int nslots = g_engine? nova_capture_count(g_engine):0;
+            int made=0;
+            for(int s=0;s<nslots;s++){
+                int ei = nova_capture_slot_track(g_engine, s);
+                float* pcm=nullptr; int frames=0, ch=2;
+                if(!nova_capture_take(g_engine, s, &pcm, &frames, &ch) || !pcm || frames<=0){ if(pcm) free(pcm); continue; }
+                // índice de MOTOR -> índice de MODELO
+                int mi=-1,e2=0; for(int k=0;k<proj.tracks.size();++k){ if(proj.tracks[k].isGroup) continue; if(e2==ei){ mi=k; break; } e2++; }
+                if(mi<0){ free(pcm); continue; }
+                // compensación de latencia (como en la grabación normal)
+                float* p=pcm; int fr=frames;
+                { qint64 comp=((qint64)g_recCompMs*48000)/1000; if(comp>0 && comp<(qint64)fr){ p+=comp*ch; fr-=(int)comp; } }
+                double lenBeats=fr/48000.0*bpm/60.0; if(lenBeats<0.1){ free(pcm); continue; }
+                Clip c; c.name=QString("Grab %1").arg(QTime::currentTime().toString("mm:ss"));
+                c.startBeat=m_multiRecStartBeat; c.lenBeat=lenBeats; c.pcmCh=ch; c.srcLen=lenBeats;
+                c.pcm.resize((qint64)fr*ch); for(qint64 i=0;i<(qint64)fr*ch;i++) c.pcm[i]=p[i];
+                novaComputeClipPeaks(c);
+                proj.tracks[mi].clips.push_back(c);
+                free(pcm); made++;
+            }
+            if(g_engine) nova_capture_reset(g_engine);
+            m_multiRecTracks.clear();
+            refreshProj(); needEngineRebuild=true; rebuildEngineFromProject(); dirty=true;
+            if(g_arranger) g_arranger->update();
+            statusBar()->showMessage(QString("Grabadas %1 pistas a la vez").arg(made),5000);
         } else if(m_midiRecording){
             // --- parar GRABACIÓN MIDI: volcar lo tocado durante la grabación al piano roll ---
             m_midiRecording=false; m_tr->recording=false;
@@ -3424,7 +3481,7 @@ extern "C" int nova_sampler_load(const char* dir);
 int main(int argc, char **argv) {
     QApplication app(argc, argv);
     nova_vst3_logline("=========================================");
-    nova_vst3_logline("NovaDAW3 ARRANCADO  v" "5.58");
+    nova_vst3_logline("NovaDAW3 ARRANCADO  v" "5.59");
     if (qEnvironmentVariableIsSet("NOVA_LIGHT")) novaLight()=true;
     // Cargar el banco de muestras del bajo realista (junto al .exe: samples/bass).
     { QString sd=QCoreApplication::applicationDirPath()+"/samples/bass";

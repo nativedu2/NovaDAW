@@ -60,8 +60,13 @@ void  nova_set_limiter(NovaEngine*, int on);
 /* Captura interna (resample/bounce): graba el audio YA PROCESADO de una pista (incluye lo
    recibido por routing de otras pistas), para hacer un clip real sin usar la entrada física. */
 void  nova_capture_start(NovaEngine*, int track);
+void  nova_capture_add(NovaEngine*, int track);                 /* añade otra pista a capturar (multipista) */
 int   nova_capture_active(NovaEngine*);
-int   nova_capture_stop(NovaEngine*, float** pcm, int* frames, int* channels);  /* el llamante hace free(*pcm) */
+int   nova_capture_count(NovaEngine*);                          /* nº de pistas en captura */
+int   nova_capture_slot_track(NovaEngine*, int slot);          /* pista de una ranura */
+int   nova_capture_take(NovaEngine*, int slot, float** pcm, int* frames, int* channels); /* recoge una ranura (free por el llamante) */
+void  nova_capture_reset(NovaEngine*);                          /* termina la captura tras recoger */
+int   nova_capture_stop(NovaEngine*, float** pcm, int* frames, int* channels);  /* compat: recoge la 1ª y limpia */
 
 /* clips de audio (PCM float intercalado L/R o mono) */
 int  nova_add_clip(NovaEngine*, int track, const float* pcm, int frames, int channels, double startBeat);
