@@ -5,6 +5,17 @@ Historial de cambios del proyecto. La descarga está siempre en
 
 ---
 
+## v5.54 — Los plugins siguen el TEMPO del DAW (Maschine, arpegios, delays sincronizados)
+
+El ProcessContext que NovaDAW pasaba a los plugins tenía el tempo FIJADO a 120 BPM, así que Maschine y
+cualquier efecto/instrumento con sincronía no seguían el tempo del proyecto.
+
+- El motor pasa ahora a los plugins el **tempo real** del DAW, la **posición** (en negras) y el estado
+  **play/stop** reales, cada bloque. Así Maschine, arpegios, LFOs y delays al tempo van al tempo del
+  proyecto y se detienen al parar el transporte.
+
+---
+
 ## v5.53 — Al abrir un proyecto se INSTANCIAN los plugins guardados (Kontakt y demás reaparecen)
 
 Los plugins SÍ se guardaban en el .ndaw (verificado), pero al abrir el proyecto solo se marcaba el

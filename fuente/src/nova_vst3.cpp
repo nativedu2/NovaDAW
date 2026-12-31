@@ -505,6 +505,15 @@ extern "C" int nova_vst3_param_text(NovaVst3* h, int idx, double norm, char* out
     u16toU8(s,out,cap); return 0;
 }
 
+/* --- TRANSPORTE del host para el ProcessContext: tempo, posición (en negras) y play/stop ---
+   El motor lo actualiza cada bloque, así los plugins con sincronía (Maschine, arpegios, delays al
+   tempo) siguen el tempo REAL del DAW en vez de un 120 fijo. */
+static double g_hostTempo   = 120.0;
+static double g_hostBeat    = 0.0;
+static int    g_hostPlaying = 1;
+extern "C" void nova_vst3_set_transport(double bpm, double beat, int playing){
+    if(bpm>0) g_hostTempo=bpm; g_hostBeat=beat; g_hostPlaying=playing?1:0;
+}
 extern "C" void nova_vst3_process(NovaVst3* h, const float* inL, const float* inR,
                                   float* outL, float* outR, int n){
     if(n<=0) return;
@@ -551,18 +560,20 @@ extern "C" void nova_vst3_process(NovaVst3* h, const float* inL, const float* in
     /* ProcessContext VÁLIDO: tempo, sample rate y posición. Muchos plugins (sobre todo
        instrumentos y efectos con sincronía) lo exigen; con null se portan mal o petan. */
     Steinberg::Vst::ProcessContext ctx; memset(&ctx,0,sizeof(ctx));
-    double bpm=120.0;
-    ctx.state = Steinberg::Vst::ProcessContext::kPlaying
-              | Steinberg::Vst::ProcessContext::kTempoValid
+    double bpm = g_hostTempo>0? g_hostTempo : 120.0;                 // TEMPO REAL del DAW
+    double beat = g_hostBeat;                                        // posición del transporte (negras)
+    ctx.state = Steinberg::Vst::ProcessContext::kTempoValid
               | Steinberg::Vst::ProcessContext::kTimeSigValid
               | Steinberg::Vst::ProcessContext::kProjectTimeMusicValid
               | Steinberg::Vst::ProcessContext::kContTimeValid;
+    if(g_hostPlaying) ctx.state |= Steinberg::Vst::ProcessContext::kPlaying;  // play/stop real
     ctx.sampleRate = h->sr;
-    ctx.projectTimeSamples = h->timeSamples;
+    double spb = (60.0/bpm) * h->sr;                                 // muestras por negra
+    ctx.projectTimeSamples   = (Steinberg::int64)(beat * spb);
     ctx.continousTimeSamples = h->timeSamples;
     ctx.tempo = bpm;
     ctx.timeSigNumerator = 4; ctx.timeSigDenominator = 4;
-    ctx.projectTimeMusic = (double)h->timeSamples / h->sr * (bpm/60.0);   // en negras
+    ctx.projectTimeMusic = beat;                                     // posición en negras (sincroniza arps/delays)
     pd.processContext=&ctx;
     h->timeSamples += n;
     if(seh_proc(h->proc,&pd)!=1){            // el plugin petó al procesar: lo desactivo y paso el audio sin tocar

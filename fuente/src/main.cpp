@@ -56,7 +56,7 @@ static QString novaBackendLabel(void){
     return QString::fromUtf8(nova_audio_backend());
 }
 
-static const char *NOVADAW_VERSION = "5.53";  // NovaDAW3, continua de la perdida v0.67
+static const char *NOVADAW_VERSION = "5.54";  // NovaDAW3, continua de la perdida v0.67
 NovaEngine *g_engine = nullptr;               // motor de audio en C (global, lo usa views.h)
 bool g_streamingOn = false;                   // streaming de clips desde disco: OFF por defecto
                                               // (el streaming daba reproducción MUDA; RAM suena bien).
@@ -588,6 +588,8 @@ static void groupFxCb(void* ud, int g, float* st, int n, int sr){
 // Hook por pista: 1) procesa plugins CLAP/VST3, 2) aplica sidechain (duck por el nivel de la fuente).
 static void trackFxCb(void* ud, int track, float* st, int n, int sr){
     (void)sr; auto* ctx=(TrackFxCtx*)ud; if(!ctx) return;
+    // Pasa el TEMPO/posición/play reales del DAW a los plugins (Maschine y demás sincronizan al tempo).
+    if(ctx->eng) nova_vst3_set_transport(nova_get_bpm(ctx->eng), nova_get_pos_beat(ctx->eng), nova_is_playing(ctx->eng));
     // --- RUTEO MULTISALIDA: si esta pista recibe un bus de un instrumento de otra pista, lo trae
     //     a su buffer ANTES de sus propios efectos. La pista fuente debe ir antes en el orden. ---
     if(ctx->claps && track>=0 && track<64 && ctx->busSrcTrk[track]>=0){
@@ -3353,7 +3355,7 @@ extern "C" int nova_sampler_load(const char* dir);
 int main(int argc, char **argv) {
     QApplication app(argc, argv);
     nova_vst3_logline("=========================================");
-    nova_vst3_logline("NovaDAW3 ARRANCADO  v" "5.53");
+    nova_vst3_logline("NovaDAW3 ARRANCADO  v" "5.54");
     if (qEnvironmentVariableIsSet("NOVA_LIGHT")) novaLight()=true;
     // Cargar el banco de muestras del bajo realista (junto al .exe: samples/bass).
     { QString sd=QCoreApplication::applicationDirPath()+"/samples/bass";
