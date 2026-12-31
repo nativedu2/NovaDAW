@@ -5,6 +5,25 @@ Historial de cambios del proyecto. La descarga está siempre en
 
 ---
 
+## v5.38 — ARREGLO: el sonido MIDI entra en Kontakt y en cualquier instrumento con entradas de audio
+
+Causa: NovaDAW consideraba "instrumento" solo a los plugins con 0 entradas de audio. Komplete
+Kontrol tiene 0, pero **Kontakt declara entradas de audio**, así que no se le detectaba como
+instrumento y el teclado NO se le enrutaba: no sonaba.
+
+- **Un plugin es instrumento si recibe MIDI** (tiene bus de eventos de entrada), tenga o no
+  entradas de audio. Así Kontakt, Komplete Kontrol y cualquier instrumento cuentan.
+- **Se activa el bus de eventos (MIDI)** del plugin: algunos instrumentos no reciben notas si
+  ese bus no se activa.
+- En el proceso, a un instrumento con entradas de audio se le dan esas entradas en **silencio**
+  (no se descuadra con la configuración de buses) y genera su sonido desde las notas.
+- El log anota ahora `audioIn/audioOut/eventIn -> INSTRUMENTO o efecto` para cada plugin.
+
+Con esto, el teclado (y la guitarra Fishman) suenan en Kontakt y en el resto de instrumentos,
+en vivo y al reproducir.
+
+---
+
 ## v5.37 — Reordenar y redimensionar pistas en el arreglo; notas a todo el alto del clip
 
 - **Reordenar pistas arrastrando la cabecera.** Agarra la cabecera de una pista (en una zona

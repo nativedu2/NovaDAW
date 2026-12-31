@@ -380,12 +380,19 @@ extern "C" NovaVst3* nova_vst3_open(const char* path, double sampleRate, int max
     /* nº de buses de AUDIO: un instrumento (Komplete Kontrol, Massive...) tiene 0 entradas
        de audio. Pasarle una entrada que no existe hace que PETE al procesar. */
     novaLog("getBusCount / activateBus");
-    { int32 ain=0, aout=0;
+    { int32 ain=0, aout=0, ein=0;
       SEH_RUN(ain = comp->getBusCount(kAudio, kInput));
       SEH_RUN(aout= comp->getBusCount(kAudio, kOutput));
+      SEH_RUN(ein = comp->getBusCount(kEvent, kInput));   // buses de EVENTO (MIDI) de entrada
       h->audioIn  = ain<0?0:ain;
       h->audioOut = aout<1?1:aout;
-      h->isInstrument = (h->audioIn<=0);   // sin entradas de audio -> instrumento (suena desde MIDI)
+      // Es instrumento si recibe MIDI (bus de eventos) O no tiene entradas de audio.
+      // Kontakt y otros instrumentos declaran entradas de audio pero reciben MIDI: también cuentan.
+      h->isInstrument = (ein>0) || (h->audioIn<=0);
+      { char b[96]; snprintf(b,sizeof(b),"audioIn=%d audioOut=%d eventIn=%d -> %s",
+          (int)h->audioIn,(int)h->audioOut,(int)ein, h->isInstrument?"INSTRUMENTO":"efecto"); novaLog(b); }
+      // activa también los buses de evento (MIDI), o algunos instrumentos no reciben notas
+      { int32 ne=ein; for(int b=0;b<ne;b++) SEH_RUN(comp->activateBus(kEvent, kInput, b, true)); }
       for(int b=0;b<h->audioIn;b++)  SEH_RUN(comp->activateBus(kAudio, kInput,  b, true));
       for(int b=0;b<h->audioOut;b++) SEH_RUN(comp->activateBus(kAudio, kOutput, b, true)); }
 
@@ -504,7 +511,11 @@ extern "C" void nova_vst3_process(NovaVst3* h, const float* inL, const float* in
     }
     ProcessData pd;
     pd.processMode=kRealtime; pd.symbolicSampleSize=kSample32; pd.numSamples=n;
-    if(inst){ pd.numInputs=0; pd.inputs=nullptr; } else { pd.numInputs=1; pd.inputs=&ib; }
+    // Damos buffers de entrada SEGÚN los buses de audio reales del plugin (para no descuadrar
+    // con setBusArrangements). El contenido es silencio si es instrumento (genera desde MIDI),
+    // o el audio de la pista si es efecto. Un instrumento con entradas de audio (Kontakt)
+    // recibe silencio en ellas y genera su sonido desde las notas.
+    if(h->audioIn>0){ pd.numInputs=1; pd.inputs=&ib; } else { pd.numInputs=0; pd.inputs=nullptr; }
     pd.numOutputs=1; pd.outputs=&ob;
     pd.inputParameterChanges=nullptr; pd.outputParameterChanges=nullptr;
     pd.inputEvents = h->elist.getEventCount()>0 ? (IEventList*)&h->elist : nullptr;
