@@ -5,6 +5,17 @@ Historial de cambios del proyecto. La descarga está siempre en
 
 ---
 
+## v5.57 — Copia de seguridad automática del proyecto (por desastre)
+
+- Cada **5 minutos**, si hay cambios y el proyecto ya está guardado, NovaDAW guarda una **instantánea**
+  del proyecto en la subcarpeta **`_copias`** (dentro de la carpeta del proyecto), con la fecha y hora en
+  el nombre. Conserva las **últimas 12** copias.
+- Las copias guardan rutas de audio **absolutas**, así que se pueden abrir directamente con
+  "Abrir proyecto" aunque estén en `_copias`.
+- Menú **Archivo → Guardar copia de seguridad ahora** para forzar una copia en cualquier momento.
+
+---
+
 ## v5.56 — Grupos: añadir plugins, salida con ruteo y reenvíos
 
 - **Añadir plugins a un grupo**: con un grupo seleccionado, doble clic en un efecto del navegador lo

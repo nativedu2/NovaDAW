@@ -56,7 +56,7 @@ static QString novaBackendLabel(void){
     return QString::fromUtf8(nova_audio_backend());
 }
 
-static const char *NOVADAW_VERSION = "5.56";  // NovaDAW3, continua de la perdida v0.67
+static const char *NOVADAW_VERSION = "5.57";  // NovaDAW3, continua de la perdida v0.67
 NovaEngine *g_engine = nullptr;               // motor de audio en C (global, lo usa views.h)
 bool g_streamingOn = false;                   // streaming de clips desde disco: OFF por defecto
                                               // (el streaming daba reproducción MUDA; RAM suena bien).
@@ -1528,6 +1528,32 @@ public:
         return ok;
     }
     const QString& lastSavedPath() const { return m_projPath; }
+    // --- COPIA DE SEGURIDAD AUTOMÁTICA (por desastre): cada cierto tiempo guarda una instantánea
+    //     del proyecto (.ndaw) en una subcarpeta "_copias" dentro de la carpeta del proyecto, con la
+    //     fecha/hora en el nombre, y conserva las últimas 12. No reescribe el audio (ya está en disco). ---
+    void autoBackup(){
+        if(m_projPath.isEmpty()) return;                 // solo si el proyecto ya se guardó alguna vez
+        if(!dirty) return;                               // nada que respaldar si no hay cambios
+        QFileInfo fi(m_projPath); QString dir=fi.absolutePath(); QString base=fi.completeBaseName();
+        QString bdir=dir+"/_copias"; QDir().mkpath(bdir);
+        // El audio se referencia por ruta RELATIVA al .ndaw; para que la copia se pueda abrir, guardamos
+        // rutas de audio ABSOLUTAS en la instantánea (apuntan al audio real de la carpeta del proyecto).
+        Project snap=proj;
+        for(Track&t:snap.tracks) for(Clip&c:t.clips){
+            if(!c.wavPath.isEmpty() && QFileInfo(c.wavPath).isRelative()) c.wavPath=QDir(dir).absoluteFilePath(c.wavPath);
+        }
+        for(Track&t:snap.tracks) for(Take&tk:t.takes){
+            if(!tk.wavFile.isEmpty() && QFileInfo(tk.wavFile).isRelative()) tk.wavFile=QDir(dir).absoluteFilePath(tk.wavFile);
+        }
+        QString ts=QDateTime::currentDateTime().toString("yyyyMMdd_HHmmss");
+        QString bpath=QString("%1/%2__copia_%3.ndaw").arg(bdir, base, ts);
+        if(ProjIO::save(snap, bpath)){
+            // conserva solo las últimas 12 copias de este proyecto
+            QDir bd(bdir); QStringList cps=bd.entryList(QStringList()<<(base+"__copia_*.ndaw"), QDir::Files, QDir::Name);
+            while(cps.size()>12){ bd.remove(cps.first()); cps.removeFirst(); }
+            statusBar()->showMessage(QString("Copia de seguridad guardada en _copias (%1)").arg(ts), 3000);
+        }
+    }
     // --- Abrir el proyecto y recargar el audio de las tomas desde los WAVs anexos ---
     bool openProjectFrom(const QString& path){
         if(!ProjIO::load(proj,path)) return false;
@@ -2388,6 +2414,9 @@ public:
             if(p.isEmpty())return; bool ok=saveProjectTo(p); if(ok){ dirty=false; updateTitle(); addRecentFile(m_projPath); } statusBar()->showMessage(ok?("Proyecto guardado: "+m_projPath):"Error al guardar",4000); };
         arch->addAction("Guardar proyecto...\tCtrl+S", this, doSave);
         arch->addAction("Guardar como...", this, doSave);
+        arch->addAction("Guardar copia de seguridad ahora", [this]{
+            if(m_projPath.isEmpty()){ statusBar()->showMessage("Guarda el proyecto primero para poder hacer copias",3500); return; }
+            bool wasDirty=dirty; dirty=true; autoBackup(); dirty=wasDirty; });
         arch->addSeparator();
         arch->addAction("Importar audio...", [this](){ QString p=QFileDialog::getOpenFileName(this,"Importar audio","","Audio WAV (*.wav);;Todos (*.*)");
             if(!p.isEmpty()) importAudio(p); });
@@ -2581,6 +2610,8 @@ public:
         // al pulsar Play, si el arreglo cambio, reconstruye el motor para que suene lo editado
         m_tr->onBeforePlay=[this]{ if(needEngineRebuild) rebuildEngineFromProject(); };
         m_tr->onLive=[this](bool){ updateLiveInstrument(); };
+        // COPIA DE SEGURIDAD automática cada 5 minutos (si hay cambios y el proyecto ya está guardado)
+        { QTimer* bk=new QTimer(this); QObject::connect(bk,&QTimer::timeout,[this]{ autoBackup(); }); bk->start(5*60*1000); }
         // al cambiar el tempo: actualiza el proyecto y marca para rehacer (warpea los clips)
         m_tr->onBpm=[this](double b){ if(b>0 && std::fabs(proj.bpm-b)>0.001){ proj.bpm=b; needEngineRebuild=true; } };
         m_tr->onRecord=[this]{ toggleRecord(); };
@@ -3393,7 +3424,7 @@ extern "C" int nova_sampler_load(const char* dir);
 int main(int argc, char **argv) {
     QApplication app(argc, argv);
     nova_vst3_logline("=========================================");
-    nova_vst3_logline("NovaDAW3 ARRANCADO  v" "5.56");
+    nova_vst3_logline("NovaDAW3 ARRANCADO  v" "5.57");
     if (qEnvironmentVariableIsSet("NOVA_LIGHT")) novaLight()=true;
     // Cargar el banco de muestras del bajo realista (junto al .exe: samples/bass).
     { QString sd=QCoreApplication::applicationDirPath()+"/samples/bass";
