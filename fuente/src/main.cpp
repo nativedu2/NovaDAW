@@ -56,7 +56,7 @@ static QString novaBackendLabel(void){
     return QString::fromUtf8(nova_audio_backend());
 }
 
-static const char *NOVADAW_VERSION = "5.52";  // NovaDAW3, continua de la perdida v0.67
+static const char *NOVADAW_VERSION = "5.53";  // NovaDAW3, continua de la perdida v0.67
 NovaEngine *g_engine = nullptr;               // motor de audio en C (global, lo usa views.h)
 bool g_streamingOn = false;                   // streaming de clips desde disco: OFF por defecto
                                               // (el streaming daba reproducción MUDA; RAM suena bien).
@@ -1552,7 +1552,16 @@ public:
         proj.name=QFileInfo(path).completeBaseName();   // Ableton: el proyecto se llama como su archivo
         m_projPath=path; updateTitle();
         if(m_tr) m_tr->setBpm(proj.bpm);                 // aplica el tempo guardado al transporte y al motor
-        g_proj=&proj; needEngineRebuild=true; refreshProj(); return true;
+        g_proj=&proj; needEngineRebuild=true; refreshProj();
+        // Reconstruye el motor para INSTANCIAR los plugins guardados (antes solo se marcaba para
+        // reconstruir y los plugins no reaparecían hasta reproducir). Así Kontakt y demás vuelven.
+        { NovaProgressScope _pg("Cargando plugins del proyecto\u2026"); rebuildEngineFromProject(); }
+        // Muestra en Dispositivos la primera pista que tenga plugins, para que se vean al abrir.
+        if(DevicesView::instance){ int showIdx=0;
+            for(int i=0;i<proj.tracks.size();++i){ if(!proj.tracks[i].isGroup && !proj.tracks[i].devices.isEmpty()){ showIdx=i; break; } }
+            DevicesView::instance->showTrack(showIdx); }
+        if(m_arr) m_arr->update();
+        return true;
     }
     bool testOpen(const QString& path){ return openProjectFrom(path); }
     void testSetBpm(double b){ proj.bpm=b; if(m_tr) m_tr->setBpm(b); needEngineRebuild=true; }
@@ -3344,7 +3353,7 @@ extern "C" int nova_sampler_load(const char* dir);
 int main(int argc, char **argv) {
     QApplication app(argc, argv);
     nova_vst3_logline("=========================================");
-    nova_vst3_logline("NovaDAW3 ARRANCADO  v" "5.52");
+    nova_vst3_logline("NovaDAW3 ARRANCADO  v" "5.53");
     if (qEnvironmentVariableIsSet("NOVA_LIGHT")) novaLight()=true;
     // Cargar el banco de muestras del bajo realista (junto al .exe: samples/bass).
     { QString sd=QCoreApplication::applicationDirPath()+"/samples/bass";

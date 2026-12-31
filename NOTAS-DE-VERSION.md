@@ -5,6 +5,17 @@ Historial de cambios del proyecto. La descarga está siempre en
 
 ---
 
+## v5.53 — Al abrir un proyecto se INSTANCIAN los plugins guardados (Kontakt y demás reaparecen)
+
+Los plugins SÍ se guardaban en el .ndaw (verificado), pero al abrir el proyecto solo se marcaba el
+motor para reconstruir y los plugins no se instanciaban hasta reproducir, así que no se podían abrir
+ni se veían. Ahora `openProjectFrom`:
+- **Reconstruye el motor al abrir** (con barra de progreso) para instanciar los plugins guardados.
+- Muestra en Dispositivos la primera pista que tenga plugins, para que se vean al instante.
+Así Kontakt, instrumentos NI y efectos vuelven a aparecer y abrir al reabrir el proyecto.
+
+---
+
 ## v5.52 — ARREGLO URGENTE: vuelven a cargar todos los plugins (multisalida desactivada temporalmente)
 
 La configuración multisalida de v5.50/v5.51 (pedir varias salidas al plugin) impedía que Kontakt y
