@@ -5,6 +5,14 @@ Historial de cambios del proyecto. La descarga está siempre en
 
 ---
 
+## v5.46 — Recortar el clip MIDI también por la izquierda
+
+El borde IZQUIERDO del clip MIDI ya recorta de verdad: al arrastrarlo las notas se mantienen en su
+sitio (se recortan las que quedan antes del nuevo inicio) y, si estiras hacia la izquierda, reaparecen
+(no destructivo). El clip de audio conserva su comportamiento de ventana/offset.
+
+---
+
 ## v5.45 — Partitura y Tablatura muestran las notas reales del clip MIDI
 
 - **Partitura**: pentagrama en clave de sol que dibuja las notas del clip MIDI colocadas por tono

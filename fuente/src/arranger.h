@@ -26,6 +26,7 @@ class Arranger : public QWidget {
     double playheadBeat=0;
     int    apTrack=-1, apIdx=-1;   // arrastre de punto de automatizacion
     int    selTrack=-1, selClip=-1; bool clipDrag=false, clipResize=false, clipResizeL=false; double clipGrab=0;  // seleccion/arrastre/tamaño de clip
+    QVector<ClipNote> clipResizeOrigNotes; double clipResizeOrigStart=0, clipResizeOrigLen=0;  // estado al empezar a redimensionar un clip MIDI (recorte no destructivo izq/der)
     bool   razor=false;            // herramienta tijera: clic en un clip lo divide ahí
     bool   recActive=false; int recTrk=-1; double recStart=0;   // grabación en vivo (feedback en el carril)
 public:
@@ -970,6 +971,7 @@ protected:
             if (qAbs(e->x()-x2)<7) clipResize=true;                          // borde derecho -> redimensionar
             else if (qAbs(e->x()-x1)<7) clipResizeL=true;                    // borde izquierdo -> recortar inicio
             else { clipDrag=true; clipGrab=xToBeat(e->x())-c.startBeat; }     // cuerpo -> mover
+            if(clipResize||clipResizeL){ clipResizeOrigNotes=c.notes; clipResizeOrigStart=c.startBeat; clipResizeOrigLen=c.lenBeat; }  // guarda estado para recorte MIDI
             update(); return;
         }
         // clic derecho en zona vacia del arreglo -> menu de zona
@@ -1166,13 +1168,34 @@ protected:
             if(!c.loopOn && c.srcLen<=0 && (!c.pcm.isEmpty()||!c.wavPath.isEmpty())) c.fitStretch=true;
             update(); return;
         }
-        if (clipResizeL && selTrack>=0){   // recortar el borde IZQUIERDO (mueve inicio y offset de audio)
+        if (clipResizeL && selTrack>=0){   // recortar/estirar el borde IZQUIERDO
             Clip &c=P->tracks[selTrack].clips[selClip];
-            double end=c.startBeat+c.lenBeat;
+            double end=clipResizeOrigStart+clipResizeOrigLen;          // final fijo (desde el estado original)
             double ns=qz(xToBeat(e->x()),fine); if(ns<0)ns=0; if(ns>end-0.125)ns=end-0.125;
+            double d=ns-clipResizeOrigStart;                           // cuánto se mueve el inicio (+ = recorta por la izq)
+            bool isMidi = !clipResizeOrigNotes.isEmpty() && c.pcm.isEmpty() && c.wavPath.isEmpty();
+            if(isMidi){
+                // CLIP MIDI: el borde izquierdo recorta por la izquierda manteniendo las notas en su
+                // sitio (se desplazan -d respecto al inicio). Las notas que quedan antes del nuevo
+                // inicio se recortan; al estirar hacia la izquierda reaparecen (no destructivo).
+                double newLen=end-ns;
+                QVector<ClipNote> out;
+                for(const ClipNote& on : clipResizeOrigNotes){
+                    ClipNote n=on; n.start=on.start - d;              // reposiciona respecto al nuevo inicio
+                    double e0=n.start, e1=n.start+n.len;
+                    if(e1<=0 || e0>=newLen) continue;                 // fuera del clip: se recorta
+                    if(e0<0){ n.len+=n.start; n.start=0; }            // cruza el inicio: recorta el principio
+                    if(n.start+n.len>newLen) n.len=newLen-n.start;    // cruza el final: recorta el final
+                    if(n.len>0.01) out.push_back(n);
+                }
+                c.notes=out; c.startBeat=ns; c.lenBeat=newLen;
+                if(c.loopOn){ c.loopA=qMax(0.0,c.loopA-d); c.loopB=qMax(c.loopA+0.0625,c.loopB-d); }
+                update(); return;
+            }
+            // CLIP DE AUDIO: mueve el inicio y el offset de la ventana de audio (incremental).
+            double dinc=ns-c.startBeat;                // incremento respecto a la posición actual
             if(c.srcLen<=0 && (!c.pcm.isEmpty()||!c.wavPath.isEmpty())){ c.srcLen=c.lenBeat; c.srcBeat=0; }
-            double d=ns-c.startBeat;                 // cuánto se recorta por la izquierda
-            if(c.srcLen>0) c.srcBeat+=d;             // el audio empieza más adentro
+            if(c.srcLen>0) c.srcBeat += dinc;          // el audio empieza más adentro
             c.startBeat=ns; c.lenBeat=end-ns; update(); return;
         }
         if (clipDrag && selTrack>=0){
