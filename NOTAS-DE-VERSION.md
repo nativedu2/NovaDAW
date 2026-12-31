@@ -5,6 +5,26 @@ Historial de cambios del proyecto. La descarga está siempre en
 
 ---
 
+## v5.37 — Reordenar y redimensionar pistas en el arreglo; notas a todo el alto del clip
+
+- **Reordenar pistas arrastrando la cabecera.** Agarra la cabecera de una pista (en una zona
+  libre, no sobre un botón) y arrástrala arriba o abajo para colocarla donde quieras; una
+  línea azul indica dónde caerá. Al soltar, el orden cambia y el motor se reconstruye.
+- **Redimensionar el alto de cada pista.** Arrastra el borde inferior de la cabecera de una
+  pista hacia abajo o hacia arriba para hacerla más alta o más baja (38–400 px). El cursor
+  cambia a doble flecha al acercarte al borde.
+- **Notas del clip a todo el alto.** La representación de las notas MIDI dentro del clip usa
+  toda la altura del clip (se reparten por tono de arriba abajo), con barras claras y bien
+  visibles; se ven todas.
+
+---
+
+## v5.36 — Ajuste de la miniatura de notas en el clip
+
+Las notas dentro del clip se dibujan como barras claras ocupando el alto del clip.
+
+---
+
 ## v5.35 — Las notas MIDI se ven dibujadas dentro del clip en el arreglo
 
 Los clips de instrumento (MIDI) ya no son un bloque liso: dibujan una **miniatura del piano

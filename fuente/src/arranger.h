@@ -41,6 +41,8 @@ private:
     double loopA=0, loopB=8; bool loopOn=false;  // region de bucle (bracket); OFF por defecto: sin línea ni función
     int    selHeader=-1;                           // pista seleccionada (cabecera)
     int    volDrag=-1;                             // pista cuyo volumen se esta arrastrando
+    int    trackDragFrom=-1, trackDragY0=0, trackDropIdx=-1; bool trackDragging=false;   // reordenar pistas arrastrando cabeceras
+    int    rowResize=-1;                           // pista cuyo alto se está arrastrando (borde inferior)
 
 public:
     int selectedTrack() const { return selHeader; }   // pista seleccionada (-1 si ninguna)
@@ -295,7 +297,7 @@ public:
     int  barBeats() const { return P ? P->tsNum : 4; }
 
     int trackHeight(const Track &t) const {
-        int h = BASE;
+        int h = (t.rowH>0)? t.rowH : BASE;        // alto personalizado (arrastrable) o por defecto
         if (t.hasTakes && t.takesShown) h += t.takes.size()*TAKEH;
         if (t.autoShown) h += AUTOH;
         return h;
@@ -323,6 +325,14 @@ public:
         return y;
     }
 
+    // Índice de inserción al soltar una pista arrastrada (según la y del ratón).
+    int dropIndexAtY(int y) const {
+        for(int i=0;i<P->tracks.size();++i){ if(isHidden(i)) continue;
+            int top=trackTop(i), h=trackHeight(P->tracks[i]);
+            if(y < top + h/2) return i;        // soltar ANTES de esta pista
+        }
+        return P->tracks.size();              // soltar al final
+    }
     int contentHeight() const { int h=RULER; for(int i=0;i<P->tracks.size();++i) h+=trackHeightIdx(i); return h+40; }
     QSize sizeHint() const override { return QSize(HDR + int(beats()*pxPerBeat), contentHeight()); }
     // en un QScrollArea con widgetResizable, el minimo fuerza el tamano real ->
@@ -559,6 +569,13 @@ protected:
         // marquesina de seleccion
         if(boxing){ QRect r=QRect(boxA,boxB).normalized();
             g.setPen(QPen(QColor(0xe8,0xb2,0x00),1)); g.setBrush(QColor(0xe8,0xb2,0x00,40)); g.drawRect(r); g.setBrush(Qt::NoBrush); }
+        // --- indicador de SOLTADO al reordenar pistas (línea donde caerá la pista) ---
+        if(trackDragging && trackDropIdx>=0){
+            int dy = (trackDropIdx<P->tracks.size())? trackTop(trackDropIdx) : contentHeight()-40;
+            g.setPen(QPen(QColor(0x4a,0xa8,0xff),3)); g.drawLine(0,dy,width(),dy);
+            g.setBrush(QColor(0x4a,0xa8,0xff)); g.setPen(Qt::NoPen);
+            g.drawEllipse(QPoint(6,dy),4,4); g.setBrush(Qt::NoBrush);
+        }
         // --- GRABACIÓN EN VIVO: región roja que crece en el carril armado ---
         if(recActive && recTrk>=0 && recTrk<P->tracks.size()){
             int ry=trackTop(recTrk)+4, rh=BASE-8;
@@ -655,22 +672,24 @@ protected:
                     g.drawLine(x,mid-amp,x,mid+amp); }
             }
         }
-        // --- NOTAS MIDI dibujadas dentro del clip (mini piano roll), como en Ableton/Bitwig ---
+        // --- NOTAS MIDI dentro del clip: solo las notas (barras), TODAS visibles ---
         if(!c.notes.isEmpty()){
-            int topN=y+15, botN=y+h-2; int hN=qMax(4, botN-topN);
+            int topN=y+16, botN=y+h-3; int hN=qMax(6, botN-topN);
             int plo=127, phi=0; for(const ClipNote&n:c.notes){ plo=qMin(plo,n.pitch); phi=qMax(phi,n.pitch); }
-            if(phi<plo){ plo=48; phi=72; } if(phi==plo){ plo=qMax(0,plo-6); phi=plo+12; }
+            if(phi<plo){ plo=48; phi=72; } if(phi==plo){ plo=qMax(0,plo-2); phi=plo+4; }
             double span=qMax(1, phi-plo);
             double clipLen=qMax(0.0625, c.lenBeat);
-            QColor nc=col.lighter(175);
+            int rowH=qMax(2, qMin(5, hN/qMax(1,(phi-plo+1))));   // alto de cada nota, para que se distingan
+            QColor nc(0xf2,0xf2,0xf5);                           // barras claras, bien visibles
             g.setPen(Qt::NoPen); g.setBrush(nc);
             for(const ClipNote&n:c.notes){
                 double ns=n.start, ne=n.start+qMax(0.03125, n.len);
                 if(ns>=clipLen) continue; if(ne>clipLen) ne=clipLen;   // recortar al ancho del clip
                 int nx1=beatToX(c.startBeat+ns), nx2=beatToX(c.startBeat+ne);
                 if(nx2<=nx1) nx2=nx1+1; if(nx1<x1) nx1=x1; if(nx2>x2) nx2=x2;
-                int ny=botN - int((double)(n.pitch-plo)/span*hN);
-                g.fillRect(QRect(nx1, ny-1, qMax(1,nx2-nx1), 2), nc);
+                int ny=botN - int((double)(n.pitch-plo)/span*hN) - rowH;
+                if(ny<topN) ny=topN;
+                g.fillRect(QRect(nx1, ny, qMax(1,nx2-nx1), rowH), nc);
             }
             g.setBrush(Qt::NoBrush);
         }
@@ -849,6 +868,13 @@ protected:
             rulerDrag=true; rulerMoved=false; rulerStart=qMax(0.0,xToBeat(e->x())); return;
         }
         if (onBeforeEdit) onBeforeEdit();   // snapshot para deshacer (toda pulsacion editable)
+        // --- REDIMENSIONAR el alto de una pista: arrastrar el borde inferior de su cabecera ---
+        if (e->x()<HDR && e->button()==Qt::LeftButton){
+            for (int i=0;i<P->tracks.size();++i){ if(isHidden(i)) continue;
+                int bottom=trackTop(i)+trackHeight(P->tracks[i]);
+                if (qAbs(e->y()-bottom)<=4){ rowResize=i; setCursor(Qt::SizeVerCursor); return; }
+            }
+        }
         // clic derecho en la cabecera -> menu de pista
         if (e->x()<HDR && e->button()==Qt::RightButton){
             for (int i=0;i<P->tracks.size();++i){ if(isHidden(i)) continue;
@@ -915,6 +941,8 @@ protected:
                     selHeader=i; if(onSelect) onSelect(i);
                     if (grp){ int ind=t.indent*14;
                         if (QRect(ind, trackTop(i), 20, 18).contains(e->pos())){ t.collapsed=!t.collapsed; } }
+                    // preparar posible ARRASTRE para reordenar la pista (se activa al mover)
+                    trackDragFrom=i; trackDragY0=e->y(); trackDragging=false; trackDropIdx=i;
                     updateGeometry(); update(); return;
                 }
             }
@@ -1093,6 +1121,26 @@ protected:
         QWidget::wheelEvent(e);
     }
     void mouseMoveEvent(QMouseEvent *e) override {
+        // --- redimensionar alto de pista ---
+        if (rowResize>=0 && rowResize<P->tracks.size()){
+            int top=trackTop(rowResize); int nh=e->y()-top;
+            int extra=0; const Track&rt=P->tracks[rowResize];
+            if(rt.hasTakes && rt.takesShown) extra+=rt.takes.size()*TAKEH; if(rt.autoShown) extra+=AUTOH;
+            P->tracks[rowResize].rowH=qBound(38, nh-extra, 400);   // alto base 38..400 px
+            updateGeometry(); update(); return;
+        }
+        // --- arrastrar una cabecera para REORDENAR la pista ---
+        if (trackDragFrom>=0 && (e->buttons()&Qt::LeftButton)){
+            if(!trackDragging && qAbs(e->y()-trackDragY0)>6) trackDragging=true;   // umbral para empezar
+            if(trackDragging){ trackDropIdx=dropIndexAtY(e->y()); setCursor(Qt::ClosedHandCursor); update(); return; }
+        }
+        // cursor de redimensión al pasar por el borde inferior de una cabecera
+        if (rowResize<0 && !trackDragging && e->x()<HDR){
+            bool onEdge=false;
+            for(int i=0;i<P->tracks.size();++i){ if(isHidden(i))continue; int b=trackTop(i)+trackHeight(P->tracks[i]);
+                if(qAbs(e->y()-b)<=4){ onEdge=true; break; } }
+            setCursor(onEdge?Qt::SizeVerCursor:Qt::ArrowCursor);
+        }
         if (volDrag>=0 && volDrag<P->tracks.size()){ QRect vr=hdVolRect(volDrag);   // arrastrar volumen en vivo
             P->tracks[volDrag].volume=qBound(0.0,double(e->x()-vr.x())/vr.width()*1.2,1.2);
             if(onTrackGain) onTrackGain(volDrag,P->tracks[volDrag].volume); update(); return; }
@@ -1152,6 +1200,19 @@ protected:
         if (dragging) { dragB=xToBeat(e->x()); update(); }
     }
     void mouseReleaseEvent(QMouseEvent*) override {
+        if (rowResize>=0){ rowResize=-1; setCursor(Qt::ArrowCursor); updateGeometry(); update(); return; }   // fin de redimensionar alto
+        if (trackDragFrom>=0){   // fin de arrastrar cabecera para reordenar
+            if (trackDragging){
+                int from=trackDragFrom, to=trackDropIdx;
+                if (to>from) to--;                         // compensa el hueco que deja la pista
+                to=qBound(0, to, P->tracks.size()-1);
+                if (to!=from){ P->tracks.move(from, to);
+                    selHeader=to; if(onSelect) onSelect(to);
+                    if(onCompChanged) onCompChanged();      // reconstruye el motor con el nuevo orden
+                    novaStatus("Pista reubicada"); }
+            }
+            trackDragFrom=-1; trackDragging=false; trackDropIdx=-1; setCursor(Qt::ArrowCursor); updateGeometry(); update(); return;
+        }
         if (volDrag>=0){ volDrag=-1; novaSyncTrackPanels(); update(); return; }   // sincroniza el fader del mezclador
         if (rulerDrag){ if(!rulerMoved){ playheadBeat=rulerStart; if(onSeek) onSeek(rulerStart); }
             else if(onLoop) onLoop(loopA,loopB,loopOn);   // fija el bucle en el motor
