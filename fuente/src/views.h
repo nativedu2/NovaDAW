@@ -1115,6 +1115,7 @@ public:
 void prQuantize(); void prLegato(); void prDoble(); void prSetErase(bool); void prTranspose(int);
 void prSetPencil(bool); void prSetProb(bool); void prSetGrid(double); void prSetDefVel(int); double prGridFromText(const QString&);
 void prEuclid(QWidget*); void prStrum(QWidget*); void prOrnament(); void prRecombine(); void prStretch(QWidget*); void prVelRandom(QWidget*);
+void prFit(); void prZoomIn(); void prZoomOut(); void prReclaimEditorFns();
 
 // Carril de velocidad bajo el piano roll (definido tras PianoRoll)
 class VelocityLane : public QWidget {
@@ -1236,6 +1237,13 @@ public:
         QObject::connect(qz,&QPushButton::clicked,[]{ prQuantize(); });
         QObject::connect(lg,&QPushButton::clicked,[]{ prLegato(); });
         QObject::connect(db,&QPushButton::clicked,[]{ prDoble(); });
+        // --- Encajar / Zoom horizontal del piano roll ---
+        {QPushButton*zf=ebtn("Encajar"); zf->setToolTip("Encaja el clip completo en el ancho visible"); pth->addWidget(zf);
+         QObject::connect(zf,&QPushButton::clicked,[]{ prFit(); });}
+        {QPushButton*zo=ebtn("\u2212"); zo->setToolTip("Alejar (zoom horizontal)"); zo->setFixedWidth(30); pth->addWidget(zo);
+         QObject::connect(zo,&QPushButton::clicked,[]{ prZoomOut(); });}
+        {QPushButton*zi=ebtn("+"); zi->setToolTip("Acercar (zoom horizontal) \u00B7 tambi\u00E9n con Ctrl+rueda hacia el cursor"); zi->setFixedWidth(30); pth->addWidget(zi);
+         QObject::connect(zi,&QPushButton::clicked,[]{ prZoomIn(); });}
         // --- MIDI Tools (Live 12) en un menú desplegable ---
         QToolButton *mt=new QToolButton; mt->setText("MIDI Tools \u25BE"); mt->setPopupMode(QToolButton::InstantPopup);
         mt->setStyleSheet("QToolButton{background:#2a2a2a;color:#c8c8c8;border:1px solid #3a3a3a;border-radius:3px;padding:4px 10px;}");
@@ -1259,8 +1267,8 @@ public:
         { QScrollArea*ss=new QScrollArea; ss->setWidget(new Score); ss->setWidgetResizable(true); ss->setFrameShape(QFrame::NoFrame); stack->addWidget(ss); }
         { QScrollArea*ts=new QScrollArea; ts->setWidget(new TabView); ts->setWidgetResizable(true); ts->setFrameShape(QFrame::NoFrame); stack->addWidget(ts); }
         v->addWidget(stack,1);
-        QObject::connect(audioB,&QPushButton::clicked,[stack](){ stack->setCurrentIndex(0); });
-        QObject::connect(pianoB,&QPushButton::clicked,[stack](){ stack->setCurrentIndex(1); });
+        QObject::connect(audioB,&QPushButton::clicked,[stack,wave](){ stack->setCurrentIndex(0); wave->registerEditorFns(); });
+        QObject::connect(pianoB,&QPushButton::clicked,[stack](){ stack->setCurrentIndex(1); prReclaimEditorFns(); prFit(); });
         QObject::connect(scoreB,&QPushButton::clicked,[stack](){ stack->setCurrentIndex(2); });
         QObject::connect(tabB,&QPushButton::clicked,[stack](){ stack->setCurrentIndex(3); });
         // barra inferior
@@ -1937,6 +1945,7 @@ public:
         else { loopA=0.0; loopB=m_clipLen; }
         loopOn = c? c->loopOn : false;
         registerEditorFns();   // al abrir un clip MIDI, el editor MIDI reclama los botones Loop/Recortar de la barra
+        applyWidth(); fitToView();   // encaja el clip COMPLETO en el ancho visible al abrirlo
         update(); scrollToContent();
     }
     // Reclama los botones de la barra del editor (Loop / Recortar al tramo / Loop todo) para el
@@ -2023,7 +2032,13 @@ public:
         int vh=sa->viewport()->height();
         sa->verticalScrollBar()->setValue(qMax(0, y - vh/2));
     }
-    void showEvent(QShowEvent*e) override { QWidget::showEvent(e); registerEditorFns(); scrollToContent(); }
+    void showEvent(QShowEvent*e) override { QWidget::showEvent(e); registerEditorFns(); applyWidth(); fitToView(); scrollToContent(); }
+    // Acciones expuestas a los botones de la barra del piano roll (encajar / zoom).
+    void doFit(){ fitToView(); }
+    int viewportCenterX(){ QScrollArea* sa=scrollArea(); if(!sa) return width()/2;
+        return sa->horizontalScrollBar()->value() + sa->viewport()->width()/2; }
+    void zoomInCenter(){ zoomAt(1.25, viewportCenterX()); }
+    void zoomOutCenter(){ zoomAt(1.0/1.25, viewportCenterX()); }
     // Rango vertical (en coords del widget) de lo que se VE ahora mismo en el editor, para que las
     // asas del bucle se dibujen a lo alto de lo visible aunque el teclado sea más alto que la ventana.
     void visibleYBand(int& y0, int& y1) const {
@@ -2140,7 +2155,52 @@ public:
     void velRandom(int amt){ if(amt<=0)amt=20; for(N&n:notes) if(!anySel()||n.sel){
             int d=QRandomGenerator::global()->bounded(-amt,amt+1); n.vel=qBound(1,n.vel+d,127); }
         update(); novaStatus("Velocidad aleatoria aplicada"); }
-    QSize sizeHint() const override { return QSize(keyW+int(32*pxPerBeat), rows()*noteH()); }
+    // Longitud en pulsos que debe mostrar el editor: el mayor de la longitud del clip y el final de
+    // la última nota (más un pequeño margen), para que SIEMPRE se vea el clip completo.
+    double contentBeats() const {
+        double e=m_clipLen; for(const N&n:notes) e=qMax(e, n.start+n.len);
+        e=qMax(e, loopB);
+        return qMax(1.0, e);
+    }
+    QSize sizeHint() const override { return QSize(keyW+int(contentBeats()*pxPerBeat)+24, RULER+rows()*noteH()); }
+    QScrollArea* scrollArea() const {
+        QWidget* w=parentWidget(); while(w && !qobject_cast<QScrollArea*>(w)) w=w->parentWidget();
+        return qobject_cast<QScrollArea*>(w);
+    }
+    // Reajusta el tamaño del widget a la longitud del clip (para que el scroll horizontal cubra todo).
+    void applyWidth(){ resize(sizeHint()); updateGeometry(); }
+    // ENCAJAR: ajusta pxPerBeat para que el clip COMPLETO quepa en el ancho visible del editor.
+    void fitToView(){
+        QScrollArea* sa=scrollArea(); if(!sa) return;
+        int vw=sa->viewport()->width(); double cb=contentBeats();
+        double pp=(vw - keyW - 16)/qMax(0.25,cb);
+        pxPerBeat=qBound(2.0, pp, 400.0);
+        applyWidth(); if(sa->horizontalScrollBar()) sa->horizontalScrollBar()->setValue(0);
+        update();
+    }
+    // ZOOM horizontal manteniendo fijo el pulso que hay bajo 'anchorX' (px en coords del widget):
+    // permite ampliar por la izquierda, el centro o la derecha según dónde esté el ratón.
+    void zoomAt(double factor, int anchorX){
+        QScrollArea* sa=scrollArea();
+        int oldScroll = (sa && sa->horizontalScrollBar())? sa->horizontalScrollBar()->value() : 0;
+        int viewportX = anchorX - oldScroll;                   // posición del cursor DENTRO de la ventana visible
+        double beatAt=(anchorX-keyW)/pxPerBeat;                 // pulso bajo el cursor
+        double np=qBound(2.0, pxPerBeat*factor, 400.0); if(np==pxPerBeat) return;
+        pxPerBeat=np; applyWidth();
+        if(sa && sa->horizontalScrollBar()){                    // fija ese pulso bajo el cursor tras el zoom
+            int newWidgetX = keyW + int(beatAt*pxPerBeat);
+            sa->horizontalScrollBar()->setValue(qMax(0, newWidgetX - viewportX));
+        }
+        update();
+    }
+    void wheelEvent(QWheelEvent* e) override {
+        if(e->modifiers() & Qt::ControlModifier){               // Ctrl+rueda = zoom horizontal hacia el cursor
+            double f = e->angleDelta().y()>0 ? 1.15 : 1.0/1.15;
+            int ax = int(e->position().x());
+            zoomAt(f, ax); e->accept(); return;
+        }
+        QWidget::wheelEvent(e);   // sin Ctrl: desplazamiento normal (lo gestiona el scroll area)
+    }
     void paintEvent(QPaintEvent*) override {
         QPainter g(this); g.fillRect(rect(), T_BG());
         int H=RULER + rows()*noteH();
@@ -2161,19 +2221,20 @@ public:
                 else { g.setPen(QColor(0x66,0x66,0x66)); g.drawText(4,y+noteH()-2, lbl); }
             }
         }
+        int totB=(int)std::ceil(contentBeats());   // pulsos totales a dibujar (según la longitud del clip)
         // subdivisiones FINAS de la rejilla (según la denominación elegida), tenues y por debajo
         if(gridBeats>0 && gridBeats<1.0){
             g.setPen(L?QColor(0xb6,0xb6,0xba):QColor(0x1f,0x1f,0x23));
-            for(double bb=0; bb<=32.0+1e-6; bb+=gridBeats){ int x=keyW+int(bb*pxPerBeat); if(x>width())break; g.drawLine(x,RULER,x,H); }
+            for(double bb=0; bb<=totB+1e-6; bb+=gridBeats){ int x=keyW+int(bb*pxPerBeat); if(x>width())break; g.drawLine(x,RULER,x,H); }
         }
-        for(int b=0;b<32;b++){ int x=keyW+int(b*pxPerBeat);
+        for(int b=0;b<=totB;b++){ int x=keyW+int(b*pxPerBeat); if(x>width())break;
             g.setPen(L?QColor(b%4==0?0x80:0xa4,0xa4,0xaa):QColor(b%4==0?0x44:0x26,0x26,0x26)); g.drawLine(x,RULER,x,H); }
         // --- REGLA DE TIEMPO arriba (compases/tiempos), como el editor de audio ---
         g.fillRect(0,0,width(),RULER, L?QColor(0xd2,0xd2,0xd6):QColor(0x20,0x20,0x24));
         g.fillRect(0,0,keyW,RULER, L?QColor(0xc4,0xc4,0xc8):QColor(0x18,0x18,0x1c));
         { int bar=4;   // 4 tiempos por compás (4/4)
           QFont f=g.font(); f.setPointSize(8); g.setFont(f);
-          for(int b=0;b<=32;b++){ int x=keyW+int(b*pxPerBeat); if(x>width()) break;
+          for(int b=0;b<=totB;b++){ int x=keyW+int(b*pxPerBeat); if(x>width()) break;
             bool isBar=(b%bar==0);
             g.setPen(isBar?(L?QColor(0x40,0x40,0x48):QColor(0x90,0x90,0x98))
                           :(L?QColor(0x90,0x90,0x98):QColor(0x50,0x50,0x58)));
@@ -2381,6 +2442,10 @@ inline void prLegato(){ if(PianoRoll::active){ PianoRoll::active->legato(); Pian
 inline void prDoble(){ if(PianoRoll::active){ PianoRoll::active->doble(); PianoRoll::active->persist(); } }
 inline void prTranspose(int s){ if(PianoRoll::active){ PianoRoll::active->transpose(s); PianoRoll::active->persist(); } }
 inline PianoRoll* prA(){ return PianoRoll::active; }
+inline void prFit(){ if(PianoRoll::active) PianoRoll::active->doFit(); }
+inline void prZoomIn(){ if(PianoRoll::active) PianoRoll::active->zoomInCenter(); }
+inline void prZoomOut(){ if(PianoRoll::active) PianoRoll::active->zoomOutCenter(); }
+inline void prReclaimEditorFns(){ if(PianoRoll::active) PianoRoll::active->registerEditorFns(); }
 inline void prEuclid(QWidget*par){ if(!prA())return; bool ok;
     int steps=QInputDialog::getInt(par,"Euclídeo","Pasos:",8,1,64,1,&ok); if(!ok)return;
     int puls=QInputDialog::getInt(par,"Euclídeo","Golpes:",qMax(1,steps/2),0,steps,1,&ok); if(!ok)return;

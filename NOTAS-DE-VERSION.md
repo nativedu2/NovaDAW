@@ -5,6 +5,19 @@ Historial de cambios del proyecto. La descarga está siempre en
 
 ---
 
+## v5.43 — Editor MIDI: encajar el clip completo + zoom horizontal; arreglo del botón Loop
+
+- **El clip se ve COMPLETO**: el piano roll ya no se queda en 32 pulsos fijos; su ancho sigue la
+  longitud real del clip (y el final de la última nota). Al abrir un clip MIDI se **encaja** solo en
+  el ancho visible.
+- **Zoom horizontal**: botones "Encajar", "−" y "+" en la barra del piano roll, y **Ctrl+rueda**
+  hace zoom **hacia el cursor** (puedes ampliar por la izquierda, el centro o la derecha).
+- **Botón Loop del editor MIDI arreglado**: cada editor (audio/MIDI) reclama los botones de la barra
+  al mostrarse y al cambiar de pestaña, así que "Loop" y "Recortar al tramo" actúan sobre el clip MIDI
+  cuando el piano roll está a la vista.
+
+---
+
 ## v5.42 — Bucle MIDI: tiradores en los extremos, Loop consolida (sin borrar notas), repetir desde el borde del clip
 
 Aclaraciones del usuario sobre el flujo (doc oficial de Ableton):
