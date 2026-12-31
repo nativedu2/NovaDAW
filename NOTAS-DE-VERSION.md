@@ -5,6 +5,24 @@ Historial de cambios del proyecto. La descarga está siempre en
 
 ---
 
+## v5.39 — ARREGLO: loop y recorte del editor MIDI (asas visibles, bucle real, recorte al tramo)
+
+Los botones **Loop** y **Recortar al tramo** de la barra del editor solo los reclamaba el editor de
+audio, así que con el editor MIDI abierto no hacían nada sobre el clip de notas. Además las asas del
+loop solo aparecían tras arrastrar una región.
+
+- Cada editor (audio y MIDI) **reclama los botones de la barra** al abrir o mostrar su clip, así que
+  Loop / Recortar al tramo / Loop todo actúan sobre el editor que está a la vista.
+- En el editor MIDI, las **dos asas (tiras) se ven siempre** en los extremos del clip; se tira de
+  ellas hacia el centro para elegir el tramo, igual que en el audio.
+- **Loop** reproduce en bucle el tramo elegido de verdad (el transporte repite [A,B] y se reposiciona
+  al inicio del bucle).
+- **Recortar al tramo** deja el clip MIDI solo con el tramo: conserva las notas de esa zona
+  (desplazadas a 0), ajusta la longitud del clip y limpia el loop.
+- Botón derecho sobre la regla quita el bucle. El tramo se guarda en el clip y sobrevive al proyecto.
+
+---
+
 ## v5.38 — ARREGLO: el sonido MIDI entra en Kontakt y en cualquier instrumento con entradas de audio
 
 Causa: NovaDAW consideraba "instrumento" solo a los plugins con 0 entradas de audio. Komplete
