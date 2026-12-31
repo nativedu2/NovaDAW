@@ -5,6 +5,15 @@ Historial de cambios del proyecto. La descarga está siempre en
 
 ---
 
+## v5.44 — "Encajar" ajusta el CLIP a su contenido
+
+El botón "Encajar" del piano roll ahora redimensiona el CLIP a su contenido: ajusta la longitud al
+final de la última nota (redondeado al compás, mínimo 1). Si el clip se había quedado más corto que
+sus notas, crece para contenerlas; si era más largo, se encoge. Actualiza el arreglo y el motor, y
+encaja la vista. (Cambiar de pestaña solo encaja la vista, no toca el clip.)
+
+---
+
 ## v5.43 — Editor MIDI: encajar el clip completo + zoom horizontal; arreglo del botón Loop
 
 - **El clip se ve COMPLETO**: el piano roll ya no se queda en 32 pulsos fijos; su ancho sigue la

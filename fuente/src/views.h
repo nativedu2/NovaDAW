@@ -1115,7 +1115,7 @@ public:
 void prQuantize(); void prLegato(); void prDoble(); void prSetErase(bool); void prTranspose(int);
 void prSetPencil(bool); void prSetProb(bool); void prSetGrid(double); void prSetDefVel(int); double prGridFromText(const QString&);
 void prEuclid(QWidget*); void prStrum(QWidget*); void prOrnament(); void prRecombine(); void prStretch(QWidget*); void prVelRandom(QWidget*);
-void prFit(); void prZoomIn(); void prZoomOut(); void prReclaimEditorFns();
+void prFit(); void prFitView(); void prZoomIn(); void prZoomOut(); void prReclaimEditorFns();
 
 // Carril de velocidad bajo el piano roll (definido tras PianoRoll)
 class VelocityLane : public QWidget {
@@ -1268,7 +1268,7 @@ public:
         { QScrollArea*ts=new QScrollArea; ts->setWidget(new TabView); ts->setWidgetResizable(true); ts->setFrameShape(QFrame::NoFrame); stack->addWidget(ts); }
         v->addWidget(stack,1);
         QObject::connect(audioB,&QPushButton::clicked,[stack,wave](){ stack->setCurrentIndex(0); wave->registerEditorFns(); });
-        QObject::connect(pianoB,&QPushButton::clicked,[stack](){ stack->setCurrentIndex(1); prReclaimEditorFns(); prFit(); });
+        QObject::connect(pianoB,&QPushButton::clicked,[stack](){ stack->setCurrentIndex(1); prReclaimEditorFns(); prFitView(); });
         QObject::connect(scoreB,&QPushButton::clicked,[stack](){ stack->setCurrentIndex(2); });
         QObject::connect(tabB,&QPushButton::clicked,[stack](){ stack->setCurrentIndex(3); });
         // barra inferior
@@ -2033,8 +2033,27 @@ public:
         sa->verticalScrollBar()->setValue(qMax(0, y - vh/2));
     }
     void showEvent(QShowEvent*e) override { QWidget::showEvent(e); registerEditorFns(); applyWidth(); fitToView(); scrollToContent(); }
+    // ENCAJAR EL CLIP a su contenido: ajusta la longitud del clip (lenBeat) al final de la última
+    // nota, redondeado al compás (mínimo 1 compás). Si el clip era más corto que sus notas, crece
+    // para contenerlas; si era más largo, se encoge. Luego encaja la vista al clip completo.
+    void fitClipToContent(){
+        double maxEnd=0; for(const N&n:notes) maxEnd=qMax(maxEnd, n.start+n.len);
+        if(maxEnd<=0) maxEnd=4.0;
+        double bars=qMax(1.0, std::ceil(maxEnd/4.0 - 1e-6));   // redondea al compás
+        double newLen=bars*4.0;
+        if(Clip* c=novaMidiClip()){
+            c->lenBeat=newLen;
+            if(c->loopOn && c->loopB>newLen){ c->loopB=newLen; }   // el tramo no se sale del clip
+        }
+        m_clipLen=newLen;
+        if(loopB>newLen) loopB=newLen;
+        novaClipEdited();        // actualiza el clip en el arreglo y reconstruye el motor
+        fitToView();             // y encaja la vista al clip ya ajustado
+        novaStatus(QString("Clip encajado a su contenido: %1 pulsos (%2 compases)").arg(newLen,0,'f',0).arg((int)bars));
+    }
     // Acciones expuestas a los botones de la barra del piano roll (encajar / zoom).
-    void doFit(){ fitToView(); }
+    void doFit(){ fitClipToContent(); }          // botón "Encajar": ajusta el CLIP a su contenido
+    void doFitView(){ fitToView(); }             // solo encaja la VISTA (al cambiar de pestaña)
     int viewportCenterX(){ QScrollArea* sa=scrollArea(); if(!sa) return width()/2;
         return sa->horizontalScrollBar()->value() + sa->viewport()->width()/2; }
     void zoomInCenter(){ zoomAt(1.25, viewportCenterX()); }
@@ -2443,6 +2462,7 @@ inline void prDoble(){ if(PianoRoll::active){ PianoRoll::active->doble(); PianoR
 inline void prTranspose(int s){ if(PianoRoll::active){ PianoRoll::active->transpose(s); PianoRoll::active->persist(); } }
 inline PianoRoll* prA(){ return PianoRoll::active; }
 inline void prFit(){ if(PianoRoll::active) PianoRoll::active->doFit(); }
+inline void prFitView(){ if(PianoRoll::active) PianoRoll::active->doFitView(); }
 inline void prZoomIn(){ if(PianoRoll::active) PianoRoll::active->zoomInCenter(); }
 inline void prZoomOut(){ if(PianoRoll::active) PianoRoll::active->zoomOutCenter(); }
 inline void prReclaimEditorFns(){ if(PianoRoll::active) PianoRoll::active->registerEditorFns(); }
