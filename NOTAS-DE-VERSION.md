@@ -5,6 +5,18 @@ Historial de cambios del proyecto. La descarga está siempre en
 
 ---
 
+## v5.56 — Grupos: añadir plugins, salida con ruteo y reenvíos
+
+- **Añadir plugins a un grupo**: con un grupo seleccionado, doble clic en un efecto del navegador lo
+  mete en la cadena del grupo (se procesa en el bus del grupo). Los instrumentos se rechazan en grupos
+  (un grupo es un bus).
+- **Ruteo de salida del grupo**: el grupo puede ir a **Master**, a un **retorno A/B/C/D** o a **otro
+  grupo** (antes solo a su grupo padre o a retorno 1/2).
+- **Reenvíos (sends) del grupo**: el grupo envía a los retornos A/B/C/D (post-fader), aplicado en el
+  motor.
+
+---
+
 ## v5.55 — Archivos recientes + rejilla de tempo más clara en el editor MIDI
 
 - **Archivo → Abrir reciente**: lista de los últimos proyectos abiertos/guardados (hasta 12),

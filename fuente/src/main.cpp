@@ -56,7 +56,7 @@ static QString novaBackendLabel(void){
     return QString::fromUtf8(nova_audio_backend());
 }
 
-static const char *NOVADAW_VERSION = "5.55";  // NovaDAW3, continua de la perdida v0.67
+static const char *NOVADAW_VERSION = "5.56";  // NovaDAW3, continua de la perdida v0.67
 NovaEngine *g_engine = nullptr;               // motor de audio en C (global, lo usa views.h)
 bool g_streamingOn = false;                   // streaming de clips desde disco: OFF por defecto
                                               // (el streaming daba reproducción MUDA; RAM suena bien).
@@ -2624,9 +2624,11 @@ public:
         // doble clic en un plugin -> lo anade a la cadena de la pista seleccionada
         br->onAddPlugin=[this](const QString& name, const QString& path, bool clap){
             int ti = m_arr? m_arr->selectedTrack() : -1;
-            if(ti<0 || ti>=proj.tracks.size() || proj.tracks[ti].isGroup){
+            // Se puede añadir a una pista normal O a un GRUPO (sus efectos van al bus del grupo).
+            if(ti<0 || ti>=proj.tracks.size()){
                 ti=-1; for(int i=0;i<proj.tracks.size();++i) if(!proj.tracks[i].isGroup){ ti=i; break; } }
-            if(ti<0){ statusBar()->showMessage("Selecciona una pista para a\u00F1adir el plugin",3000); return; }
+            if(ti<0){ statusBar()->showMessage("Selecciona una pista o un grupo para a\u00F1adir el plugin",3000); return; }
+            bool toGroup = proj.tracks[ti].isGroup;
             QString shown=name; QString note;
             if(!path.isEmpty()){
                 // cargar y validar el plugin con el host real (obtiene el nombre interno)
@@ -2661,10 +2663,11 @@ public:
                     nova_vst3_close(tmpv);
                 }
             }
+            if(toGroup && isInst){ statusBar()->showMessage("Un grupo es un bus: a\u00F1ade EFECTOS, no instrumentos",4000); return; }
             proj.tracks[ti].devices.push_back(d);
             // Al meter un INSTRUMENTO, la pista toma el nombre del instrumento (como Ableton),
             // salvo que el usuario ya le haya puesto un nombre propio.
-            if(isInst){
+            if(isInst && !toGroup){
                 QString cur=proj.tracks[ti].name.trimmed(), low=cur.toLower();
                 bool defName = cur.isEmpty() || low.startsWith("instrumento") || low.startsWith("audio")
                             || low.startsWith("pista") || low.startsWith("midi") || low.startsWith("track")
@@ -3009,9 +3012,14 @@ static void buildFromProject(NovaEngine* e, const Project& P, PluginChains* clap
     nova_set_group_count(e, ngrp);
     for(int gi=0; gi<ngrp; ++gi){ const Track& gt=P.tracks[grpOrder[gi]];
         int pg=parentGrp[grpOrder[gi]];
-        int dest = (pg>=0 && gbusOf[pg]>=0)? 10+gbusOf[pg] : 0;      // grupo anidado -> su padre; si no, master
-        if(gt.outTarget==1||gt.outTarget==2) dest=gt.outTarget;      // o a un retorno si se pidió explícito
+        int dest = (pg>=0 && gbusOf[pg]>=0)? 10+gbusOf[pg] : 0;      // auto: grupo anidado -> su padre; si no, master
+        // Ruteo EXPLÍCITO de la salida del grupo (como una pista): master, retorno A/B/C/D u otro grupo.
+        int ot=gt.outTarget;
+        if(ot==0) dest=0;                                            // Master
+        else if(ot>=1 && ot<=4) dest=ot;                            // Retorno A/B/C/D
+        else if(ot>=10 && (ot-10)<ngrp && (ot-10)!=gi) dest=ot;     // otro grupo (no a sí mismo)
         nova_group_setup(e, gi, (float)gt.volume, (float)gt.pan, dest, grpDepth[gi], gt.mute?1:0);
+        nova_group_sends(e, gi, (float)gt.sendA, (float)gt.sendB, (float)gt.sendC, (float)gt.sendD);  // reenvíos del grupo
     }
     // resuelve el destino de salida de una pista (modelo idx) a código de motor
     auto resolveOut=[&](int mi)->int{ int ot=P.tracks[mi].outTarget;
@@ -3385,7 +3393,7 @@ extern "C" int nova_sampler_load(const char* dir);
 int main(int argc, char **argv) {
     QApplication app(argc, argv);
     nova_vst3_logline("=========================================");
-    nova_vst3_logline("NovaDAW3 ARRANCADO  v" "5.55");
+    nova_vst3_logline("NovaDAW3 ARRANCADO  v" "5.56");
     if (qEnvironmentVariableIsSet("NOVA_LIGHT")) novaLight()=true;
     // Cargar el banco de muestras del bajo realista (junto al .exe: samples/bass).
     { QString sd=QCoreApplication::applicationDirPath()+"/samples/bass";

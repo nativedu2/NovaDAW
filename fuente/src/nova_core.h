@@ -40,6 +40,7 @@ void   nova_set_group_count(NovaEngine*, int n);
 void   nova_group_setup(NovaEngine*, int g, float gain, float pan, int dest, int indent, int mute);
 float  nova_group_level(NovaEngine*, int g);
 void   nova_group_fader(NovaEngine*, int g, float gain, float pan, int mute);  /* actualización en vivo del fader */
+void   nova_group_sends(NovaEngine*, int g, float a, float b, float c, float d);  /* reenvíos del grupo a retornos A/B/C/D */
 
 /* pistas */
 int  nova_add_track(NovaEngine*, const char* name);

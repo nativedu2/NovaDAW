@@ -183,6 +183,7 @@ struct NovaEngine {
     int    gIndent[NOVA_MAX_GBUS];   /* para procesar de dentro a fuera */
     int    gMute[NOVA_MAX_GBUS];
     float  gLevel[NOVA_MAX_GBUS];
+    float  gSend[NOVA_MAX_GBUS][4];   /* reenvíos del grupo a los retornos A/B/C/D (0..1) */
     int    ngbus;
     nova_track_fx_cb groupFxCb;      /* FX/plugins de cada grupo (vía C++) */
     void*  groupFxUd;
@@ -341,6 +342,8 @@ void nova_group_setup(NovaEngine*e,int g,float gain,float pan,int dest,int inden
     if(dest<0)dest=0; if(dest>2 && dest<10)dest=0; if(dest>=10 && dest-10>=e->ngbus)dest=0;
     e->gDest[g]=dest; e->gIndent[g]=indent; e->gMute[g]=mute?1:0; }
 void nova_set_group_fx_cb(NovaEngine*e,nova_track_fx_cb cb,void* ud){ if(e){ e->groupFxCb=cb; e->groupFxUd=ud; } }
+void nova_group_sends(NovaEngine*e,int g,float a,float b,float c,float d){ if(!e||g<0||g>=e->ngbus)return;
+    e->gSend[g][0]=a<0?0:a; e->gSend[g][1]=b<0?0:b; e->gSend[g][2]=c<0?0:c; e->gSend[g][3]=d<0?0:d; }
 float nova_group_level(NovaEngine*e,int g){ return (e&&g>=0&&g<e->ngbus)?e->gLevel[g]:0; }
 void nova_group_fader(NovaEngine*e,int g,float gain,float pan,int mute){ if(!e||g<0||g>=e->ngbus)return; if(gain<0)gain=0;
     e->gGainL[g]=gain*cosf(pan*1.5708f); e->gGainR[g]=gain*sinf(pan*1.5708f); e->gMute[g]=mute?1:0; }
@@ -874,11 +877,16 @@ void nova_render(NovaEngine*e,float*out,int nframes){
                 float gpk=0; for(int n=0;n<nframes;n++){ float a=fabsf(buf[n*2]); if(a>gpk)gpk=a; }
                 e->gLevel[g]=gpk;
                 if(e->gMute[g]) continue;
+                /* REENVÍOS del grupo a los retornos A/B/C/D (post-fader) */
+                float gl=e->gGainL[g], gr=e->gGainR[g];
+                float* rb[4]={e->busA,e->busB,e->busC,e->busD};
+                for(int r=0;r<4;r++){ float sa=e->gSend[g][r]; if(sa>0 && rb[r]){
+                    for(int n=0;n<nframes;n++){ rb[r][n*2]+=buf[n*2]*gl*sa; rb[r][n*2+1]+=buf[n*2+1]*gr*sa; } } }
+                /* salida principal del grupo a su destino (master/retorno/otro grupo) */
                 float* dst = out;
                 if(e->gDest[g]==1) dst=e->busA; else if(e->gDest[g]==2) dst=e->busB;
                 else if(e->gDest[g]==3) dst=e->busC; else if(e->gDest[g]==4) dst=e->busD;
                 else if(e->gDest[g]>=10 && e->gDest[g]-10<e->ngbus && e->gbus[e->gDest[g]-10]) dst=e->gbus[e->gDest[g]-10];
-                float gl=e->gGainL[g], gr=e->gGainR[g];
                 for(int n=0;n<nframes;n++){ dst[n*2]+=buf[n*2]*gl; dst[n*2+1]+=buf[n*2+1]*gr; }
             }
         }
