@@ -226,6 +226,10 @@ struct NovaVst3 {
     int maxBlock=2048; double sr=48000;
     bool active=false, processing=false;
     int audioIn=1, audioOut=1;   // nº de buses de audio (0 entradas = instrumento: no se le enruta audio)
+    // --- MULTISALIDA: cada bus de salida del plugin (Kontakt/Maschine tienen varios) se renderiza
+    //     y se guarda aquí, para poder RUTEARLO a distintas pistas de audio del DAW. ---
+    std::vector<std::vector<float>> busL, busR;   // último bloque renderizado por cada bus de salida
+    int lastN=0;                                  // nº de muestras del último render (para leer buses)
     long long timeSamples=0;     // posición para el ProcessContext (avanza por bloque)
     // --- cola de notas MIDI para instrumentos ---
     std::mutex       noteMx;
@@ -412,10 +416,13 @@ extern "C" NovaVst3* nova_vst3_open(const char* path, double sampleRate, int max
       for(int b=0;b<h->audioIn;b++)  SEH_RUN(comp->activateBus(kAudio, kInput,  b, true));
       for(int b=0;b<h->audioOut;b++) SEH_RUN(comp->activateBus(kAudio, kOutput, b, true)); }
 
-    /* configura las disposiciones de altavoces solo para los buses presentes */
+    /* configura las disposiciones de altavoces: estéreo en la entrada (si hay) y estéreo en CADA
+       bus de salida, para que los plugins multisalida (Kontakt, Maschine) expongan todas sus salidas. */
     novaLog("setBusArrangements");
-    { SpeakerArrangement in=SpeakerArr::kStereo, out=SpeakerArr::kStereo;
-      SEH_RUN(h->proc->setBusArrangements(h->audioIn>0?&in:nullptr, h->audioIn>0?1:0, &out, 1)); }
+    { SpeakerArrangement in=SpeakerArr::kStereo;
+      int no=h->audioOut>0?h->audioOut:1; if(no>64)no=64;
+      std::vector<SpeakerArrangement> outs(no, SpeakerArr::kStereo);
+      SEH_RUN(h->proc->setBusArrangements(h->audioIn>0?&in:nullptr, h->audioIn>0?1:0, outs.data(), no)); }
 
     novaLog("canProcessSampleSize");
     { int can=0; int r=SEH_RUN(can = (h->proc->canProcessSampleSize(kSample32)==kResultOk)?1:0);
@@ -505,13 +512,24 @@ extern "C" void nova_vst3_process(NovaVst3* h, const float* inL, const float* in
     if(!h || !h->proc){ if(outL&&inL)memcpy(outL,inL,n*sizeof(float)); if(outR&&inR)memcpy(outR,inR,n*sizeof(float)); return; }
     if(n>h->maxBlock) n=h->maxBlock;
     const bool inst = h->isInstrument;   // instrumento: genera audio desde MIDI (no procesa entrada)
-    static thread_local std::vector<float> L,R,OL,OR;
-    if((int)L.size()<n){ L.resize(n); R.resize(n); OL.resize(n); OR.resize(n); }
-    for(int i=0;i<n;i++){ L[i]=(!inst&&inL)?inL[i]:0.f; R[i]=(!inst&&inR)?inR[i]:0.f; OL[i]=0.f; OR[i]=0.f; }
+    static thread_local std::vector<float> L,R;
+    if((int)L.size()<n){ L.resize(n); R.resize(n); }
+    for(int i=0;i<n;i++){ L[i]=(!inst&&inL)?inL[i]:0.f; R[i]=(!inst&&inR)?inR[i]:0.f; }
     float* ic[2]={L.data(),R.data()};
-    float* oc[2]={OL.data(),OR.data()};
     AudioBusBuffers ib; ib.numChannels=2; ib.silenceFlags=0; ib.channelBuffers32=ic;
-    AudioBusBuffers ob; ob.numChannels=2; ob.silenceFlags=0; ob.channelBuffers32=oc;
+    // --- buffers de salida para CADA bus del plugin (multisalida). El bus 0 es la salida principal
+    //     (va a la pista); los demás se guardan en h->busL/busR para rutearlos a otras pistas. ---
+    int nob = h->audioOut>0?h->audioOut:1; if(nob>64)nob=64;
+    if((int)h->busL.size()<nob){ h->busL.resize(nob); h->busR.resize(nob); }
+    static thread_local std::vector<AudioBusBuffers> obuf;
+    static thread_local std::vector<float*> ochans;   // 2 punteros por bus (L,R) contiguos
+    obuf.resize(nob); ochans.resize(nob*2);
+    for(int b=0;b<nob;b++){
+        if((int)h->busL[b].size()<n){ h->busL[b].resize(n); h->busR[b].resize(n); }
+        for(int i=0;i<n;i++){ h->busL[b][i]=0.f; h->busR[b][i]=0.f; }
+        ochans[b*2+0]=h->busL[b].data(); ochans[b*2+1]=h->busR[b].data();
+        obuf[b].numChannels=2; obuf[b].silenceFlags=0; obuf[b].channelBuffers32=&ochans[b*2];
+    }
     /* --- construir la lista de eventos MIDI de este bloque desde la cola de notas --- */
     h->elist.clear();
     {
@@ -532,7 +550,7 @@ extern "C" void nova_vst3_process(NovaVst3* h, const float* inL, const float* in
     // o el audio de la pista si es efecto. Un instrumento con entradas de audio (Kontakt)
     // recibe silencio en ellas y genera su sonido desde las notas.
     if(h->audioIn>0){ pd.numInputs=1; pd.inputs=&ib; } else { pd.numInputs=0; pd.inputs=nullptr; }
-    pd.numOutputs=1; pd.outputs=&ob;
+    pd.numOutputs=nob; pd.outputs=obuf.data();
     pd.inputParameterChanges=nullptr; pd.outputParameterChanges=nullptr;
     pd.inputEvents = h->elist.getEventCount()>0 ? (IEventList*)&h->elist : nullptr;
     pd.outputEvents=nullptr;
@@ -554,12 +572,32 @@ extern "C" void nova_vst3_process(NovaVst3* h, const float* inL, const float* in
     pd.processContext=&ctx;
     h->timeSamples += n;
     if(seh_proc(h->proc,&pd)!=1){            // el plugin petó al procesar: lo desactivo y paso el audio sin tocar
-        h->proc=nullptr;
+        h->proc=nullptr; h->lastN=0;
         if(outL&&inL)memcpy(outL,inL,n*sizeof(float)); if(outR&&inR)memcpy(outR,inR,n*sizeof(float)); return; }
-    for(int i=0;i<n;i++){ if(outL)outL[i]=OL[i]; if(outR)outR[i]=OR[i]; }
+    h->lastN=n;                               // los buses renderizados quedan en h->busL/busR (para ruteo)
+    for(int i=0;i<n;i++){ if(outL)outL[i]=h->busL[0][i]; if(outR)outR[i]=h->busR[0][i]; }   // bus 0 = salida principal -> pista
 }
 
 extern "C" const char* nova_vst3_name(NovaVst3* h){ return h? h->name.c_str():""; }
+
+/* ---- MULTISALIDA: nº de buses de salida, su nombre, y lectura del último bloque de un bus ----
+   Permite rutear cada salida del plugin (Kontakt/Maschine) a una pista de audio distinta. */
+extern "C" int nova_vst3_out_bus_count(NovaVst3* h){ return (h && h->audioOut>0)? h->audioOut:0; }
+extern "C" void nova_vst3_out_bus_name(NovaVst3* h, int bus, char* out, int cap){
+    if(!out||cap<=0) return; out[0]=0;
+    if(!h||!h->comp||bus<0||bus>=h->audioOut) return;
+    Steinberg::Vst::BusInfo bi;
+    if(h->comp->getBusInfo(kAudio, kOutput, bus, bi)==kResultOk) u16toU8(bi.name,out,cap);
+    if(out[0]==0) snprintf(out,cap,"Salida %d",bus+1);
+}
+/* Copia el último bloque renderizado del bus 'bus' en L/R (n muestras). Devuelve 1 si hubo señal. */
+extern "C" int nova_vst3_read_out_bus(NovaVst3* h, int bus, float* L, float* R, int n){
+    if(!h||bus<0||bus>=(int)h->busL.size()||h->lastN<=0){ return 0; }
+    int m=n<h->lastN?n:h->lastN;
+    for(int i=0;i<m;i++){ if(L)L[i]=h->busL[bus][i]; if(R)R[i]=h->busR[bus][i]; }
+    for(int i=m;i<n;i++){ if(L)L[i]=0.f; if(R)R[i]=0.f; }
+    return 1;
+}
 
 /* ---- GUI NATIVA del plugin (Kontakt, Komplete Kontrol, etc.) ----
    El plugin dibuja su propia ventana; el host solo le da una ventana CONTENEDORA (HWND en

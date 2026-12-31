@@ -14,6 +14,10 @@ void nova_vst3_process(NovaVst3* h, const float* inL, const float* inR,
 const char* nova_vst3_name(NovaVst3* h);
 void nova_vst3_close(NovaVst3* h);
 void nova_vst3_logline(const char* msg);   // escribe una línea en nova_plugin_log.txt
+/* Multisalida: buses de salida del plugin (para rutear a distintas pistas). */
+int  nova_vst3_out_bus_count(NovaVst3* h);
+void nova_vst3_out_bus_name(NovaVst3* h, int bus, char* out, int cap);
+int  nova_vst3_read_out_bus(NovaVst3* h, int bus, float* L, float* R, int n);
 /* Instrumentos VST3: encolar notas MIDI (teclado en vivo o secuenciador). */
 int  nova_vst3_is_instrument(NovaVst3* h);
 void nova_vst3_note_on(NovaVst3* h, int pitch, float vel, int chan);

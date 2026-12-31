@@ -5,6 +5,25 @@ Historial de cambios del proyecto. La descarga está siempre en
 
 ---
 
+## v5.50 / v5.51 — Ruteo MULTISALIDA: Kontakt/Maschine a varias pistas del DAW
+
+Cualquier plugin que exponga varias salidas (Kontakt, Maschine, etc.) puede ahora sacar sus sonidos
+a distintas pistas de audio del DAW.
+
+**v5.50 (base):** el host VST3 configura y **renderiza TODAS las salidas** del plugin (estéreo por
+bus), guarda cada bus y lo expone (`nova_vst3_out_bus_count/_name/_read_out_bus`). El bus 0 sigue
+siendo la salida principal de la pista; sin cambios para plugins de una sola salida.
+
+**v5.51 (ruteo + UI):**
+- En una pista de audio, clic en su **ENTRADA (Audio From)** → menú **"Recibir salida de instrumento →"**
+  con cada instrumento multisalida y sus buses (1, 2, 3…). Al elegir uno, esa pista reproduce esa
+  salida del instrumento.
+- Funciona con cualquier plugin que declare varias salidas, sin importar marca/fabricante.
+- El motor trae el bus elegido a la pista destino antes de sus propios efectos (coloca el
+  instrumento en una pista anterior para latencia cero).
+
+---
+
 ## v5.49 — Instrumento vs efecto por categoría VST3 (arregla Raum y otros efectos que quedaban mudos)
 
 Algunos efectos (p. ej. Raum) declaran bus de eventos MIDI, y desde v5.38 se trataban como

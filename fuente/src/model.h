@@ -91,6 +91,10 @@ QVector<QPair<QString,int>> novaRoutingTargets(int selfModelIdx);   // Master/re
 QString novaRouteSourceName(int selfModelIdx);                      // nombres de las pistas que rutean hacia ésta (de dónde viene el sonido)
 void novaSetTrackInputFrom(int destModelIdx, int srcModelIdx);     // "Audio From": elegir en la destino de qué pista viene el sonido (<0 = ninguna)
 QVector<QPair<QString,int>> novaInputTrackSources(int destModelIdx);// pistas que pueden ser fuente de 'dest' {nombre, modelIdx}
+// Ruteo MULTISALIDA (Kontakt/Maschine a varias pistas): definidas en main.cpp
+void novaSetTrackBusSource(int destMi, int srcMi, int busIdx);      // la destino recibe el bus 'busIdx' del instrumento de 'srcMi' (srcMi<0 = quitar)
+int  novaTrackOutBusCount(int modelIdx);                            // nº de buses de salida del instrumento de esa pista (0 si no hay)
+QString novaTrackOutBusName(int modelIdx, int busIdx);             // nombre del bus de salida
 void novaTrackSetMute(int modelIdx, bool on);                      // M/S/armar centralizados (modelo+motor+sincronía de vistas)
 void novaTrackSetSolo(int modelIdx, bool on);
 void novaTrackSetArm(int modelIdx, bool on);
@@ -198,6 +202,9 @@ struct Track {
     QString   outputDst="Master";        // SALIDA (Audio To) — texto mostrado
     int       outTarget=-1;              // destino: -1=auto(grupo/master), 0=Master, 1=Retorno A, 2=Retorno B, 10+g=Grupo g
     int       monitor=1;                  // 0=In  1=Auto  2=Off
+    // --- RUTEO MULTISALIDA: esta pista recibe una salida (bus) de un instrumento de otra pista ---
+    int       busSrcTrackMi=-1;           // índice de modelo de la pista del instrumento fuente (-1 = ninguno)
+    int       busSrcIdx=0;                // qué bus de salida del plugin se trae (0 = principal)
     int       tapPoint=0;                 // punto de toma del ruteo: 0=Post Mixer, 1=Pre FX, 2=Post FX
     bool      rackOn=false;               // RACK: procesar los plugins de la pista en cadenas PARALELAS
     double    sendA=0.0, sendB=0.0, sendC=0.0, sendD=0.0;   // ENVIOS A / B / C / D (0..1)

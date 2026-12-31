@@ -56,7 +56,7 @@ static QString novaBackendLabel(void){
     return QString::fromUtf8(nova_audio_backend());
 }
 
-static const char *NOVADAW_VERSION = "5.49";  // NovaDAW3, continua de la perdida v0.67
+static const char *NOVADAW_VERSION = "5.51";  // NovaDAW3, continua de la perdida v0.67
 NovaEngine *g_engine = nullptr;               // motor de audio en C (global, lo usa views.h)
 bool g_streamingOn = false;                   // streaming de clips desde disco: OFF por defecto
                                               // (el streaming daba reproducción MUDA; RAM suena bien).
@@ -496,6 +496,15 @@ static void poolCloseLeftovers(){   // cierra las que ya no están en el proyect
 // para que la PANTALLA del plugin controle la instancia que suena. Clave=(track<<16)|dev.
 inline QHash<quint32,NovaVst3*>& novaLiveVst3(){ static QHash<quint32,NovaVst3*> m; return m; }
 inline NovaVst3* novaLiveVst3At(int track,int dev){ return novaLiveVst3().value(((quint32)track<<16)|(quint32)(dev&0xffff), nullptr); }
+// Instrumento VST3 de una pista de modelo (el primero que haya), para el ruteo multisalida.
+inline NovaVst3* novaInstHandleForTrack(int mt){
+    for(int d=0; d<16; ++d){ NovaVst3* v=novaLiveVst3At(mt,d); if(v && nova_vst3_is_instrument(v)) return v; }
+    return nullptr;
+}
+// Nº de buses de salida del instrumento de una pista (>1 = multisalida tipo Kontakt/Maschine).
+int novaTrackOutBusCount(int mt){ NovaVst3* v=novaInstHandleForTrack(mt); return v? nova_vst3_out_bus_count(v):0; }
+QString novaTrackOutBusName(int mt, int busIdx){ NovaVst3* v=novaInstHandleForTrack(mt); if(!v) return QString("Salida %1").arg(busIdx+1);
+    char nm[128]; nova_vst3_out_bus_name(v, busIdx, nm, sizeof(nm)); QString s=QString::fromUtf8(nm); return s.isEmpty()?QString("Salida %1").arg(busIdx+1):s; }
 // Instrumento VST3 de la pista ARMADA al que va el teclado en vivo (y las notas dibujadas).
 #include <atomic>
 inline std::atomic<NovaVst3*>& novaLiveInstVst3(){ static std::atomic<NovaVst3*> p{nullptr}; return p; }
@@ -557,8 +566,10 @@ struct TrackFxCtx {
     int   scSrc[64];   // por pista de motor: índice de motor de la fuente de sidechain (-1 = ninguna)
     float scAmt[64];   // profundidad del ducking por sidechain
     int   rackOn[64];  // por pista de motor: 1 = procesar los plugins en cadenas PARALELAS (rack)
-    TrackFxCtx(){ for(int i=0;i<64;i++){ scSrc[i]=-1; scAmt[i]=0.0f; rackOn[i]=0; } }
-    void reset(){ for(int i=0;i<64;i++){ scSrc[i]=-1; scAmt[i]=0.0f; rackOn[i]=0; } }
+    int   busSrcTrk[64]; // RUTEO MULTISALIDA: pista de motor del instrumento fuente (-1 = ninguno)
+    int   busSrcIdx[64]; // qué bus de salida del instrumento se trae a esta pista
+    TrackFxCtx(){ for(int i=0;i<64;i++){ scSrc[i]=-1; scAmt[i]=0.0f; rackOn[i]=0; busSrcTrk[i]=-1; busSrcIdx[i]=0; } }
+    void reset(){ for(int i=0;i<64;i++){ scSrc[i]=-1; scAmt[i]=0.0f; rackOn[i]=0; busSrcTrk[i]=-1; busSrcIdx[i]=0; } }
 };
 // Hook por GRUPO: pasa el audio del bus de grupo por sus plugins (CLAP o VST3).
 static void groupFxCb(void* ud, int g, float* st, int n, int sr){
@@ -577,6 +588,18 @@ static void groupFxCb(void* ud, int g, float* st, int n, int sr){
 // Hook por pista: 1) procesa plugins CLAP/VST3, 2) aplica sidechain (duck por el nivel de la fuente).
 static void trackFxCb(void* ud, int track, float* st, int n, int sr){
     (void)sr; auto* ctx=(TrackFxCtx*)ud; if(!ctx) return;
+    // --- RUTEO MULTISALIDA: si esta pista recibe un bus de un instrumento de otra pista, lo trae
+    //     a su buffer ANTES de sus propios efectos. La pista fuente debe ir antes en el orden. ---
+    if(ctx->claps && track>=0 && track<64 && ctx->busSrcTrk[track]>=0){
+        int se=ctx->busSrcTrk[track];
+        if(se>=0 && se<ctx->claps->size()){
+            NovaVst3* src=nullptr;
+            for(const LoadedPlugin& p:(*ctx->claps)[se]) if(p.vst && nova_vst3_is_instrument(p.vst)){ src=p.vst; break; }
+            if(src){ static thread_local float bl[8192],br[8192]; int nn=n>8192?8192:n;
+                if(nova_vst3_read_out_bus(src, ctx->busSrcIdx[track], bl, br, nn))
+                    for(int i=0;i<nn;i++){ st[i*2]=bl[i]; st[i*2+1]=br[i]; } }
+        }
+    }
     if(ctx->claps && track>=0 && track<ctx->claps->size()){
         const QVector<LoadedPlugin>& chain=(*ctx->claps)[track];
         if(!chain.isEmpty()){
@@ -723,6 +746,18 @@ void novaSetTrackInputFrom(int destModelIdx, int srcModelIdx){
     QTimer::singleShot(0, []{ if(MixerView::instance) MixerView::instance->rebuild();
         if(DevicesView::instance) DevicesView::instance->refresh();
         if(g_arranger) g_arranger->update(); });
+}
+// --- RUTEO MULTISALIDA: la pista destino recibe un bus de salida de un instrumento de otra pista ---
+void novaSetTrackBusSource(int destMi, int srcMi, int busIdx){
+    if(!g_proj) return; Project* P=(Project*)g_proj;
+    if(destMi<0||destMi>=P->tracks.size()) return;
+    Track& d=P->tracks[destMi];
+    if(srcMi<0){ d.busSrcTrackMi=-1; d.busSrcIdx=0; d.inputSrc=QStringLiteral("Sin entrada"); novaStatus("Ruteo de salida quitado"); }
+    else { d.busSrcTrackMi=srcMi; d.busSrcIdx=qMax(0,busIdx);
+        d.inputSrc=QString("%1 · salida %2").arg(srcMi>=0&&srcMi<P->tracks.size()?P->tracks[srcMi].name:QString("Instr")).arg(busIdx+1);
+        novaStatus(QString("«%1» ← salida %2 de «%3»").arg(d.name).arg(busIdx+1).arg(P->tracks[srcMi].name)); }
+    novaClipEdited();   // marca para reconstruir el motor y aplicar el ruteo
+    QTimer::singleShot(0, []{ if(MixerView::instance) MixerView::instance->rebuild(); if(g_arranger) g_arranger->update(); });
 }
 // --- Estado M/S/Armar centralizado: actualiza modelo + motor y SINCRONIZA ambas vistas
 //     (mezclador y pistas del arreglo) para que sus botones estén siempre igual. ---
@@ -3205,6 +3240,9 @@ static void buildFromProject(NovaEngine* e, const Project& P, PluginChains* clap
             }
         }
         if(fxctx && tr<64) fxctx->rackOn[tr] = t.rackOn?1:0;   // RACK: plugins en paralelo si está activo
+        // RUTEO MULTISALIDA: esta pista recibe un bus de un instrumento de otra pista
+        if(fxctx && tr<64 && t.busSrcTrackMi>=0 && t.busSrcTrackMi<m2e.size() && m2e[t.busSrcTrackMi]>=0){
+            fxctx->busSrcTrk[tr]=m2e[t.busSrcTrackMi]; fxctx->busSrcIdx[tr]=t.busSrcIdx; }
         if(claps) claps->push_back(chain);            // alineado al indice de pista del motor
         voice++;
     }
@@ -3306,7 +3344,7 @@ extern "C" int nova_sampler_load(const char* dir);
 int main(int argc, char **argv) {
     QApplication app(argc, argv);
     nova_vst3_logline("=========================================");
-    nova_vst3_logline("NovaDAW3 ARRANCADO  v" "5.49");
+    nova_vst3_logline("NovaDAW3 ARRANCADO  v" "5.51");
     if (qEnvironmentVariableIsSet("NOVA_LIGHT")) novaLight()=true;
     // Cargar el banco de muestras del bajo realista (junto al .exe: samples/bass).
     { QString sd=QCoreApplication::applicationDirPath()+"/samples/bass";

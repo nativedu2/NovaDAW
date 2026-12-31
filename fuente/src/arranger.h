@@ -938,9 +938,21 @@ protected:
                             { QAction*none=sm->addAction(QStringLiteral("(ninguna)")); none->setData(QStringLiteral("from:-1")); }
                             for(const auto& pr: srcs){ QAction*a=sm->addAction(pr.first);
                                 a->setData(QStringLiteral("from:")+QString::number(pr.second)); } }
+                        // --- RUTEO MULTISALIDA: recibir una SALIDA (bus) de un instrumento de otra pista ---
+                        { QMenu* bm=nullptr;
+                          for(int i2=0;i2<P->tracks.size();++i2){ if(i2==i) continue;
+                              int nb=novaTrackOutBusCount(i2); if(nb<=1) continue;   // solo instrumentos multisalida
+                              if(!bm){ m.addSeparator(); bm=m.addMenu(QStringLiteral("Recibir salida de instrumento \u2192")); }
+                              QMenu* im=bm->addMenu(P->tracks[i2].name);
+                              for(int b=0;b<nb;b++){ QAction*a=im->addAction(QString("%1 \u2014 %2").arg(b+1).arg(novaTrackOutBusName(i2,b)));
+                                  a->setCheckable(true); a->setChecked(t.busSrcTrackMi==i2 && t.busSrcIdx==b);
+                                  a->setData(QStringLiteral("bus:")+QString::number(i2)+":"+QString::number(b)); } }
+                          if(bm){ QAction*none=bm->addAction(QStringLiteral("(quitar ruteo de salida)")); none->setData(QStringLiteral("bus:-1:0")); }
+                        }
                         QAction*a=m.exec(e->globalPos());
                         if(a){ QString d=a->data().toString();
                             if(d.startsWith("from:")) novaSetTrackInputFrom(i, d.mid(5).toInt());
+                            else if(d.startsWith("bus:")){ QStringList ps=d.mid(4).split(':'); if(ps.size()==2) novaSetTrackBusSource(i, ps[0].toInt(), ps[1].toInt()); }
                             else { t.inputSrc=a->text(); update(); } } return; }
                     if (!ret && hdOutRect(i).contains(e->pos())){                                                 // SALIDA (Audio To)
                         QMenu m; auto tgts=novaRoutingTargets(i);
