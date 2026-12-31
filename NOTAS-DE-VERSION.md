@@ -5,6 +5,25 @@ Historial de cambios del proyecto. La descarga está siempre en
 
 ---
 
+## v5.40 — Editor MIDI: loop con los mismos gráficos del audio + repetir al arrastrar; barras de progreso
+
+**Loop del editor MIDI idéntico al de audio:**
+- Mismos gráficos que el editor de audio: sombreado de lo que queda fuera del tramo, tinte del
+  tramo, asas con pastilla + grip + triángulo, y etiqueta de pulsos.
+- Las **dos asas (tiradores) salen juntas en el CENTRO** del clip: se tira de una hacia la izquierda
+  y de la otra hacia la derecha para abrir el bucle.
+- Las asas ocupan **toda la altura visible** del editor (a lo alto de lo que se ve) y se pueden
+  agarrar en cualquier punto de su altura, no solo en la regla.
+- **Arrastrar el clip en el arreglo estando en modo loop repite la secuencia de notas**: el tramo
+  [A,B] es la unidad y se repite para llenar la nueva longitud al alargar el clip (estilo Ableton).
+
+**Barras de progreso en los procesos de carga:**
+- Barra de progreso global en la barra de estado para: reconstrucción del motor / carga de plugins
+  (muestra el nombre del plugin que se está cargando, p. ej. Kontakt), exportación de audio (con %),
+  congelar/aplanar pista (con %), abrir proyecto e importar audio.
+
+---
+
 ## v5.39 — ARREGLO: loop y recorte del editor MIDI (asas visibles, bucle real, recorte al tramo)
 
 Los botones **Loop** y **Recortar al tramo** de la barra del editor solo los reclamaba el editor de

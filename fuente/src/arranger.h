@@ -1219,9 +1219,12 @@ protected:
             rulerDrag=false; update(); return; }
         if (boxing){ boxing=false; update(); return; }
         if (fadeInDrag||fadeOutDrag){ fadeInDrag=fadeOutDrag=false; update(); return; }
-        if (clipResize){ clipResize=false; autoCrossfades(); return; }
-        if (clipResizeL){ clipResizeL=false; autoCrossfades(); return; }
-        if (clipDrag){ clipDrag=false; autoCrossfades(); return; }
+        if (clipResize){ clipResize=false; autoCrossfades();
+            if(onCompChanged) onCompChanged(); return; }   // re-aplana (clip MIDI en bucle repite al alargar)
+        if (clipResizeL){ clipResizeL=false; autoCrossfades();
+            if(onCompChanged) onCompChanged(); return; }
+        if (clipDrag){ clipDrag=false; autoCrossfades();
+            if(onCompChanged) onCompChanged(); return; }
         if (apTrack>=0){ apTrack=apIdx=-1; update(); return; }
         if (dragging) {
             double a=qMin(dragA,dragB), b=qMax(dragA,dragB);

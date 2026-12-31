@@ -9,6 +9,15 @@
 // Estado global para mostrar mensajes en la barra (lo fija MainWindow).
 inline std::function<void(QString)>& novaStatusFn(){ static std::function<void(QString)> f; return f; }
 inline void novaStatus(const QString&s){ if(novaStatusFn()) novaStatusFn()(s); }
+// --- BARRA DE PROGRESO GLOBAL (procesos de carga) ---
+// La MainWindow registra la función real (QProgressBar en la barra de estado). El valor pct:
+//   -1 = comienzo/indeterminado (barra "latiendo"),  0..100 = porcentaje,  -2 = fin (ocultar).
+inline std::function<void(QString,int)>& novaProgFn(){ static std::function<void(QString,int)> f; return f; }
+inline void novaProgressBegin(const QString& title){ if(novaProgFn()) novaProgFn()(title,-1); }
+inline void novaProgressSet(const QString& msg,int pct){ if(novaProgFn()) novaProgFn()(msg,pct); }
+inline void novaProgressEnd(){ if(novaProgFn()) novaProgFn()(QString(),-2); }
+// RAII: muestra el progreso durante una operación y lo oculta al salir del ámbito.
+struct NovaProgressScope { NovaProgressScope(const QString& t){ novaProgressBegin(t); } ~NovaProgressScope(){ novaProgressEnd(); } };
 // hook global de acciones del editor (normalizar, loop, warp, etc.); lo fija MainWindow
 inline std::function<void(QString)>& novaEditFn(){ static std::function<void(QString)> f; return f; }
 inline void novaEdit(const QString&id){ if(novaEditFn()) novaEditFn()(id); else novaStatus("Selecciona un clip primero"); }

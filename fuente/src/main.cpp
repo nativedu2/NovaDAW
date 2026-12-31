@@ -56,7 +56,7 @@ static QString novaBackendLabel(void){
     return QString::fromUtf8(nova_audio_backend());
 }
 
-static const char *NOVADAW_VERSION = "5.39";  // NovaDAW3, continua de la perdida v0.67
+static const char *NOVADAW_VERSION = "5.40";  // NovaDAW3, continua de la perdida v0.67
 NovaEngine *g_engine = nullptr;               // motor de audio en C (global, lo usa views.h)
 bool g_streamingOn = false;                   // streaming de clips desde disco: OFF por defecto
                                               // (el streaming daba reproducción MUDA; RAM suena bien).
@@ -1383,6 +1383,7 @@ private:
     // Reconstruye el motor desde el arreglo actual (para que suene lo que ves).
     // nova_audio_stop() une el hilo de audio, asi que destruir/crear es seguro.
     void rebuildEngineFromProject(){
+        NovaProgressScope _prog("Reconstruyendo motor\u2026");   // barra de progreso durante la recarga de plugins
         bool wasPlaying = m_tr && m_tr->playing;
         double keepBeat = g_engine ? nova_get_pos_beat(g_engine) : 0.0;   // PRESERVA la posición (barra amarilla)
         novaOutStop();
@@ -1420,6 +1421,7 @@ public:
     // con el audio de las tomas recopilado al lado (como la carpeta de proyecto de Live).
     // Importa un WAV como clip de audio real en una pista (la seleccionada o una nueva).
     void importAudio(const QString& path){
+        NovaProgressScope _prog(QString("Importando audio: %1").arg(QFileInfo(path).fileName()));
         int fr=0,ch=0,rate=0; float* d=nova_load_wav(path.toLocal8Bit().constData(),&fr,&ch,&rate);
         if(!d || fr<=0){ if(d)free(d); statusBar()->showMessage("No se pudo leer el audio (por ahora solo WAV): "+QFileInfo(path).fileName(),5000); return; }
         int cc=ch>0?ch:1; int rr=rate>0?rate:48000;
@@ -1856,7 +1858,9 @@ private:
         if(!mix){ nova_destroy(e); freeClaps(claps); freeClaps(gclaps);
             statusBar()->showMessage("No hay memoria suficiente para aplanar la pista",5000); return false; }
         nova_set_pos_beat(e,0); nova_play(e);
-        for(qint64 d=0;d<frames;){ int n=(d+1024<=frames)?1024:(int)(frames-d); nova_render(e,mix+(size_t)d*2,n); d+=n; }
+        qint64 _pstep=qMax((qint64)1,frames/50);
+        for(qint64 d=0;d<frames;){ int n=(d+1024<=frames)?1024:(int)(frames-d); nova_render(e,mix+(size_t)d*2,n); d+=n;
+            if((d % _pstep) < 1024) novaProgressSet(QString(), (int)(100*d/frames)); }
         outPcm.resize((int)(frames*2)); for(qint64 i=0;i<frames*2;i++) outPcm[(int)i]=mix[i];
         lenBeats=endBeat; free(mix); nova_destroy(e); freeClaps(claps); freeClaps(gclaps); return true;
     }
@@ -1864,7 +1868,7 @@ private:
         if(modelIdx<0||modelIdx>=proj.tracks.size()) return;
         Track& t=proj.tracks[modelIdx];
         if(t.isGroup){ statusBar()->showMessage("No se puede congelar un grupo",3000); return; }
-        statusBar()->showMessage(flatten?"Aplanando pista\u2026":"Congelando pista\u2026",0); QApplication::processEvents();
+        NovaProgressScope _prog(flatten?"Aplanando pista\u2026":"Congelando pista\u2026");
         QVector<float> pcm; double lenB=8;
         if(!renderTrackPcm(modelIdx,pcm,lenB) || pcm.isEmpty()){ statusBar()->showMessage("No se pudo renderizar la pista",3500); return; }
         pushUndo();
@@ -2192,6 +2196,25 @@ public:
         QMenuBar *mb=menuBar();
         auto stat=[this](const QString&s){ statusBar()->showMessage(s,3000); };
         novaStatusFn()=[this](QString s){ statusBar()->showMessage(s,2500); };   // feedback global
+        // --- barra de progreso global en la barra de estado (procesos de carga) ---
+        {
+            QWidget* pw=new QWidget; QHBoxLayout* pl=new QHBoxLayout(pw); pl->setContentsMargins(0,0,0,0); pl->setSpacing(6);
+            QLabel* plbl=new QLabel; plbl->setStyleSheet("color:#dcdce0;");
+            QProgressBar* pbar=new QProgressBar; pbar->setFixedSize(180,12); pbar->setTextVisible(false);
+            pbar->setStyleSheet("QProgressBar{background:#111;border:1px solid #333;border-radius:3px;}QProgressBar::chunk{background:#4a9eff;border-radius:3px;}");
+            pl->addWidget(plbl); pl->addWidget(pbar); pw->hide();
+            statusBar()->addPermanentWidget(pw);
+            novaProgFn()=[this,pw,plbl,pbar](QString msg,int pct){
+                if(pct==-2){ pw->hide(); statusBar()->clearMessage(); }   // fin
+                else {
+                    if(!msg.isEmpty()) plbl->setText(msg);
+                    if(pct<0){ pbar->setRange(0,0); }                      // indeterminado ("latiendo")
+                    else { pbar->setRange(0,100); pbar->setValue(qBound(0,pct,100)); }
+                    pw->show();
+                }
+                QApplication::processEvents(QEventLoop::ExcludeUserInputEvents);  // repinta aunque la operación bloquee
+            };
+        }
         // despachador de acciones del editor (botones de la barra del editor)
         novaEditFn()=[this](QString id){
             if(!g_arranger){ statusBar()->showMessage("Abre un proyecto primero",2500); return; }
@@ -2282,6 +2305,7 @@ public:
         arch->addAction("Abrir proyecto...\tCtrl+O", [this](){
             QString p=QFileDialog::getOpenFileName(this,"Abrir proyecto","","NovaDAW (*.ndaw);;Todos (*.*)");
             if(p.isEmpty())return;
+            NovaProgressScope _prog("Abriendo proyecto\u2026");
             if(openProjectFrom(p)){ dirty=false; statusBar()->showMessage("Proyecto abierto: "+p,4000); }
             else QMessageBox::warning(this,"Abrir proyecto","No se pudo leer el archivo:\n"+p+"\n\nNo contiene pistas en un formato reconocido. Tu proyecto actual no se ha modificado."); });
         auto doSave=[this](){ QString p=QFileDialog::getSaveFileName(this,"Guardar proyecto",(m_projPath.isEmpty()? proj.name+".ndaw" : m_projPath),"NovaDAW (*.ndaw)");
@@ -2936,7 +2960,8 @@ static void buildFromProject(NovaEngine* e, const Project& P, PluginChains* clap
                         if(h){ LoadedPlugin lp; lp.clap=h; lp.path=d.pluginPath; gchain.push_back(lp);} }
                     else { NovaVst3* v=nullptr; bool reused=false; LoadedPlugin pooled;
                         if(gMain && poolTake(d.pluginPath, false, pooled)){ v=pooled.vst; reused=true; }
-                        if(!v) v=nova_vst3_open(d.pluginPath.toLocal8Bit().constData(), esr, 8192);
+                        if(!v){ if(gMain) novaProgressSet(QString("Cargando plugin: %1").arg(QFileInfo(d.pluginPath).fileName()), -1);
+                                v=nova_vst3_open(d.pluginPath.toLocal8Bit().constData(), esr, 8192); }
                         if(v){ LoadedPlugin lp; lp.vst=v; lp.path=d.pluginPath; gchain.push_back(lp);
                             if(!reused) for(int pi=0;pi<d.params.size();++pi) nova_vst3_param_set(v, pi, d.params[pi].norm); } } }
             } }
@@ -3108,7 +3133,8 @@ static void buildFromProject(NovaEngine* e, const Project& P, PluginChains* clap
                     else {
                         NovaVst3* v=nullptr; bool reused=false; LoadedPlugin pooled;
                         if(mainBuild && poolTake(d.pluginPath, false, pooled)){ v=pooled.vst; reused=true; }  // reutilizar (conserva Kontakt)
-                        if(!v) v=nova_vst3_open(d.pluginPath.toLocal8Bit().constData(), esr, 8192);
+                        if(!v){ if(mainBuild) novaProgressSet(QString("Cargando plugin: %1").arg(QFileInfo(d.pluginPath).fileName()), -1);
+                                v=nova_vst3_open(d.pluginPath.toLocal8Bit().constData(), esr, 8192); }
                         if(v){ LoadedPlugin lp; lp.vst=v; lp.chain=qBound(0,d.chain,3); lp.path=d.pluginPath; chain.push_back(lp);
                             if(mainBuild){
                                 novaLiveVst3().insert(((quint32)mti<<16)|(quint32)(di&0xffff), v);
@@ -3121,12 +3147,32 @@ static void buildFromProject(NovaEngine* e, const Project& P, PluginChains* clap
                                 if(nova_vst3_is_instrument(v)){
                                     NovaInstSched sch; sch.v=v;
                                     for(const Clip& cl : t.clips){
-                                        for(const ClipNote& nt : cl.notes){
-                                            double b0 = cl.startBeat + nt.start;
-                                            double b1 = b0 + (nt.len>0? nt.len : 0.25);
-                                            float vv = qBound(0, nt.vel, 127)/127.0f;
-                                            sch.evs.push_back({b0, nt.pitch, vv, 1});
-                                            sch.evs.push_back({b1, nt.pitch, 0.0f, 0});
+                                        // CLIP EN BUCLE (modo Ableton): la unidad [loopA,loopB] se repite
+                                        // para llenar la longitud del clip (lenBeat) al arrastrarlo en el arreglo.
+                                        if(cl.loopOn && cl.loopUnitBeats>0.001 && cl.loopB>cl.loopA){
+                                            double unit=cl.loopUnitBeats, regA=cl.loopA;
+                                            double total=qMax(unit, cl.lenBeat);
+                                            for(double off=0; off<total-1e-6; off+=unit){
+                                                for(const ClipNote& nt : cl.notes){
+                                                    double ns=nt.start-regA;              // relativo al inicio de la unidad
+                                                    if(ns<-1e-6 || ns>=unit-1e-9) continue;  // fuera de la unidad
+                                                    double b0=cl.startBeat+off+ns;
+                                                    if(off+ns>=total-1e-6) continue;      // no desbordar la longitud del clip
+                                                    double nl=(nt.len>0?nt.len:0.25); if(ns+nl>unit) nl=unit-ns;  // recorta a la unidad
+                                                    double b1=b0+qMax(0.03,nl);
+                                                    float vv=qBound(0,nt.vel,127)/127.0f;
+                                                    sch.evs.push_back({b0, nt.pitch, vv, 1});
+                                                    sch.evs.push_back({b1, nt.pitch, 0.0f, 0});
+                                                }
+                                            }
+                                        } else {
+                                            for(const ClipNote& nt : cl.notes){
+                                                double b0 = cl.startBeat + nt.start;
+                                                double b1 = b0 + (nt.len>0? nt.len : 0.25);
+                                                float vv = qBound(0, nt.vel, 127)/127.0f;
+                                                sch.evs.push_back({b0, nt.pitch, vv, 1});
+                                                sch.evs.push_back({b1, nt.pitch, 0.0f, 0});
+                                            }
                                         }
                                     }
                                     std::sort(sch.evs.begin(), sch.evs.end(),
@@ -3241,7 +3287,10 @@ static bool exportWavRange(const char* path, double startBeat, double endBeat, b
     if(frames<1) frames=48000;
     float *mix=(float*)malloc(sizeof(float)*frames*2);
     nova_set_pos_beat(ex,startBeat); nova_play(ex);
-    for(int d=0;d<frames;){ int n=(d+1024<=frames)?1024:frames-d; nova_render(ex,mix+d*2,n); d+=n; }
+    NovaProgressScope _prog("Exportando audio\u2026");
+    int _pstep=qMax(1,frames/50);   // ~50 actualizaciones de la barra
+    for(int d=0;d<frames;){ int n=(d+1024<=frames)?1024:frames-d; nova_render(ex,mix+d*2,n); d+=n;
+        if((d % _pstep) < 1024) novaProgressSet("Exportando audio\u2026", (int)(100.0*d/frames)); }
     if(normalize){                                   // pico -> -0.3 dBFS (0.966) si hay senal util
         float pk=1e-9f; long N=(long)frames*2;
         for(long i=0;i<N;++i){ float a=fabsf(mix[i]); if(a>pk)pk=a; }
@@ -3257,7 +3306,7 @@ extern "C" int nova_sampler_load(const char* dir);
 int main(int argc, char **argv) {
     QApplication app(argc, argv);
     nova_vst3_logline("=========================================");
-    nova_vst3_logline("NovaDAW3 ARRANCADO  v" "5.39");
+    nova_vst3_logline("NovaDAW3 ARRANCADO  v" "5.40");
     if (qEnvironmentVariableIsSet("NOVA_LIGHT")) novaLight()=true;
     // Cargar el banco de muestras del bajo realista (junto al .exe: samples/bass).
     { QString sd=QCoreApplication::applicationDirPath()+"/samples/bass";

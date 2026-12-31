@@ -1922,12 +1922,16 @@ public:
     void loadFrom(Clip* c){
         notes.clear();
         m_clipStart = c? c->startBeat : 0.0;   // posición del clip en la canción (para el loop)
-        m_clipLen   = c? qMax(0.25, c->lenBeat) : 4.0;   // extensión total del clip (tope de las asas)
         if(c){ for(const ClipNote& m : c->notes){ N n; n.pitch=m.pitch; n.start=m.start; n.len=m.len; n.vel=m.vel; n.bend=m.bend; notes.push_back(n); } }
-        // Restaura el tramo de loop guardado en el clip (loopA/loopB se guardan como 0..1 del clip);
-        // por defecto las DOS asas van a los extremos (todo el clip) para que se vean y se puedan tirar.
-        if(c && c->loopA>=0 && c->loopB>c->loopA){ loopA=c->loopA*m_clipLen; loopB=c->loopB*m_clipLen; }
-        else { loopA=0.0; loopB=m_clipLen; }
+        // Extensión total mostrada (tope de las asas): el mayor de la longitud del clip y el final
+        // de la última nota, para que el editor muestre todo el patrón aunque el clip esté en bucle.
+        double maxEnd=0; for(const N&n:notes) maxEnd=qMax(maxEnd,n.start+n.len);
+        m_clipLen = qMax(qMax(0.25, c?c->lenBeat:4.0), maxEnd);
+        // Restaura el tramo de loop guardado en el clip (en BEATS). Si no hay ninguno guardado, las
+        // DOS asas salen juntas en el CENTRO del clip: se tira de una hacia la izquierda y de la
+        // otra hacia la derecha para abrir el bucle (como pidió el usuario).
+        if(c && c->loopA>=0 && c->loopB>c->loopA){ loopA=c->loopA; loopB=c->loopB; }
+        else { double ctr=m_clipLen*0.5, half=qMax(0.5, m_clipLen*0.125); loopA=qMax(0.0,ctr-half); loopB=qMin(m_clipLen,ctr+half); }
         loopOn = c? c->loopOn : false;
         registerEditorFns();   // al abrir un clip MIDI, el editor MIDI reclama los botones Loop/Recortar de la barra
         update(); scrollToContent();
@@ -1940,28 +1944,33 @@ public:
         novaEditorLoopAllFn()= [this]{ loopA=0.0; loopB=m_clipLen; persistLoopToClip(); applyLoopToTransport(); update();
             novaStatus("Tramo = todo el clip \u00B7 arrastra las asas (izq/der) para elegir el bucle"); };
     }
-    // Guarda el tramo [loopA,loopB] en el clip como 0..1 (sobrevive al proyecto).
+    // Guarda el tramo [loopA,loopB] en el clip (en BEATS) y la unidad de bucle (su longitud).
     void persistLoopToClip(){
         if(Clip* c=novaMidiClip()){
-            double L=qMax(0.25,m_clipLen);
-            if(loopB>loopA && (loopA>1e-4 || loopB<L-1e-4)){ c->loopA=loopA/L; c->loopB=loopB/L; }
+            if(loopB>loopA){ c->loopA=loopA; c->loopB=loopB; c->loopUnitBeats=loopB-loopA; }
             else { c->loopA=c->loopB=-1; }
             c->loopOn=loopOn;
         }
     }
-    // Activa/desactiva el BUCLE del tramo elegido: el transporte repite [loopA,loopB] y suena en bucle.
+    // Activa/desactiva el BUCLE del tramo elegido (igual que el editor de audio):
+    //  - el transporte repite [loopA,loopB] para oírlo en bucle;
+    //  - el clip queda en MODO BUCLE: su unidad es ese tramo, y al ARRASTRAR el clip en el arreglo
+    //    la sucesión de notas de ese tramo se repite para llenar la nueva longitud.
     void toggleLoop(){
         if(!g_engine){ novaStatus("No hay motor de audio"); return; }
-        if(!(loopB>loopA)){ loopA=0; loopB=qMax(0.25,m_clipLen); }
+        if(!(loopB>loopA)){ double ctr=m_clipLen*0.5, half=qMax(0.5,m_clipLen*0.125); loopA=qMax(0.0,ctr-half); loopB=qMin(m_clipLen,ctr+half); }
         loopOn=!loopOn;
+        Clip* c=novaMidiClip();
         if(loopOn){
             nova_set_loop(g_engine, m_clipStart+loopA, m_clipStart+loopB, 1);
             nova_set_pos_beat(g_engine, m_clipStart+loopA);
-            persistLoopToClip();
-            novaStatus(QString("Bucle MIDI ON \u00B7 [%1 \u2013 %2] pulsos \u00B7 se repite al reproducir").arg(loopA,0,'f',2).arg(loopB,0,'f',2));
+            if(c){ c->loopOn=true; c->loopA=loopA; c->loopB=loopB; c->loopUnitBeats=loopB-loopA; c->fitStretch=false; }
+            novaClipEdited();   // reconstruye el motor con el clip en bucle (se repite al arrastrar)
+            novaStatus(QString("Bucle MIDI ON \u00B7 unidad [%1 \u2013 %2] pulsos \u00B7 arrastra el clip en el arreglo para repetir la secuencia").arg(loopA,0,'f',2).arg(loopB,0,'f',2));
         } else {
             nova_set_loop(g_engine,0,0,0);
-            persistLoopToClip();
+            if(c){ c->loopOn=false; }
+            novaClipEdited();
             novaStatus("Bucle MIDI OFF");
         }
         update();
@@ -2005,6 +2014,17 @@ public:
         sa->verticalScrollBar()->setValue(qMax(0, y - vh/2));
     }
     void showEvent(QShowEvent*e) override { QWidget::showEvent(e); registerEditorFns(); scrollToContent(); }
+    // Rango vertical (en coords del widget) de lo que se VE ahora mismo en el editor, para que las
+    // asas del bucle se dibujen a lo alto de lo visible aunque el teclado sea más alto que la ventana.
+    void visibleYBand(int& y0, int& y1) const {
+        y0=RULER; y1=RULER+rows()*noteH();
+        QWidget* w=parentWidget();
+        while(w && !qobject_cast<const QAbstractScrollArea*>(w)) w=w->parentWidget();
+        if(const QAbstractScrollArea* sa=qobject_cast<const QAbstractScrollArea*>(w)){
+            int sy=sa->verticalScrollBar()->value(); int vh=sa->viewport()->height();
+            y0=qMax(RULER, sy); y1=qMin(RULER+rows()*noteH(), sy+vh);
+        }
+    }
     // Aplica el loop del piano roll al transporte (mapea beats del clip a beats de canción).
     void applyLoopToTransport(){
         if(!g_engine) return;
@@ -2151,26 +2171,46 @@ public:
             if(isBar){ g.setPen(L?QColor(0x30,0x30,0x38):QColor(0xc0,0xc0,0xc8));
                        g.drawText(x+2, RULER-5, QString::number(b/bar+1)); }   // nº de compás (1,2,3…)
           } }
-        // --- TRAMO/LOOP en la regla (igual que el editor de audio) ---
-        // Las DOS asas (tiras) se ven SIEMPRE, aunque el loop esté apagado, para poder tirar de
-        // ellas desde los extremos hacia el centro y elegir el tramo; con el loop activo, además,
-        // se sombrea la región que se repetirá.
+        // --- REGIÓN DE RECORTE / LOOP del editor (EXACTAMENTE igual que el editor de audio) ---
+        // Las DOS asas se ven SIEMPRE, aunque el loop esté apagado, para tirar de ellas hacia el
+        // centro y elegir el tramo. Mismos gráficos que el editor de audio: sombreado de lo que
+        // queda fuera, tinte del tramo, asas con pastilla + grip + triángulo, y etiqueta de pulsos.
         if(loopB>loopA){
             int xa=keyW+int(loopA*pxPerBeat), xb=keyW+int(loopB*pxPerBeat);
-            if(loopOn){
-                g.fillRect(QRect(xa,0,qMax(1,xb-xa),RULER), QColor(0x4a,0xa8,0xff,120));
-                g.fillRect(QRect(xa,0,qMax(1,xb-xa),H), QColor(0x4a,0xa8,0xff,22));
-            } else {
-                g.fillRect(QRect(xa,0,qMax(1,xb-xa),RULER), QColor(0x4a,0xa8,0xff,55));
-            }
-            QColor lc = loopOn? QColor(0x4a,0xa8,0xff) : QColor(0x6c,0x72,0x7a);
-            g.setPen(QPen(lc,1)); g.drawLine(xa,0,xa,H); g.drawLine(xb,0,xb,H);
-            // asas (tiras) arrastrables en los bordes: barra vertical gruesa + agarre grande
-            g.setBrush(lc); g.setPen(Qt::NoPen);
-            g.drawRect(QRect(xa-3,0,6,RULER)); g.drawRect(QRect(xb-3,0,6,RULER));
-            // pequeño tirador central en cada asa, para que se vea que se agarra
-            g.setBrush(QColor(0xff,0xff,0xff,200));
-            g.drawRect(QRect(xa-1,RULER/2-4,2,8)); g.drawRect(QRect(xb-1,RULER/2-4,2,8));
+            int W=width();
+            QColor lc = loopOn? QColor(0x3a,0xc8,0x84) : QColor(0x4a,0x9e,0xff);
+            // oscurece lo que queda FUERA del tramo (lo que se recortaría)
+            if(xa>keyW) g.fillRect(keyW,RULER,xa-keyW,H-RULER, QColor(0,0,0,120));
+            if(xb<W)    g.fillRect(xb,RULER,W-xb,H-RULER, QColor(0,0,0,120));
+            // tinte suave dentro del tramo
+            g.fillRect(xa,RULER,qMax(1,xb-xa),H-RULER, QColor(lc.red(),lc.green(),lc.blue(),26));
+            // líneas de borde
+            g.setPen(QPen(lc,2)); g.drawLine(xa,RULER,xa,H); g.drawLine(xb,RULER,xb,H);
+            // ASAS (tiradores): tira vertical A LO ALTO de lo que se ve, con grip, en cada extremo.
+            int vy0, vy1; visibleYBand(vy0,vy1); if(vy1<=vy0){ vy0=RULER; vy1=H; }
+            auto drawHandle=[&](int x,bool left,bool hot){
+                int hw=9, y0=vy0+4, hh=qMax(40, vy1-vy0-8);   // ocupa casi toda la altura visible
+                QColor hc = hot? lc.lighter(130) : lc;
+                g.setBrush(hc); g.setPen(Qt::NoPen);
+                int bx = left? x : x-hw;                     // la tira "mira" hacia dentro
+                QPainterPath pth; pth.addRoundedRect(QRectF(bx,y0,hw,hh),3,3); g.drawPath(pth);
+                // rayitas de grip repartidas a lo alto
+                g.setPen(QPen(QColor(0x10,0x18,0x14,200),1));
+                for(int gy=y0+10; gy<=y0+hh-10; gy+=14){ g.drawLine(bx+hw/2-1,gy,bx+hw/2-1,gy+8); g.drawLine(bx+hw/2+1,gy,bx+hw/2+1,gy+8); }
+                // triángulo del sentido de arrastre, centrado verticalmente en lo visible
+                g.setBrush(QColor(0xf2,0xf6,0xf4)); g.setPen(Qt::NoPen);
+                int cy=(vy0+vy1)/2; QPolygon tr;
+                if(left) tr<<QPoint(x+hw+2,cy-6)<<QPoint(x+hw+2,cy+6)<<QPoint(x+hw+9,cy);
+                else     tr<<QPoint(x-hw-2,cy-6)<<QPoint(x-hw-2,cy+6)<<QPoint(x-hw-9,cy);
+                g.drawPolygon(tr);
+            };
+            drawHandle(xa,true, dragLoopEdge==1);
+            drawHandle(xb,false,dragLoopEdge==2);
+            // etiqueta de longitud del tramo (en la regla superior)
+            g.setPen(QColor(0xdf,0xef,0xe6)); g.setFont(QFont("",8,QFont::Bold));
+            QString tag=QString("%1 pulsos").arg(loopB-loopA,0,'f',2);
+            int tx=qBound(xa+4, (xa+xb)/2-28, W-70);
+            g.drawText(tx,RULER-5,tag);
             g.setBrush(Qt::NoBrush);
         }
         for(const N&nt:notes){
@@ -2215,6 +2255,12 @@ public:
             // si no se agarró un asa, crear un tramo nuevo arrastrando desde aquí
             double b=(e->x()-keyW)/pxPerBeat; if(b<0)b=0; b=snapStart(b);
             loopA=b; loopB=b; loopDrag=true; update(); return;
+        }
+        // Las asas son ALTAS: también se pueden agarrar por debajo de la regla, pegando al borde.
+        if(e->button()==Qt::LeftButton && e->x()>=keyW && loopB>loopA){
+            int xa=keyW+int(loopA*pxPerBeat), xb=keyW+int(loopB*pxPerBeat);
+            int da=qAbs(e->x()-xa), db=qAbs(e->x()-xb);
+            if(da<=LOOP_GRAB || db<=LOOP_GRAB){ dragLoopEdge=(da<=db)?1:2; setCursor(Qt::SizeHorCursor); return; }
         }
         if(e->x()<keyW) return;
         // nota bajo el cursor?
