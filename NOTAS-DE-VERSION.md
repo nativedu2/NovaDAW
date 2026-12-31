@@ -5,6 +5,15 @@ Historial de cambios del proyecto. La descarga está siempre en
 
 ---
 
+## v5.55 — Archivos recientes + rejilla de tempo más clara en el editor MIDI
+
+- **Archivo → Abrir reciente**: lista de los últimos proyectos abiertos/guardados (hasta 12),
+  persistida entre sesiones, con opción de borrar la lista.
+- **Rejilla de tempo** del piano roll más visible: líneas de **compás** bien marcadas y líneas de
+  **tiempo** medias, sobre las subdivisiones finas de la rejilla elegida.
+
+---
+
 ## v5.54 — Los plugins siguen el TEMPO del DAW (Maschine, arpegios, delays sincronizados)
 
 El ProcessContext que NovaDAW pasaba a los plugins tenía el tempo FIJADO a 120 BPM, así que Maschine y

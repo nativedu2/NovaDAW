@@ -56,7 +56,7 @@ static QString novaBackendLabel(void){
     return QString::fromUtf8(nova_audio_backend());
 }
 
-static const char *NOVADAW_VERSION = "5.54";  // NovaDAW3, continua de la perdida v0.67
+static const char *NOVADAW_VERSION = "5.55";  // NovaDAW3, continua de la perdida v0.67
 NovaEngine *g_engine = nullptr;               // motor de audio en C (global, lo usa views.h)
 bool g_streamingOn = false;                   // streaming de clips desde disco: OFF por defecto
                                               // (el streaming daba reproducción MUDA; RAM suena bien).
@@ -1563,7 +1563,35 @@ public:
             for(int i=0;i<proj.tracks.size();++i){ if(!proj.tracks[i].isGroup && !proj.tracks[i].devices.isEmpty()){ showIdx=i; break; } }
             DevicesView::instance->showTrack(showIdx); }
         if(m_arr) m_arr->update();
+        addRecentFile(path);                 // registra en "Abrir reciente"
         return true;
+    }
+    // --- ARCHIVOS RECIENTES (menú Archivo -> Abrir reciente), persistidos en QSettings ---
+    QMenu* m_recentMenu=nullptr;
+    QStringList recentFiles(){ QSettings s("NovaDAW","NovaDAW3"); return s.value("recentFiles").toStringList(); }
+    void addRecentFile(const QString& path){
+        if(path.isEmpty()) return;
+        QString abs=QFileInfo(path).absoluteFilePath();
+        QSettings s("NovaDAW","NovaDAW3"); QStringList list=s.value("recentFiles").toStringList();
+        list.removeAll(abs); list.prepend(abs);
+        while(list.size()>12) list.removeLast();
+        s.setValue("recentFiles", list);
+        rebuildRecentMenu();
+    }
+    void rebuildRecentMenu(){
+        if(!m_recentMenu) return; m_recentMenu->clear();
+        QStringList list=recentFiles();
+        if(list.isEmpty()){ QAction*a=m_recentMenu->addAction("(no hay recientes)"); a->setEnabled(false); return; }
+        for(const QString& p : list){ QString shown=QFileInfo(p).completeBaseName();
+            QAction* a=m_recentMenu->addAction(shown+"   —   "+p);
+            QString pp=p; QObject::connect(a,&QAction::triggered,[this,pp]{
+                if(!QFileInfo::exists(pp)){ statusBar()->showMessage("El archivo ya no existe: "+pp,4000); return; }
+                NovaProgressScope _prog("Abriendo proyecto\u2026");
+                if(openProjectFrom(pp)) { dirty=false; statusBar()->showMessage("Proyecto abierto: "+pp,4000); }
+                else statusBar()->showMessage("No se pudo abrir: "+pp,4000); }); }
+        m_recentMenu->addSeparator();
+        QAction* clr=m_recentMenu->addAction("Borrar lista de recientes");
+        QObject::connect(clr,&QAction::triggered,[this]{ QSettings s("NovaDAW","NovaDAW3"); s.remove("recentFiles"); rebuildRecentMenu(); });
     }
     bool testOpen(const QString& path){ return openProjectFrom(path); }
     void testSetBpm(double b){ proj.bpm=b; if(m_tr) m_tr->setBpm(b); needEngineRebuild=true; }
@@ -2354,8 +2382,10 @@ public:
             NovaProgressScope _prog("Abriendo proyecto\u2026");
             if(openProjectFrom(p)){ dirty=false; statusBar()->showMessage("Proyecto abierto: "+p,4000); }
             else QMessageBox::warning(this,"Abrir proyecto","No se pudo leer el archivo:\n"+p+"\n\nNo contiene pistas en un formato reconocido. Tu proyecto actual no se ha modificado."); });
+        m_recentMenu = arch->addMenu("Abrir reciente");   // lista de proyectos abiertos recientemente
+        rebuildRecentMenu();
         auto doSave=[this](){ QString p=QFileDialog::getSaveFileName(this,"Guardar proyecto",(m_projPath.isEmpty()? proj.name+".ndaw" : m_projPath),"NovaDAW (*.ndaw)");
-            if(p.isEmpty())return; bool ok=saveProjectTo(p); if(ok){ dirty=false; updateTitle(); } statusBar()->showMessage(ok?("Proyecto guardado: "+m_projPath):"Error al guardar",4000); };
+            if(p.isEmpty())return; bool ok=saveProjectTo(p); if(ok){ dirty=false; updateTitle(); addRecentFile(m_projPath); } statusBar()->showMessage(ok?("Proyecto guardado: "+m_projPath):"Error al guardar",4000); };
         arch->addAction("Guardar proyecto...\tCtrl+S", this, doSave);
         arch->addAction("Guardar como...", this, doSave);
         arch->addSeparator();
@@ -3355,7 +3385,7 @@ extern "C" int nova_sampler_load(const char* dir);
 int main(int argc, char **argv) {
     QApplication app(argc, argv);
     nova_vst3_logline("=========================================");
-    nova_vst3_logline("NovaDAW3 ARRANCADO  v" "5.54");
+    nova_vst3_logline("NovaDAW3 ARRANCADO  v" "5.55");
     if (qEnvironmentVariableIsSet("NOVA_LIGHT")) novaLight()=true;
     // Cargar el banco de muestras del bajo realista (junto al .exe: samples/bass).
     { QString sd=QCoreApplication::applicationDirPath()+"/samples/bass";

@@ -2282,7 +2282,10 @@ public:
             for(double bb=0; bb<=totB+1e-6; bb+=gridBeats){ int x=keyW+int(bb*pxPerBeat); if(x>width())break; g.drawLine(x,RULER,x,H); }
         }
         for(int b=0;b<=totB;b++){ int x=keyW+int(b*pxPerBeat); if(x>width())break;
-            g.setPen(L?QColor(b%4==0?0x80:0xa4,0xa4,0xaa):QColor(b%4==0?0x44:0x26,0x26,0x26)); g.drawLine(x,RULER,x,H); }
+            bool isBar=(b%4==0);   // línea de COMPÁS: bien marcada; línea de TIEMPO: media
+            if(isBar) g.setPen(QPen(L?QColor(0x5a,0x5a,0x66):QColor(0x6c,0x72,0x80), 2));
+            else      g.setPen(QPen(L?QColor(0x9a,0x9a,0xa4):QColor(0x3a,0x3c,0x44), 1));
+            g.drawLine(x,RULER,x,H); }
         // --- REGLA DE TIEMPO arriba (compases/tiempos), como el editor de audio ---
         g.fillRect(0,0,width(),RULER, L?QColor(0xd2,0xd2,0xd6):QColor(0x20,0x20,0x24));
         g.fillRect(0,0,keyW,RULER, L?QColor(0xc4,0xc4,0xc8):QColor(0x18,0x18,0x1c));
