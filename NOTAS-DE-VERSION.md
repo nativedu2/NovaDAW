@@ -5,6 +5,16 @@ Historial de cambios del proyecto. La descarga está siempre en
 
 ---
 
+## v5.45 — Partitura y Tablatura muestran las notas reales del clip MIDI
+
+- **Partitura**: pentagrama en clave de sol que dibuja las notas del clip MIDI colocadas por tono
+  (con líneas adicionales y sostenidos) y por tiempo, encajadas al ancho.
+- **Tablatura**: 6 cuerdas en afinación estándar (EADGBe); cada nota se coloca en la cuerda con el
+  menor traste posible (0–16) y en su posición temporal.
+- Ambas se actualizan solas al editar el clip. (Antes eran vistas de ejemplo con notas fijas.)
+
+---
+
 ## v5.44 — "Encajar" ajusta el CLIP a su contenido
 
 El botón "Encajar" del piano roll ahora redimensiona el CLIP a su contenido: ajusta la longitud al

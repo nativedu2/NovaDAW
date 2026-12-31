@@ -996,56 +996,77 @@ static QPushButton* ebtn(const QString &t, bool hot=false) {
 static QWidget* makePianoRoll();   // definido mas abajo (PianoRoll)
 
 // --- Partitura (pentagrama) ---
+// --- PARTITURA: dibuja las notas REALES del clip MIDI en un pentagrama de clave de sol ---
 class Score : public QWidget {
-    QVector<QPoint> notes;   // (x, y) de cada nota
     int y0=70;
+    // diatónico (0..6) y si lleva sostenido, por cada semitono de la escala
+    static int degreeOf(int semi){ static const int d[12]={0,0,1,1,2,3,3,4,4,5,5,6}; return d[semi%12]; }
+    static bool sharpOf(int semi){ static const bool s[12]={0,1,0,1,0,0,1,0,1,0,1,0}; return s[semi%12]; }
 public:
-    Score(QWidget*p=nullptr):QWidget(p){ setMinimumHeight(200);
-        int ny[]={y0+48,y0+42,y0+30,y0+18,y0+24,y0+36,y0+42,y0+30};
-        for(int i=0;i<8;i++) notes.push_back(QPoint(140+i*100,ny[i])); }
+    Score(QWidget*p=nullptr):QWidget(p){ setMinimumHeight(220);
+        QTimer* t=new QTimer(this); QObject::connect(t,&QTimer::timeout,[this]{ if(isVisible()) update(); }); t->start(300); }
     void paintEvent(QPaintEvent*) override {
         QPainter g(this); g.setRenderHint(QPainter::Antialiasing);
         g.fillRect(rect(), QColor(0xf3,0xf0,0xe6));
+        int leftM=70, rightM=20; int staffBottom=y0+48;   // 5 líneas: y0 .. y0+48 (línea inf = E4)
         g.setPen(QColor(0x30,0x30,0x30));
-        for(int l=0;l<5;l++){ int y=y0+l*12; g.drawLine(60,y,width()-30,y); }
-        g.setPen(QColor(0x20,0x20,0x20)); QFont f=g.font(); f.setPointSize(11); f.setBold(true); g.setFont(f);
-        g.drawText(66,y0-8,"DEFINITIVA \u2014 partitura   4/4   (clic: a\u00F1adir nota, der.: borrar)");
-        for(const QPoint&n:notes){ g.setBrush(QColor(0x20,0x20,0x20)); g.drawEllipse(n,6,5); g.drawLine(n.x()+6,n.y(),n.x()+6,n.y()-34); }
-    }
-    void mousePressEvent(QMouseEvent*e) override {
-        if(e->button()==Qt::RightButton){ for(int i=0;i<notes.size();++i) if((notes[i]-e->pos()).manhattanLength()<14){ notes.remove(i); update(); return; } return; }
-        if(e->x()<70) return;
-        int sy=y0 + qRound((e->y()-y0)/6.0)*6; sy=qBound(y0-18,sy,y0+66);
-        notes.push_back(QPoint(e->x(),sy)); update();
+        for(int l=0;l<5;l++){ int y=y0+l*12; g.drawLine(leftM-12,y,width()-rightM,y); }
+        // clave de sol (texto) + cabecera
+        { QFont cf=g.font(); cf.setPointSize(26); cf.setBold(true); g.setFont(cf); g.setPen(QColor(0x20,0x20,0x20)); g.drawText(leftM-44, y0+40, QString::fromUtf8("\xF0\x9D\x84\x9E")); }
+        QFont f=g.font(); f.setPointSize(10); f.setBold(true); g.setFont(f); g.setPen(QColor(0x20,0x20,0x20));
+        g.drawText(leftM-6,y0-10,"Partitura \u00B7 notas del clip MIDI (clave de sol, 4/4)");
+        Clip* c=novaMidiClip();
+        if(!c || c->notes.isEmpty()){ g.setPen(QColor(0x80,0x80,0x80)); g.drawText(leftM, staffBottom+40, "Abre un clip MIDI con notas para verlas aqu\u00ED."); return; }
+        double len=0; for(const ClipNote& n:c->notes) len=qMax(len, n.start+n.len); if(len<=0) len=4;
+        double usable=width()-leftM-rightM-10;
+        int E4=64;                                  // MIDI de la línea inferior
+        int e4deg = (E4/12)*7 + degreeOf(E4%12);    // índice diatónico de E4
+        for(const ClipNote& n : c->notes){
+            int x=leftM + int(usable * (n.start/len));
+            int di = (n.pitch/12)*7 + degreeOf(n.pitch%12);
+            int y = staffBottom - (di - e4deg)*6;   // cada paso diatónico = 6 px (línea/espacio)
+            // líneas adicionales (ledger) por encima/por debajo del pentagrama
+            g.setPen(QColor(0x30,0x30,0x30));
+            for(int ly=y0+60; ly<=y; ly+=12) g.drawLine(x-10,ly,x+10,ly);      // debajo
+            for(int ly=y0-12; ly>=y; ly-=12) g.drawLine(x-10,ly,x+10,ly);      // encima
+            if(sharpOf(n.pitch%12)){ g.setPen(QColor(0x20,0x20,0x20)); QFont af=g.font(); af.setPointSize(11); g.setFont(af); g.drawText(x-18,y+5,"\u266F"); }
+            g.setBrush(QColor(0x18,0x18,0x18)); g.setPen(QColor(0x18,0x18,0x18));
+            g.drawEllipse(QPoint(x,y),6,5);
+            g.drawLine(x+6,y,x+6,y-34);             // plica
+        }
     }
 };
-// --- Tablatura (6 cuerdas) ---
+// --- TABLATURA: coloca las notas del clip MIDI en 6 cuerdas (afinación estándar EADGBe) ---
 class TabView : public QWidget {
-    int fr[6][16]; int y0=36;
+    int y0=40;
+    // MIDI de las cuerdas al aire, de aguda (índice 0 = e) a grave (5 = E)
+    static const int* openMidi(){ static const int o[6]={64,59,55,50,45,40}; return o; }
 public:
-    TabView(QWidget*p=nullptr):QWidget(p){ setMinimumHeight(180);
-        for(int s=0;s<6;s++)for(int i=0;i<16;i++) fr[s][i]=-1;
-        int d[6][8]={{-1,-1,-1,-1,-1,-1,-1,-1},{1,-1,3,-1,1,-1,-1,-1},{-1,0,-1,2,-1,0,-1,-1},
-                     {2,-1,0,-1,3,-1,2,-1},{-1,3,-1,-1,-1,-1,-1,0},{-1,-1,-1,-1,-1,-1,-1,-1}};
-        for(int s=0;s<6;s++)for(int i=0;i<8;i++) fr[s][i]=d[s][i]; }
+    TabView(QWidget*p=nullptr):QWidget(p){ setMinimumHeight(190);
+        QTimer* t=new QTimer(this); QObject::connect(t,&QTimer::timeout,[this]{ if(isVisible()) update(); }); t->start(300); }
     void paintEvent(QPaintEvent*) override {
         QPainter g(this); g.fillRect(rect(), T_BG());
         const char* S[]={"e","B","G","D","A","E"};
+        int leftM=70, rightM=20;
         for(int s=0;s<6;s++){ int y=y0+s*24;
-            g.setPen(QColor(0x55,0x55,0x55)); g.drawLine(44,y,width()-20,y);
-            g.setPen(T_TEXTDIM()); g.drawText(24,y+4,S[s]); }
-        g.setPen(T_TEXTDIM()); g.drawText(60,y0-14,"Tablatura (clic: traste 0..12, der.: borrar)");
+            g.setPen(QColor(0x55,0x55,0x55)); g.drawLine(leftM-26,y,width()-rightM,y);
+            g.setPen(T_TEXTDIM()); g.drawText(leftM-44,y+4,S[s]); }
+        g.setPen(T_TEXTDIM()); g.drawText(leftM-6,y0-16,"Tablatura \u00B7 notas del clip MIDI (afinaci\u00F3n est\u00E1ndar)");
+        Clip* c=novaMidiClip();
+        if(!c || c->notes.isEmpty()){ g.drawText(leftM, y0+6*24+20, "Abre un clip MIDI con notas para verlas aqu\u00ED."); return; }
+        double len=0; for(const ClipNote& n:c->notes) len=qMax(len, n.start+n.len); if(len<=0) len=4;
+        double usable=width()-leftM-rightM-10;
+        const int* open=openMidi();
         QFont f=g.font(); f.setBold(true); g.setFont(f);
-        for(int s=0;s<6;s++)for(int i=0;i<16;i++) if(fr[s][i]>=0){ int x=100+i*80,y=y0+s*24;
-            g.fillRect(x-8,y-8,16,16,novaLight()?QColor(0xe8,0xe8,0xea):QColor(0x15,0x15,0x15));
-            g.setPen(QColor(0xe8,0xb2,0x00)); g.drawText(x-6,y+4,QString::number(fr[s][i])); }
-    }
-    void mousePressEvent(QMouseEvent*e) override {
-        int s=qRound((e->y()-y0)/24.0); if(s<0||s>5) return;
-        int i=qRound((e->x()-100)/80.0); if(i<0||i>15) return;
-        if(e->button()==Qt::RightButton){ fr[s][i]=-1; update(); return; }
-        fr[s][i] = fr[s][i]<0?0 : (fr[s][i]>=12? -1 : fr[s][i]+1);
-        update();
+        for(const ClipNote& n : c->notes){
+            // elige la cuerda: menor traste posible (0..16); de las válidas, la más aguda que no pase de 16
+            int bestS=-1, bestFret=99;
+            for(int s=0;s<6;s++){ int fr=n.pitch-open[s]; if(fr>=0 && fr<=16 && fr<bestFret){ bestFret=fr; bestS=s; } }
+            if(bestS<0) continue;   // fuera del alcance de la guitarra
+            int x=leftM + int(usable * (n.start/len)); int y=y0+bestS*24;
+            g.fillRect(x-9,y-9,18,18, novaLight()?QColor(0xf3,0xf0,0xe6):QColor(0x15,0x15,0x15));
+            g.setPen(QColor(0xe8,0xb2,0x00)); g.drawText(x-7,y+5, QString::number(bestFret));
+        }
     }
 };
 
