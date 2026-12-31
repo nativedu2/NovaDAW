@@ -5,6 +5,19 @@ Historial de cambios del proyecto. La descarga está siempre en
 
 ---
 
+## v5.58 — Multisalida reactivada de forma SEGURA (ruteo de buses de plugin a pistas)
+
+La multisalida vuelve, pero sin tocar la carga del plugin (que fue lo que rompía Kontakt):
+- La **configuración de carga sigue con una salida** (los plugins cargan como siempre).
+- La multisalida se hace **solo en el proceso de audio**: si el plugin tiene varias salidas se le dan
+  buffers a todas y cada bus se guarda para rutearlo.
+- **Fallback por plugin**: si un plugin peta al procesar con multisalida, pasa automáticamente a una
+  salida y **sigue funcionando** (no se queda mudo ni rompe nada).
+- Ruteo: en una pista de audio, **ENTRADA (Audio From) → Recibir salida de instrumento →** eliges el
+  instrumento y el bus; esa pista reproduce esa salida.
+
+---
+
 ## v5.57 — Copia de seguridad automática del proyecto (por desastre)
 
 - Cada **5 minutos**, si hay cambios y el proyecto ya está guardado, NovaDAW guarda una **instantánea**

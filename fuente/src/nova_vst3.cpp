@@ -230,6 +230,7 @@ struct NovaVst3 {
     //     y se guarda aquí, para poder RUTEARLO a distintas pistas de audio del DAW. ---
     std::vector<std::vector<float>> busL, busR;   // último bloque renderizado por cada bus de salida
     int lastN=0;                                  // nº de muestras del último render (para leer buses)
+    int multiOut=0;                               // 1 = renderizar TODOS los buses de salida (si el plugin lo admite)
     long long timeSamples=0;     // posición para el ProcessContext (avanza por bloque)
     // --- cola de notas MIDI para instrumentos ---
     std::mutex       noteMx;
@@ -409,8 +410,9 @@ extern "C" NovaVst3* nova_vst3_open(const char* path, double sampleRate, int max
       if(hasInstr)      h->isInstrument=true;
       else if(hasFx)    h->isInstrument=false;
       else              h->isInstrument=(h->audioIn<=0);
-      { char b[160]; snprintf(b,sizeof(b),"audioIn=%d audioOut=%d eventIn=%d subCat=[%s] -> %s",
-          (int)h->audioIn,(int)h->audioOut,(int)ein, subCat.c_str(), h->isInstrument?"INSTRUMENTO":"efecto"); novaLog(b); }
+      h->multiOut = (h->audioOut>1) ? 1 : 0;   // intenta exponer todas las salidas; con fallback si peta
+      { char b[160]; snprintf(b,sizeof(b),"audioIn=%d audioOut=%d eventIn=%d subCat=[%s] -> %s%s",
+          (int)h->audioIn,(int)h->audioOut,(int)ein, subCat.c_str(), h->isInstrument?"INSTRUMENTO":"efecto", h->multiOut?" (multisalida)":""); novaLog(b); }
       // activa también los buses de evento (MIDI), o algunos instrumentos no reciben notas
       { int32 ne=ein; for(int b=0;b<ne;b++) SEH_RUN(comp->activateBus(kEvent, kInput, b, true)); }
       for(int b=0;b<h->audioIn;b++)  SEH_RUN(comp->activateBus(kAudio, kInput,  b, true));
@@ -525,14 +527,21 @@ extern "C" void nova_vst3_process(NovaVst3* h, const float* inL, const float* in
     for(int i=0;i<n;i++){ L[i]=(!inst&&inL)?inL[i]:0.f; R[i]=(!inst&&inR)?inR[i]:0.f; }
     float* ic[2]={L.data(),R.data()};
     AudioBusBuffers ib; ib.numChannels=2; ib.silenceFlags=0; ib.channelBuffers32=ic;
-    // --- SALIDA PRINCIPAL (un bus estéreo, como funcionaba). Usamos h->busL/busR[0] como buffer para
-    //     que el bus 0 quede disponible para el ruteo sin pedir multisalida al plugin (eso rompía la
-    //     carga de Kontakt y otros). Un solo bus de salida: máxima compatibilidad. ---
-    if(h->busL.empty()){ h->busL.resize(1); h->busR.resize(1); }
-    if((int)h->busL[0].size()<n){ h->busL[0].resize(n); h->busR[0].resize(n); }
-    for(int i=0;i<n;i++){ h->busL[0][i]=0.f; h->busR[0][i]=0.f; }
-    float* oc[2]={h->busL[0].data(), h->busR[0].data()};
-    AudioBusBuffers ob; ob.numChannels=2; ob.silenceFlags=0; ob.channelBuffers32=oc;
+    // --- SALIDAS: el bus 0 es la salida principal (va a la pista). Si el plugin tiene varias salidas
+    //     (Kontakt/Maschine) y multiOut está activo, damos buffers a TODOS los buses (sin tocar la
+    //     configuración de carga, que sigue con una salida: esto es solo en el proceso). Cada bus se
+    //     guarda en h->busL/busR para poder rutearlo a distintas pistas. ---
+    int nob = (h->multiOut && h->audioOut>1) ? h->audioOut : 1; if(nob>64)nob=64;
+    if((int)h->busL.size()<nob){ h->busL.resize(nob); h->busR.resize(nob); }
+    static thread_local std::vector<AudioBusBuffers> obuf;
+    static thread_local std::vector<float*> ochans;
+    obuf.resize(nob); ochans.resize(nob*2);
+    for(int b=0;b<nob;b++){
+        if((int)h->busL[b].size()<n){ h->busL[b].resize(n); h->busR[b].resize(n); }
+        for(int i=0;i<n;i++){ h->busL[b][i]=0.f; h->busR[b][i]=0.f; }
+        ochans[b*2+0]=h->busL[b].data(); ochans[b*2+1]=h->busR[b].data();
+        obuf[b].numChannels=2; obuf[b].silenceFlags=0; obuf[b].channelBuffers32=&ochans[b*2];
+    }
     /* --- construir la lista de eventos MIDI de este bloque desde la cola de notas --- */
     h->elist.clear();
     {
@@ -553,7 +562,7 @@ extern "C" void nova_vst3_process(NovaVst3* h, const float* inL, const float* in
     // o el audio de la pista si es efecto. Un instrumento con entradas de audio (Kontakt)
     // recibe silencio en ellas y genera su sonido desde las notas.
     if(h->audioIn>0){ pd.numInputs=1; pd.inputs=&ib; } else { pd.numInputs=0; pd.inputs=nullptr; }
-    pd.numOutputs=1; pd.outputs=&ob;
+    pd.numOutputs=nob; pd.outputs=obuf.data();
     pd.inputParameterChanges=nullptr; pd.outputParameterChanges=nullptr;
     pd.inputEvents = h->elist.getEventCount()>0 ? (IEventList*)&h->elist : nullptr;
     pd.outputEvents=nullptr;
@@ -576,8 +585,11 @@ extern "C" void nova_vst3_process(NovaVst3* h, const float* inL, const float* in
     ctx.projectTimeMusic = beat;                                     // posición en negras (sincroniza arps/delays)
     pd.processContext=&ctx;
     h->timeSamples += n;
-    if(seh_proc(h->proc,&pd)!=1){            // el plugin petó al procesar: lo desactivo y paso el audio sin tocar
-        h->proc=nullptr; h->lastN=0;
+    if(seh_proc(h->proc,&pd)!=1){            // el plugin petó al procesar
+        if(h->multiOut){                     // FALLBACK: a lo mejor no admite multisalida -> una salida y seguir vivo
+            h->multiOut=0; h->lastN=0;
+            if(outL&&inL)memcpy(outL,inL,n*sizeof(float)); if(outR&&inR)memcpy(outR,inR,n*sizeof(float)); return; }
+        h->proc=nullptr; h->lastN=0;         // ya estaba en una salida: desactivar y pasar el audio sin tocar
         if(outL&&inL)memcpy(outL,inL,n*sizeof(float)); if(outR&&inR)memcpy(outR,inR,n*sizeof(float)); return; }
     h->lastN=n;                               // los buses renderizados quedan en h->busL/busR (para ruteo)
     for(int i=0;i<n;i++){ if(outL)outL[i]=h->busL[0][i]; if(outR)outR[i]=h->busR[0][i]; }   // bus 0 = salida principal -> pista
@@ -587,9 +599,12 @@ extern "C" const char* nova_vst3_name(NovaVst3* h){ return h? h->name.c_str():""
 
 /* ---- MULTISALIDA: nº de buses de salida, su nombre, y lectura del último bloque de un bus ----
    Permite rutear cada salida del plugin (Kontakt/Maschine) a una pista de audio distinta. */
-/* De momento exponemos SOLO la salida principal (multisalida desactivada por compatibilidad:
-   pedir varias salidas rompía la carga de Kontakt/NI). Se reactivará de forma más cuidadosa. */
-extern "C" int nova_vst3_out_bus_count(NovaVst3* h){ return (h && h->proc)? 1:0; }
+/* Nº de salidas que exponemos para el ruteo: todas las del plugin si la multisalida sigue activa
+   (no se descartó por fallback), si no solo la principal. */
+extern "C" int nova_vst3_out_bus_count(NovaVst3* h){
+    if(!h||!h->proc) return 0;
+    return (h->multiOut && h->audioOut>1) ? h->audioOut : 1;
+}
 extern "C" void nova_vst3_out_bus_name(NovaVst3* h, int bus, char* out, int cap){
     if(!out||cap<=0) return; out[0]=0;
     if(!h||!h->comp||bus<0||bus>=h->audioOut) return;
