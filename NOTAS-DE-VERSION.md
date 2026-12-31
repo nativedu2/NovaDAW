@@ -5,6 +5,14 @@ Historial de cambios del proyecto. La descarga está siempre en
 
 ---
 
+## v5.47 — Cuantizar en el editor MIDI respeta la rejilla elegida
+
+El botón "Cuantizar" del piano roll cuadra el inicio de las notas a la **rejilla seleccionada** en el
+desplegable (1/4, 1/8, 1/8T, 1/16, 1/16T, 1/32), no a un 1/16 fijo. Cuadra también el final a la
+rejilla con una duración mínima de un paso. Opera sobre la selección si la hay, o sobre todas.
+
+---
+
 ## v5.46 — Recortar el clip MIDI también por la izquierda
 
 El borde IZQUIERDO del clip MIDI ya recorta de verdad: al arrastrarlo las notas se mantienen en su

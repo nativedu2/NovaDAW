@@ -2149,7 +2149,21 @@ public:
     bool anySel() const { for(const N&n:notes) if(n.sel) return true; return false; }
     void transpose(int semis){ bool s=anySel(); for(N&n:notes) if(!s||n.sel) n.pitch=qBound(0,n.pitch+semis,127); update();
         novaStatus(QString("Transponer %1%2 semitonos").arg(semis>0?"+":"").arg(semis)); }
-    void quantize(){ bool s=anySel(); for(N&n:notes) if(!s||n.sel) n.start=qRound(n.start*4)/4.0; update(); }        // a 1/16
+    // Cuantiza el INICIO de las notas a la rejilla elegida (gridBeats); si no hay rejilla, a 1/16.
+    // Opera sobre la selección si la hay, si no sobre todas. Cuadra también el fin a la rejilla
+    // dejando al menos un paso de duración.
+    void quantize(){
+        double gb = (gridBeats>0)? gridBeats : 0.25;
+        bool s=anySel();
+        for(N&n:notes) if(!s||n.sel){
+            double ns=qRound(n.start/gb)*gb; if(ns<0)ns=0;
+            double ne=qRound((n.start+n.len)/gb)*gb;            // cuadra el final a la rejilla
+            double nl=ne-ns; if(nl<gb) nl=gb;                   // duración mínima = un paso de rejilla
+            n.start=ns; n.len=nl;
+        }
+        update();
+        novaStatus(QString("Cuantizado a la rejilla (%1 pulsos)").arg(gb,0,'f',3));
+    }
     void legato(){ std::sort(notes.begin(),notes.end(),[](const N&a,const N&b){return a.start<b.start;});
         for(int i=0;i+1<notes.size();++i){ double L=notes[i+1].start-notes[i].start; if(L>0.01) notes[i].len=L; } update(); }
     void doble(){ double mx=0; for(const N&n:notes) mx=qMax(mx,n.start+n.len); int c=notes.size();
