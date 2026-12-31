@@ -1931,10 +1931,10 @@ public:
         double maxEnd=0; for(const N&n:notes) maxEnd=qMax(maxEnd,n.start+n.len);
         m_clipLen = qMax(qMax(0.25, c?c->lenBeat:4.0), maxEnd);
         // Restaura el tramo de loop guardado en el clip (en BEATS). Si no hay ninguno guardado, las
-        // DOS asas salen juntas en el CENTRO del clip: se tira de una hacia la izquierda y de la
-        // otra hacia la derecha para abrir el bucle (como pidió el usuario).
+        // DOS asas salen en los EXTREMOS: una en el principio (se tira hacia la derecha) y otra en el
+        // final (se tira hacia la izquierda); la franja del medio es el tramo de bucle.
         if(c && c->loopA>=0 && c->loopB>c->loopA){ loopA=c->loopA; loopB=c->loopB; }
-        else { double ctr=m_clipLen*0.5, half=qMax(0.5, m_clipLen*0.125); loopA=qMax(0.0,ctr-half); loopB=qMin(m_clipLen,ctr+half); }
+        else { loopA=0.0; loopB=m_clipLen; }
         loopOn = c? c->loopOn : false;
         registerEditorFns();   // al abrir un clip MIDI, el editor MIDI reclama los botones Loop/Recortar de la barra
         update(); scrollToContent();
@@ -1955,28 +1955,35 @@ public:
             c->loopOn=loopOn;
         }
     }
-    // Activa/desactiva el BUCLE del tramo elegido (igual que el editor de audio):
-    //  - el transporte repite [loopA,loopB] para oírlo en bucle;
-    //  - el clip queda en MODO BUCLE: su unidad es ese tramo, y al ARRASTRAR el clip en el arreglo
-    //    la sucesión de notas de ese tramo se repite para llenar la nueva longitud.
+    // Botón LOOP (estilo Ableton, según pidió el usuario):
+    //  1) El clip se RECORTA/CONSOLIDA a la franja elegida con las asas (se queda solo ese tramo).
+    //  2) Ese tramo pasa a ser la UNIDAD de bucle del clip: arrastrando el BORDE DERECHO DEL CLIP en
+    //     el arreglo hacia la derecha, la secuencia se repite hasta donde quieras.
+    //  3) El transporte reproduce ese tramo en bucle en el mezclador.
+    // Volver a pulsar Loop lo desactiva (deja de repetir y de hacer bucle en el transporte).
     void toggleLoop(){
         if(!g_engine){ novaStatus("No hay motor de audio"); return; }
-        if(!(loopB>loopA)){ double ctr=m_clipLen*0.5, half=qMax(0.5,m_clipLen*0.125); loopA=qMax(0.0,ctr-half); loopB=qMin(m_clipLen,ctr+half); }
-        loopOn=!loopOn;
         Clip* c=novaMidiClip();
-        if(loopOn){
-            nova_set_loop(g_engine, m_clipStart+loopA, m_clipStart+loopB, 1);
-            nova_set_pos_beat(g_engine, m_clipStart+loopA);
-            if(c){ c->loopOn=true; c->loopA=loopA; c->loopB=loopB; c->loopUnitBeats=loopB-loopA; c->fitStretch=false; }
-            novaClipEdited();   // reconstruye el motor con el clip en bucle (se repite al arrastrar)
-            novaStatus(QString("Bucle MIDI ON \u00B7 unidad [%1 \u2013 %2] pulsos \u00B7 arrastra el clip en el arreglo para repetir la secuencia").arg(loopA,0,'f',2).arg(loopB,0,'f',2));
-        } else {
-            nova_set_loop(g_engine,0,0,0);
-            if(c){ c->loopOn=false; }
-            novaClipEdited();
-            novaStatus("Bucle MIDI OFF");
+        if(!c){ novaStatus("Selecciona un clip MIDI"); return; }
+        if(loopOn){                       // ya estaba en bucle: desactivar
+            loopOn=false; c->loopOn=false; nova_set_loop(g_engine,0,0,0); novaClipEdited();
+            novaStatus("Bucle MIDI OFF \u00B7 el clip deja de repetirse"); update(); return;
         }
+        if(!(loopB>loopA)){ loopA=0; loopB=qMax(0.25,m_clipLen); }
+        double a=qBound(0.0,loopA,m_clipLen), b=qBound(0.0,loopB,m_clipLen);
+        if(b-a<0.0625){ novaStatus("Ajusta las asas: la franja del bucle es demasiado corta"); return; }
+        double unit=b-a;
+        // CONSOLIDAR (sin recortar): el tramo [a,b] pasa a ser la UNIDAD de bucle y el clip se ajusta
+        // a esa longitud, PERO NO se borra ninguna nota (las de fuera del tramo se conservan en el clip).
+        c->lenBeat   = unit;                 // consolida la longitud del clip al tramo
+        c->loopOn=true; c->loopA=a; c->loopB=b; c->loopUnitBeats=unit; c->fitStretch=false;
+        m_clipLen=qMax(unit,m_clipLen); loopA=a; loopB=b; loopOn=true;   // el editor conserva todas las notas
+        novaClipEdited();   // reconstruye el motor: el tramo repite al arrastrar el borde del clip
+        // Transporte en bucle sobre la unidad (lo que suena del clip empieza en su inicio).
+        nova_set_loop(g_engine, m_clipStart, m_clipStart+unit, 1);
+        nova_set_pos_beat(g_engine, m_clipStart);
         update();
+        novaStatus(QString("Bucle MIDI ON \u00B7 unidad %1 pulsos (sin borrar notas) \u00B7 arrastra el BORDE DERECHO del clip en el arreglo para repetirlo").arg(unit,0,'f',2));
     }
     // RECORTE REAL: deja el clip solo con el tramo [loopA,loopB]. Conserva las notas de ese tramo
     // (desplazadas a 0), ajusta la longitud del clip y limpia el loop. Igual que "Recortar" en audio.
@@ -2202,16 +2209,17 @@ public:
                 int hw=9, y0=vy0+4, hh=qMax(40, vy1-vy0-8);   // ocupa casi toda la altura visible
                 QColor hc = hot? lc.lighter(130) : lc;
                 g.setBrush(hc); g.setPen(Qt::NoPen);
-                int bx = left? x-hw : x;                      // la tira queda POR FUERA del tramo
+                int bx = left? x : x-hw;                      // la tira queda POR DENTRO del tramo
                 QPainterPath pth; pth.addRoundedRect(QRectF(bx,y0,hw,hh),3,3); g.drawPath(pth);
                 // rayitas de grip repartidas a lo alto
                 g.setPen(QPen(QColor(0x10,0x18,0x14,200),1));
                 for(int gy=y0+10; gy<=y0+hh-10; gy+=14){ g.drawLine(bx+hw/2-1,gy,bx+hw/2-1,gy+8); g.drawLine(bx+hw/2+1,gy,bx+hw/2+1,gy+8); }
-                // flecha del sentido de arrastre: izquierda apunta a la IZQUIERDA, derecha a la DERECHA
+                // flecha HACIA DENTRO (al centro del tramo): el asa del principio apunta a la derecha,
+                // la del final apunta a la izquierda.
                 g.setBrush(QColor(0xf2,0xf6,0xf4)); g.setPen(Qt::NoPen);
                 int cy=(vy0+vy1)/2; QPolygon tr;
-                if(left) tr<<QPoint(bx-2,cy-6)<<QPoint(bx-2,cy+6)<<QPoint(bx-9,cy);
-                else     tr<<QPoint(bx+hw+2,cy-6)<<QPoint(bx+hw+2,cy+6)<<QPoint(bx+hw+9,cy);
+                if(left) tr<<QPoint(bx+hw+2,cy-6)<<QPoint(bx+hw+2,cy+6)<<QPoint(bx+hw+9,cy);
+                else     tr<<QPoint(bx-2,cy-6)<<QPoint(bx-2,cy+6)<<QPoint(bx-9,cy);
                 g.drawPolygon(tr);
             };
             drawHandle(xa,true, dragLoopEdge==1);

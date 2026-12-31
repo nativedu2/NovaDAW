@@ -5,6 +5,19 @@ Historial de cambios del proyecto. La descarga está siempre en
 
 ---
 
+## v5.42 — Bucle MIDI: tiradores en los extremos, Loop consolida (sin borrar notas), repetir desde el borde del clip
+
+Aclaraciones del usuario sobre el flujo (doc oficial de Ableton):
+- Los **tiradores salen en los EXTREMOS** del clip: el del principio se tira hacia la derecha y el
+  del final hacia la izquierda; las flechas apuntan hacia dentro. La franja del medio es el bucle.
+- El botón **Loop CONSOLIDA** el clip a esa franja (su longitud pasa a ser la del tramo) y lo deja
+  como unidad de bucle, **sin borrar notas** (las de fuera del tramo se conservan). El transporte
+  reproduce el tramo en bucle en el mezclador.
+- La **repetición** se hace arrastrando el **BORDE DERECHO DEL CLIP en el arreglo** hacia la derecha.
+- Se mantiene "Recortar al tramo" (sí borra lo de fuera) como acción aparte.
+
+---
+
 ## v5.41 — Bucle MIDI estilo Ableton: brace con tiradores hacia fuera, mover el tramo, repetir al arrastrar
 
 Basado en la documentación oficial de Ableton Live (Clip View y "Editing MIDI"): el loop brace.
