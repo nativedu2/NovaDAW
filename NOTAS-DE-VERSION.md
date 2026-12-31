@@ -5,6 +5,16 @@ Historial de cambios del proyecto. La descarga está siempre en
 
 ---
 
+## v5.52 — ARREGLO URGENTE: vuelven a cargar todos los plugins (multisalida desactivada temporalmente)
+
+La configuración multisalida de v5.50/v5.51 (pedir varias salidas al plugin) impedía que Kontakt y
+otros instrumentos/efectos NI cargaran al abrir el proyecto. Se revierte a **una salida estéreo**
+(lo que funcionaba), así que todos los plugins vuelven a abrir con normalidad. La API de buses se
+mantiene pero expone solo la salida principal. La multisalida se reimplementará de forma que NO pueda
+romper la carga.
+
+---
+
 ## v5.50 / v5.51 — Ruteo MULTISALIDA: Kontakt/Maschine a varias pistas del DAW
 
 Cualquier plugin que exponga varias salidas (Kontakt, Maschine, etc.) puede ahora sacar sus sonidos
