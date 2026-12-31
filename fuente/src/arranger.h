@@ -655,6 +655,25 @@ protected:
                     g.drawLine(x,mid-amp,x,mid+amp); }
             }
         }
+        // --- NOTAS MIDI dibujadas dentro del clip (mini piano roll), como en Ableton/Bitwig ---
+        if(!c.notes.isEmpty()){
+            int topN=y+15, botN=y+h-2; int hN=qMax(4, botN-topN);
+            int plo=127, phi=0; for(const ClipNote&n:c.notes){ plo=qMin(plo,n.pitch); phi=qMax(phi,n.pitch); }
+            if(phi<plo){ plo=48; phi=72; } if(phi==plo){ plo=qMax(0,plo-6); phi=plo+12; }
+            double span=qMax(1, phi-plo);
+            double clipLen=qMax(0.0625, c.lenBeat);
+            QColor nc=col.lighter(175);
+            g.setPen(Qt::NoPen); g.setBrush(nc);
+            for(const ClipNote&n:c.notes){
+                double ns=n.start, ne=n.start+qMax(0.03125, n.len);
+                if(ns>=clipLen) continue; if(ne>clipLen) ne=clipLen;   // recortar al ancho del clip
+                int nx1=beatToX(c.startBeat+ns), nx2=beatToX(c.startBeat+ne);
+                if(nx2<=nx1) nx2=nx1+1; if(nx1<x1) nx1=x1; if(nx2>x2) nx2=x2;
+                int ny=botN - int((double)(n.pitch-plo)/span*hN);
+                g.fillRect(QRect(nx1, ny-1, qMax(1,nx2-nx1), 2), nc);
+            }
+            g.setBrush(Qt::NoBrush);
+        }
         // fundidos (fades) estilo Ableton
         int fiPx=int(c.fadeIn*pxPerBeat), foPx=int(c.fadeOut*pxPerBeat);
         g.setRenderHint(QPainter::Antialiasing,true);

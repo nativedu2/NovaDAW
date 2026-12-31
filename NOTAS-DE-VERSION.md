@@ -5,6 +5,15 @@ Historial de cambios del proyecto. La descarga está siempre en
 
 ---
 
+## v5.35 — Las notas MIDI se ven dibujadas dentro del clip en el arreglo
+
+Los clips de instrumento (MIDI) ya no son un bloque liso: dibujan una **miniatura del piano
+roll** dentro del clip, como en Ableton/Bitwig. Cada nota aparece como una pequeña barra,
+colocada por tono (vertical) y por tiempo (horizontal), escalada al tamaño del clip. Se
+actualiza al grabar, dibujar o editar las notas.
+
+---
+
 ## v5.34 — El piano roll, con todas las opciones del editor de audio
 
 Completa el editor MIDI con lo mismo que tiene el editor de audio:
