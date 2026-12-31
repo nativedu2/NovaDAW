@@ -1897,8 +1897,11 @@ class PianoRoll : public QWidget {
     double m_clipLen=4;             /* longitud del clip en beats (extensión total; tope de las asas) */
     bool   loopOn=false, loopDrag=false;   /* loop en el piano roll, igual que el editor de audio */
     double loopA=0, loopB=4;        /* región de loop en beats relativos al clip (por defecto = todo el clip) */
-    int    dragLoopEdge=0;          /* 1=arrastrando asa A, 2=asa B (deslizadores de loop) */
+    int    dragLoopEdge=0;          /* 1=arrastrando asa A (izq), 2=asa B (der) — redimensiona el tramo */
+    bool   loopMove=false;          /* arrastrando el CUERPO del brace: mueve todo el tramo (como Ableton) */
+    double loopMoveGrab=0;          /* desfase (beats) entre el cursor y loopA al empezar a mover el brace */
     static const int LOOP_GRAB=12;  /* tolerancia en px para agarrar un asa de loop (como el editor de audio) */
+    static const int BRACE_H=9;     /* alto del brace de loop en la regla (como el corchete de Ableton) */
     int noteH() const { return 12; }
     int rows() const { return hi-lo; }
     static const int RULER=18;   // franja superior: regla de tiempo (compases/tiempos), como el editor de audio
@@ -2186,22 +2189,29 @@ public:
             g.fillRect(xa,RULER,qMax(1,xb-xa),H-RULER, QColor(lc.red(),lc.green(),lc.blue(),26));
             // líneas de borde
             g.setPen(QPen(lc,2)); g.drawLine(xa,RULER,xa,H); g.drawLine(xb,RULER,xb,H);
+            // --- BRACE DE LOOP arriba (corchete estilo Ableton): barra horizontal que une los dos
+            //     extremos; arrastrando su CUERPO se mueve todo el tramo, los extremos lo redimensionan.
+            g.setBrush(lc); g.setPen(Qt::NoPen);
+            g.fillRect(QRect(xa, 0, qMax(1,xb-xa), BRACE_H), QColor(lc.red(),lc.green(),lc.blue(), loopOn?200:150));
+            g.fillRect(QRect(xa,0,2,RULER), lc); g.fillRect(QRect(xb-2,0,2,RULER), lc);   // patitas del corchete
             // ASAS (tiradores): tira vertical A LO ALTO de lo que se ve, con grip, en cada extremo.
+            // Miran HACIA FUERA: el izquierdo se tira de derecha a izquierda, el derecho de izquierda a
+            // derecha; la franja entre ambos es la que hace el loop.
             int vy0, vy1; visibleYBand(vy0,vy1); if(vy1<=vy0){ vy0=RULER; vy1=H; }
             auto drawHandle=[&](int x,bool left,bool hot){
                 int hw=9, y0=vy0+4, hh=qMax(40, vy1-vy0-8);   // ocupa casi toda la altura visible
                 QColor hc = hot? lc.lighter(130) : lc;
                 g.setBrush(hc); g.setPen(Qt::NoPen);
-                int bx = left? x : x-hw;                     // la tira "mira" hacia dentro
+                int bx = left? x-hw : x;                      // la tira queda POR FUERA del tramo
                 QPainterPath pth; pth.addRoundedRect(QRectF(bx,y0,hw,hh),3,3); g.drawPath(pth);
                 // rayitas de grip repartidas a lo alto
                 g.setPen(QPen(QColor(0x10,0x18,0x14,200),1));
                 for(int gy=y0+10; gy<=y0+hh-10; gy+=14){ g.drawLine(bx+hw/2-1,gy,bx+hw/2-1,gy+8); g.drawLine(bx+hw/2+1,gy,bx+hw/2+1,gy+8); }
-                // triángulo del sentido de arrastre, centrado verticalmente en lo visible
+                // flecha del sentido de arrastre: izquierda apunta a la IZQUIERDA, derecha a la DERECHA
                 g.setBrush(QColor(0xf2,0xf6,0xf4)); g.setPen(Qt::NoPen);
                 int cy=(vy0+vy1)/2; QPolygon tr;
-                if(left) tr<<QPoint(x+hw+2,cy-6)<<QPoint(x+hw+2,cy+6)<<QPoint(x+hw+9,cy);
-                else     tr<<QPoint(x-hw-2,cy-6)<<QPoint(x-hw-2,cy+6)<<QPoint(x-hw-9,cy);
+                if(left) tr<<QPoint(bx-2,cy-6)<<QPoint(bx-2,cy+6)<<QPoint(bx-9,cy);
+                else     tr<<QPoint(bx+hw+2,cy-6)<<QPoint(bx+hw+2,cy+6)<<QPoint(bx+hw+9,cy);
                 g.drawPolygon(tr);
             };
             drawHandle(xa,true, dragLoopEdge==1);
@@ -2246,13 +2256,16 @@ public:
         // --- LOOP en la regla (igual que el editor de audio): asas arrastrables + crear nuevo ---
         if(e->y()<RULER && e->x()>=keyW){
             if(e->button()==Qt::RightButton){ loopOn=false; persistLoopToClip(); applyLoopToTransport(); update(); return; }  // botón derecho: quitar loop
-            // ¿agarrar un asa (tira) del tramo? Las asas se ven siempre, con loop activo o no.
             if(loopB>loopA){
                 int xa=keyW+int(loopA*pxPerBeat), xb=keyW+int(loopB*pxPerBeat);
                 int da=qAbs(e->x()-xa), db=qAbs(e->x()-xb);
+                // extremos: redimensionan el tramo (asas que miran hacia fuera)
                 if(da<=LOOP_GRAB || db<=LOOP_GRAB){ dragLoopEdge=(da<=db)?1:2; setCursor(Qt::SizeHorCursor); return; }
+                // cuerpo del brace: MUEVE todo el tramo (como arrastrar el corchete de Ableton)
+                if(e->x()>xa+LOOP_GRAB && e->x()<xb-LOOP_GRAB){
+                    loopMove=true; loopMoveGrab=(e->x()-keyW)/pxPerBeat - loopA; setCursor(Qt::ClosedHandCursor); return; }
             }
-            // si no se agarró un asa, crear un tramo nuevo arrastrando desde aquí
+            // fuera del tramo: crear uno nuevo arrastrando desde aquí
             double b=(e->x()-keyW)/pxPerBeat; if(b<0)b=0; b=snapStart(b);
             loopA=b; loopB=b; loopDrag=true; update(); return;
         }
@@ -2296,6 +2309,10 @@ public:
             if(b>m_clipLen) b=m_clipLen;
             if(dragLoopEdge==1) loopA=qBound(0.0, qMin(b, loopB-0.0625), m_clipLen); else loopB=qBound(0.0, qMax(b, loopA+0.0625), m_clipLen);
             if(loopOn) applyLoopToTransport(); update(); return; }   // recorte EN VIVO del bucle si está activo
+        if(loopMove){ double len=loopB-loopA;                        // MOVER todo el tramo (brace de Ableton)
+            double na=snapStart((e->x()-keyW)/pxPerBeat - loopMoveGrab);
+            na=qBound(0.0, na, qMax(0.0,m_clipLen-len)); loopA=na; loopB=na+len;
+            if(loopOn) applyLoopToTransport(); update(); return; }
         if(loopDrag){ double b=(e->x()-keyW)/pxPerBeat; if(b<0)b=0; if(b>m_clipLen)b=m_clipLen; b=snapStart(b);
             loopB=qMax(loopA,b); update(); return; }
         if(loopB>loopA && e->y()<RULER && e->x()>=keyW){   // cursor de asa al pasar por los bordes (siempre visibles)
@@ -2329,7 +2346,12 @@ public:
         if(boxing){ bx1=e->pos(); update(); }
     }
     void mouseReleaseEvent(QMouseEvent*) override {
+        if(loopMove){ loopMove=false; setCursor(Qt::ArrowCursor); persistLoopToClip(); applyLoopToTransport();
+            if(loopOn) novaClipEdited();   // la unidad del bucle cambió de sitio: re-aplana para repetir desde ahí
+            novaStatus(QString("Bucle movido a [%1 \u2013 %2] pulsos").arg(loopA,0,'f',2).arg(loopB,0,'f',2));
+            update(); return; }
         if(dragLoopEdge){ dragLoopEdge=0; setCursor(Qt::ArrowCursor); persistLoopToClip(); applyLoopToTransport();
+            if(loopOn) novaClipEdited();   // cambió la unidad del bucle: re-aplana para repetir el nuevo tramo
             novaStatus(QString("Tramo: [%1 \u2013 %2] pulsos \u00B7 bot\u00F3n \u201cLoop\u201d lo reproduce en bucle \u00B7 \u201cRecortar al tramo\u201d deja solo eso").arg(loopA,0,'f',2).arg(loopB,0,'f',2));
             update(); return; }  // soltar asa
         if(loopDrag){ loopDrag=false;

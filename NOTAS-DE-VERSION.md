@@ -5,6 +5,23 @@ Historial de cambios del proyecto. La descarga está siempre en
 
 ---
 
+## v5.41 — Bucle MIDI estilo Ableton: brace con tiradores hacia fuera, mover el tramo, repetir al arrastrar
+
+Basado en la documentación oficial de Ableton Live (Clip View y "Editing MIDI"): el loop brace.
+
+- **Brace de loop** (corchete) en la regla superior del piano roll, con dos tiradores que
+  **miran hacia fuera**: el izquierdo se tira de derecha a izquierda y el derecho de izquierda a
+  derecha; la **franja central** es la que se reproduce en bucle.
+- **Arrastrar el cuerpo del brace MUEVE todo el tramo** sin cambiar su longitud (igual que el loop
+  brace de Ableton); los extremos lo redimensionan.
+- En modo bucle, **arrastrar el borde del clip en el arreglo repite la secuencia de notas** del
+  tramo para llenar la longitud nueva.
+- Mover o redimensionar el tramo con el bucle activo re-aplana el motor para repetir desde el nuevo
+  sitio.
+- Manual del programa (LEEME.txt) actualizado con la sección del bucle MIDI.
+
+---
+
 ## v5.40 — Editor MIDI: loop con los mismos gráficos del audio + repetir al arrastrar; barras de progreso
 
 **Loop del editor MIDI idéntico al de audio:**
