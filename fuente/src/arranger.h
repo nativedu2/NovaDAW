@@ -682,15 +682,34 @@ protected:
             double clipLen=qMax(0.0625, c.lenBeat);
             int rowH=qMax(2, qMin(5, hN/qMax(1,(phi-plo+1))));   // alto de cada nota, para que se distingan
             QColor nc(0xf2,0xf2,0xf5);                           // barras claras, bien visibles
-            g.setPen(Qt::NoPen); g.setBrush(nc);
-            for(const ClipNote&n:c.notes){
-                double ns=n.start, ne=n.start+qMax(0.03125, n.len);
-                if(ns>=clipLen) continue; if(ne>clipLen) ne=clipLen;   // recortar al ancho del clip
+            bool loopedMidi = c.loopOn && c.loopUnitBeats>0.001;
+            double unit = loopedMidi? c.loopUnitBeats : clipLen;
+            double regA = loopedMidi? c.loopA : 0.0;
+            // Dibuja una nota (en coords de clip) recortada al ancho del clip.
+            auto drawNote=[&](double ns,double ne,int pitch){
+                if(ns>=clipLen) return; if(ne>clipLen) ne=clipLen; if(ne<=ns) return;
                 int nx1=beatToX(c.startBeat+ns), nx2=beatToX(c.startBeat+ne);
                 if(nx2<=nx1) nx2=nx1+1; if(nx1<x1) nx1=x1; if(nx2>x2) nx2=x2;
-                int ny=botN - int((double)(n.pitch-plo)/span*hN) - rowH;
-                if(ny<topN) ny=topN;
+                int ny=botN - int((double)(pitch-plo)/span*hN) - rowH; if(ny<topN) ny=topN;
                 g.fillRect(QRect(nx1, ny, qMax(1,nx2-nx1), rowH), nc);
+            };
+            g.setPen(Qt::NoPen); g.setBrush(nc);
+            if(loopedMidi){
+                // BUCLE: repite las notas del tramo [regA, regA+unit) a lo largo de TODO el clip,
+                // de modo que al estirar el clip hacia la derecha salgan los loops repetidos dentro.
+                for(double off=0; off<clipLen-1e-6; off+=unit){
+                    for(const ClipNote&n:c.notes){
+                        double rel=n.start-regA; if(rel<-1e-6 || rel>=unit-1e-9) continue;   // solo las del tramo
+                        double ns=off+rel, ne=ns+qMax(0.03125, qMin(n.len, unit-rel));
+                        drawNote(ns,ne,n.pitch);
+                    }
+                }
+                // separadores tenues en cada repetición del bucle
+                g.setPen(QPen(QColor(0xff,0xff,0xff,60),1));
+                for(double off=unit; off<clipLen-1e-6; off+=unit){ int xr=beatToX(c.startBeat+off); if(xr>x1&&xr<x2) g.drawLine(xr,topN,xr,botN); }
+                g.setPen(Qt::NoPen);
+            } else {
+                for(const ClipNote&n:c.notes) drawNote(n.start, n.start+qMax(0.03125,n.len), n.pitch);
             }
             g.setBrush(Qt::NoBrush);
         }

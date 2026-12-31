@@ -5,6 +5,14 @@ Historial de cambios del proyecto. La descarga está siempre en
 
 ---
 
+## v5.48 — Los loops se ven repetidos dentro del clip al estirarlo
+
+Al estirar un clip MIDI en bucle hacia la derecha en el arreglo, ahora se dibujan las **repeticiones
+del tramo dentro del propio clip** (las notas del bucle se repiten para llenar la longitud), con un
+separador tenue en cada repetición, igual que en Ableton. Coincide con lo que ya reproduce el motor.
+
+---
+
 ## v5.47 — Cuantizar en el editor MIDI respeta la rejilla elegida
 
 El botón "Cuantizar" del piano roll cuadra el inicio de las notas a la **rejilla seleccionada** en el
