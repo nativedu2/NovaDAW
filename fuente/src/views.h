@@ -1435,7 +1435,7 @@ public:
             QVector<QPair<int,int>> busSrc;   // (modelIdx del instrumento, nº de bus)
             if(g_proj){ const Project* PP=(const Project*)g_proj; for(int i2=0;i2<PP->tracks.size();++i2){ if(i2==modelIdx) continue;
                 int nb=novaTrackOutBusCount(i2); if(nb<=1) continue;
-                for(int b=0;b<nb;b++){ in->addItem(QString("De %1 \u00B7 salida %2").arg(PP->tracks[i2].name).arg(b+1)); busSrc.append({i2,b}); } } }
+                for(int b=0;b<nb;b++){ in->addItem(QString("De %1 \u00B7 salida %2%3").arg(PP->tracks[i2].name).arg(b+1).arg(novaBusActivityTag(i2,b))); busSrc.append({i2,b}); } } }
             // seleccionar el item que refleje la fuente actual
             if(!inFrom.isEmpty()){ int ix=in->findText(QString("De %1").arg(inFrom.section(',',0,0).trimmed()));
                 if(ix>=0) in->setCurrentIndex(ix); else in->setCurrentIndex(qBound(0,defaultIn,nFixed-1)); }

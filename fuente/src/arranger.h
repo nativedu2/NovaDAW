@@ -955,7 +955,7 @@ protected:
                               int nb=novaTrackOutBusCount(i2); if(nb<=1) continue;   // solo instrumentos multisalida
                               if(!bm){ m.addSeparator(); bm=m.addMenu(QStringLiteral("Recibir salida de instrumento \u2192")); }
                               QMenu* im=bm->addMenu(P->tracks[i2].name);
-                              for(int b=0;b<nb;b++){ QAction*a=im->addAction(QString("%1 \u2014 %2").arg(b+1).arg(novaTrackOutBusName(i2,b)));
+                              for(int b=0;b<nb;b++){ QAction*a=im->addAction(QString("%1 \u2014 %2%3").arg(b+1).arg(novaTrackOutBusName(i2,b)).arg(novaBusActivityTag(i2,b)));
                                   a->setCheckable(true); a->setChecked(t.busSrcTrackMi==i2 && t.busSrcIdx==b);
                                   a->setData(QStringLiteral("bus:")+QString::number(i2)+":"+QString::number(b)); } }
                           if(bm){ QAction*none=bm->addAction(QStringLiteral("(quitar ruteo de salida)")); none->setData(QStringLiteral("bus:-1:0")); }

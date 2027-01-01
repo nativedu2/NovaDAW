@@ -5,6 +5,17 @@ Historial de cambios del proyecto. La descarga está siempre en
 
 ---
 
+## v5.63 — Indicador de qué salida del plugin está sonando (para identificarla al rutear)
+
+Al listar las salidas de un instrumento para rutearlas, cada salida muestra ahora su **actividad**
+(barritas ▆ + "(sonando)") según el nivel en tiempo real, para identificar cuál está en uso:
+- En el menú del arreglo **"Recibir salida de instrumento →"** (se refresca al abrirlo, así marca lo
+  que suena en ese momento).
+- En el desplegable **ENTRADA** del mezclador.
+El host calcula el nivel (pico con decaimiento) de cada bus de salida del plugin.
+
+---
+
 ## v5.62 — Ruteo de salidas en el mezclador + persistencia de tipo de pista y ruteo
 
 - **Ruteo en el mezclador**: en la ENTRADA de cada pista de audio, el desplegable incluye ahora

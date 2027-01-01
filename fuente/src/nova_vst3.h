@@ -24,6 +24,7 @@ void nova_vst3_set_transport(double bpm, double beat, int playing);
 int  nova_vst3_out_bus_count(NovaVst3* h);
 void nova_vst3_out_bus_name(NovaVst3* h, int bus, char* out, int cap);
 int  nova_vst3_read_out_bus(NovaVst3* h, int bus, float* L, float* R, int n);
+float nova_vst3_out_bus_level(NovaVst3* h, int bus);   /* nivel 0..1 del bus (para ver cuál suena) */
 /* Instrumentos VST3: encolar notas MIDI (teclado en vivo o secuenciador). */
 int  nova_vst3_is_instrument(NovaVst3* h);
 void nova_vst3_note_on(NovaVst3* h, int pitch, float vel, int chan);

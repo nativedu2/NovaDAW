@@ -95,6 +95,8 @@ QVector<QPair<QString,int>> novaInputTrackSources(int destModelIdx);// pistas qu
 void novaSetTrackBusSource(int destMi, int srcMi, int busIdx);      // la destino recibe el bus 'busIdx' del instrumento de 'srcMi' (srcMi<0 = quitar)
 int  novaTrackOutBusCount(int modelIdx);                            // nº de buses de salida del instrumento de esa pista (0 si no hay)
 QString novaTrackOutBusName(int modelIdx, int busIdx);             // nombre del bus de salida
+float   novaTrackOutBusLevel(int modelIdx, int busIdx);           // nivel 0..1 del bus (para ver cuál suena)
+QString novaBusActivityTag(int modelIdx, int busIdx);             // etiqueta "▍ (sonando)" según el nivel
 void novaTrackSetMute(int modelIdx, bool on);                      // M/S/armar centralizados (modelo+motor+sincronía de vistas)
 void novaTrackSetSolo(int modelIdx, bool on);
 void novaTrackSetArm(int modelIdx, bool on);

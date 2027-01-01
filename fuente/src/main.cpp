@@ -56,7 +56,7 @@ static QString novaBackendLabel(void){
     return QString::fromUtf8(nova_audio_backend());
 }
 
-static const char *NOVADAW_VERSION = "5.62";  // NovaDAW3, continua de la perdida v0.67
+static const char *NOVADAW_VERSION = "5.63";  // NovaDAW3, continua de la perdida v0.67
 NovaEngine *g_engine = nullptr;               // motor de audio en C (global, lo usa views.h)
 bool g_streamingOn = false;                   // streaming de clips desde disco: OFF por defecto
                                               // (el streaming daba reproducción MUDA; RAM suena bien).
@@ -505,6 +505,13 @@ inline NovaVst3* novaInstHandleForTrack(int mt){
 int novaTrackOutBusCount(int mt){ NovaVst3* v=novaInstHandleForTrack(mt); return v? nova_vst3_out_bus_count(v):0; }
 QString novaTrackOutBusName(int mt, int busIdx){ NovaVst3* v=novaInstHandleForTrack(mt); if(!v) return QString("Salida %1").arg(busIdx+1);
     char nm[128]; nova_vst3_out_bus_name(v, busIdx, nm, sizeof(nm)); QString s=QString::fromUtf8(nm); return s.isEmpty()?QString("Salida %1").arg(busIdx+1):s; }
+// Nivel 0..1 de una salida de instrumento (para marcar en el ruteo qué salida está sonando).
+float novaTrackOutBusLevel(int mt, int busIdx){ NovaVst3* v=novaInstHandleForTrack(mt); return v? nova_vst3_out_bus_level(v, busIdx):0.f; }
+// Barritas de actividad según el nivel, para mostrar junto a cada salida en los menús de ruteo.
+QString novaBusActivityTag(int mt, int busIdx){ float lv=novaTrackOutBusLevel(mt,busIdx);
+    if(lv<0.002f) return QString();
+    int bars=lv>0.5f?4:lv>0.2f?3:lv>0.05f?2:1; QString s=" "; for(int i=0;i<bars;i++) s+=QString::fromUtf8("\u2588");
+    return s+" (sonando)"; }
 // Instrumento VST3 de la pista ARMADA al que va el teclado en vivo (y las notas dibujadas).
 #include <atomic>
 inline std::atomic<NovaVst3*>& novaLiveInstVst3(){ static std::atomic<NovaVst3*> p{nullptr}; return p; }
@@ -3505,7 +3512,7 @@ extern "C" int nova_sampler_load(const char* dir);
 int main(int argc, char **argv) {
     QApplication app(argc, argv);
     nova_vst3_logline("=========================================");
-    nova_vst3_logline("NovaDAW3 ARRANCADO  v" "5.62");
+    nova_vst3_logline("NovaDAW3 ARRANCADO  v" "5.63");
     if (qEnvironmentVariableIsSet("NOVA_LIGHT")) novaLight()=true;
     // Cargar el banco de muestras del bajo realista (junto al .exe: samples/bass).
     { QString sd=QCoreApplication::applicationDirPath()+"/samples/bass";

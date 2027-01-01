@@ -232,6 +232,7 @@ struct NovaVst3 {
     std::vector<std::vector<float>> busL, busR;   // último bloque renderizado por cada bus de salida
     int lastN=0;                                  // nº de muestras del último render (para leer buses)
     int multiOut=0;                               // 1 = renderizar TODOS los buses de salida (si el plugin lo admite)
+    std::vector<float> busPk;                     // nivel (pico con decaimiento) de cada bus, para ver cuál suena
     long long timeSamples=0;     // posición para el ProcessContext (avanza por bloque)
     // --- cola de notas MIDI para instrumentos ---
     std::mutex       noteMx;
@@ -594,6 +595,15 @@ extern "C" void nova_vst3_process(NovaVst3* h, const float* inL, const float* in
         if(outL&&inL)memcpy(outL,inL,n*sizeof(float)); if(outR&&inR)memcpy(outR,inR,n*sizeof(float)); return; }
     h->lastN=n;                               // los buses renderizados quedan en h->busL/busR (para ruteo)
     for(int i=0;i<n;i++){ if(outL)outL[i]=h->busL[0][i]; if(outR)outR[i]=h->busR[0][i]; }   // bus 0 = salida principal -> pista
+    // nivel (pico con decaimiento) de cada bus, para indicar en la UI qué salida está sonando
+    if((int)h->busPk.size()<nob) h->busPk.resize(nob,0.f);
+    for(int b=0;b<nob;b++){ float pk=0; const float* L=h->busL[b].data(); const float* R=h->busR[b].data();
+        for(int i=0;i<n;i++){ float a=L[i]<0?-L[i]:L[i]; if(a>pk)pk=a; float b2=R[i]<0?-R[i]:R[i]; if(b2>pk)pk=b2; }
+        float cur=h->busPk[b]*0.80f; h->busPk[b]= pk>cur? pk : cur; }   // ataque rápido, caída lenta
+}
+/* Nivel actual (0..1) de un bus de salida, para que la UI marque qué salida del plugin está sonando. */
+extern "C" float nova_vst3_out_bus_level(NovaVst3* h, int bus){
+    if(!h || bus<0 || bus>=(int)h->busPk.size()) return 0.f; return h->busPk[bus];
 }
 
 /* ---- ESTADO del plugin (instrumento cargado en Kontakt/Maschine/KK) ----
