@@ -56,7 +56,7 @@ static QString novaBackendLabel(void){
     return QString::fromUtf8(nova_audio_backend());
 }
 
-static const char *NOVADAW_VERSION = "5.64";  // NovaDAW3, continua de la perdida v0.67
+static const char *NOVADAW_VERSION = "5.65";  // NovaDAW3, continua de la perdida v0.67
 NovaEngine *g_engine = nullptr;               // motor de audio en C (global, lo usa views.h)
 bool g_streamingOn = false;                   // streaming de clips desde disco: OFF por defecto
                                               // (el streaming daba reproducción MUDA; RAM suena bien).
@@ -3091,7 +3091,7 @@ static inline bool hasRealTakes(const Track& t){ for(const Take& k:t.takes) if(!
 
 static void buildFromProject(NovaEngine* e, const Project& P, PluginChains* claps, TrackFxCtx* fxctx, PluginChains* groupClaps){
     std::vector<NovaInstSched> newScheds;   // calendario de notas de los clips por instrumento VST3
-    if(e==g_engine){ novaLiveVst3().clear(); novaLiveInstVst3().store(nullptr, std::memory_order_relaxed); }  // se repuebla abajo
+    if(e==g_engine){ novaLiveVst3().clear(); novaLiveInstVst3().store(nullptr, std::memory_order_relaxed); nova_clear_bus_sources(e); }  // se repuebla abajo
     // --- streaming desde disco: solo el motor en tiempo real y si está activado ---
     bool rtEngine = (e==g_engine);
     bool doStream = rtEngine && g_streamingOn;
@@ -3425,7 +3425,9 @@ static void buildFromProject(NovaEngine* e, const Project& P, PluginChains* clap
         if(fxctx && tr<64) fxctx->rackOn[tr] = t.rackOn?1:0;   // RACK: plugins en paralelo si está activo
         // RUTEO MULTISALIDA: esta pista recibe un bus de un instrumento de otra pista
         if(fxctx && tr<64 && t.busSrcTrackMi>=0 && t.busSrcTrackMi<m2e.size() && m2e[t.busSrcTrackMi]>=0){
-            fxctx->busSrcTrk[tr]=m2e[t.busSrcTrackMi]; fxctx->busSrcIdx[tr]=t.busSrcIdx; }
+            fxctx->busSrcTrk[tr]=m2e[t.busSrcTrackMi]; fxctx->busSrcIdx[tr]=t.busSrcIdx;
+            // el instrumento fuente debe procesarse SIEMPRE (aunque esté muteado) para llenar sus buses
+            if(e==g_engine) nova_set_bus_source(e, m2e[t.busSrcTrackMi], 1); }
         if(claps) claps->push_back(chain);            // alineado al indice de pista del motor
         voice++;
     }
@@ -3527,7 +3529,7 @@ extern "C" int nova_sampler_load(const char* dir);
 int main(int argc, char **argv) {
     QApplication app(argc, argv);
     nova_vst3_logline("=========================================");
-    nova_vst3_logline("NovaDAW3 ARRANCADO  v" "5.64");
+    nova_vst3_logline("NovaDAW3 ARRANCADO  v" "5.65");
     if (qEnvironmentVariableIsSet("NOVA_LIGHT")) novaLight()=true;
     // Cargar el banco de muestras del bajo realista (junto al .exe: samples/bass).
     { QString sd=QCoreApplication::applicationDirPath()+"/samples/bass";

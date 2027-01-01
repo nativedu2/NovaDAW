@@ -167,6 +167,7 @@ struct NovaEngine {
     int    loopOn;
     Track  tracks[MAX_TRACKS];
     int    ntracks;
+    int    busSrc[MAX_TRACKS];       /* 1 = esta pista es FUENTE de bus (instrumento multisalida ruteado): se procesa siempre para llenar sus buses */
     float  masterLevel;
     float  masterGain;
     int    limiterOn;
@@ -235,6 +236,7 @@ NovaEngine* nova_create(int sampleRate){
     e->masterGain=1.0f; e->limiterOn=1;
     e->capTrack=-1; e->capBuf=0; e->capLen=0; e->capCap=0;
     e->ncap=0; for(int i=0;i<16;i++){ e->capB[i]=0; e->capTrk[i]=-1; e->capL[i]=0; e->capC[i]=0; }
+    for(int i=0;i<MAX_TRACKS;i++) e->busSrc[i]=0;
     return e;
 }
 /* --- Captura interna (resample/bounce) de una o VARIAS pistas ya procesadas --- */
@@ -366,6 +368,8 @@ void nova_group_setup(NovaEngine*e,int g,float gain,float pan,int dest,int inden
     if(dest<0)dest=0; if(dest>2 && dest<10)dest=0; if(dest>=10 && dest-10>=e->ngbus)dest=0;
     e->gDest[g]=dest; e->gIndent[g]=indent; e->gMute[g]=mute?1:0; }
 void nova_set_group_fx_cb(NovaEngine*e,nova_track_fx_cb cb,void* ud){ if(e){ e->groupFxCb=cb; e->groupFxUd=ud; } }
+void nova_set_bus_source(NovaEngine*e,int track,int on){ if(e&&track>=0&&track<MAX_TRACKS) e->busSrc[track]=on?1:0; }
+void nova_clear_bus_sources(NovaEngine*e){ if(e) for(int i=0;i<MAX_TRACKS;i++) e->busSrc[i]=0; }
 void nova_group_sends(NovaEngine*e,int g,float a,float b,float c,float d){ if(!e||g<0||g>=e->ngbus)return;
     e->gSend[g][0]=a<0?0:a; e->gSend[g][1]=b<0?0:b; e->gSend[g][2]=c<0?0:c; e->gSend[g][3]=d<0?0:d; }
 float nova_group_level(NovaEngine*e,int g){ return (e&&g>=0&&g<e->ngbus)?e->gLevel[g]:0; }
@@ -763,13 +767,18 @@ void nova_render(NovaEngine*e,float*out,int nframes){
         Track*tr=&e->tracks[t];
         tr->level=0;
         if(tr->busRole) continue;                /* los retornos se procesan en la 2a pasada */
-        if(tr->mute) continue;                    /* muteado: ni seco ni envios */
+        int isBusSrc = e->busSrc[t];             /* instrumento cuyo audio rutea otra pista: procesar SIEMPRE */
+        if(tr->mute && !isBusSrc) continue;      /* muteado y no es fuente de bus: saltar del todo */
         int dryAud   = (!e->anySolo || tr->solo); /* suena en seco al master */
         int sendAudA = (!e->anySolo || tr->solo || (tr->sendA>0.0001f && soloRetA));
         int sendAudB = (!e->anySolo || tr->solo || (tr->sendB>0.0001f && soloRetB));
         int sendAudC = (!e->anySolo || tr->solo || (tr->sendC>0.0001f && soloRetC));
         int sendAudD = (!e->anySolo || tr->solo || (tr->sendD>0.0001f && soloRetD));
-        if(!dryAud && !sendAudA && !sendAudB && !sendAudC && !sendAudD) continue;   /* nada que aportar */
+        if(!dryAud && !sendAudA && !sendAudB && !sendAudC && !sendAudD && !isBusSrc) continue;   /* nada que aportar y no es fuente */
+        /* Si es fuente de bus pero no debería sonar (muteada o sin aportar por el solo), la procesamos
+           igualmente para LLENAR SUS BUSES, pero no la enviamos al master ni a los retornos. */
+        int outSilenced = isBusSrc && (tr->mute || (!dryAud && !sendAudA && !sendAudB && !sendAudC && !sendAudD));
+        if(outSilenced){ dryAud=0; sendAudA=sendAudB=sendAudC=sendAudD=0; }
         memset(sc,0,sizeof(float)*nframes*2);
         float tpk=0;
         /* MONITORIZACIÓN (como Ableton): In => la pista pasa solo su ENTRADA (resample/ruteo) y
@@ -967,7 +976,10 @@ void nova_render(NovaEngine*e,float*out,int nframes){
     e->masterLevel=(peakL>peakR?peakL:peakR);
     if(e->playing){
         e->posSample+=nframes;
-        if(e->loopOn && e->posSample>=e->loopB) e->posSample=e->loopA;
+        // Con BUCLE activo, el cabezal NUNCA sale del tramo [loopA,loopB): si lo pasa por el final O
+        // está por delante del inicio, vuelve a loopA. Así la línea de tiempo solo corre dentro del loop.
+        if(e->loopOn && e->loopB>e->loopA && (e->posSample>=e->loopB || e->posSample<e->loopA))
+            e->posSample=e->loopA;
     }
 }
 

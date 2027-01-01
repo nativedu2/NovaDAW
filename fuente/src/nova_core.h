@@ -41,6 +41,8 @@ void   nova_group_setup(NovaEngine*, int g, float gain, float pan, int dest, int
 float  nova_group_level(NovaEngine*, int g);
 void   nova_group_fader(NovaEngine*, int g, float gain, float pan, int mute);  /* actualización en vivo del fader */
 void   nova_group_sends(NovaEngine*, int g, float a, float b, float c, float d);  /* reenvíos del grupo a retornos A/B/C/D */
+void   nova_set_bus_source(NovaEngine*, int track, int on);   /* marca una pista como fuente de bus (instrumento ruteado) */
+void   nova_clear_bus_sources(NovaEngine*);                   /* limpia todas las marcas de fuente de bus */
 
 /* pistas */
 int  nova_add_track(NovaEngine*, const char* name);

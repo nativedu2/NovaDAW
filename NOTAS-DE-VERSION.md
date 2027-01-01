@@ -5,6 +5,23 @@ Historial de cambios del proyecto. La descarga está siempre en
 
 ---
 
+## v5.65 — Las pistas ruteadas ya suenan + la línea de tiempo no sale del loop
+
+Dos arreglos:
+
+- **Las pistas ruteadas ahora SÍ se oyen al reproducir.** Una pista que recibe la salida de un
+  instrumento multisalida dependía de que ese instrumento se procesara en el mismo bloque; si el
+  instrumento estaba muteado o silenciado por el solo, sus buses quedaban vacíos y la pista ruteada
+  no sonaba. Ahora el instrumento **fuente de bus se procesa siempre** (para llenar sus buses),
+  aunque su propia salida al máster esté muteada o no suene por el solo. Así puedes mutear el
+  instrumento original y escuchar solo las pistas ruteadas, o solear una pista ruteada y oírla.
+- **La línea de tiempo roja nunca sale del loop.** Con el bucle activo (tanto en el arreglo como en
+  el editor MIDI, audio o instrumento), el cabezal se mantiene **siempre dentro del tramo del loop**:
+  si lo pasa por el final o queda por delante del inicio, vuelve al principio del loop. Nunca corre
+  fuera de la zona marcada.
+
+---
+
 ## v5.64 — Grabar cada salida en su pista: cada pista solo graba el sonido de SU salida
 
 La grabación multipista ya aislaba cada pista (graba su propia salida procesada), pero ahora además:
