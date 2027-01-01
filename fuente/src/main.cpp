@@ -56,7 +56,7 @@ static QString novaBackendLabel(void){
     return QString::fromUtf8(nova_audio_backend());
 }
 
-static const char *NOVADAW_VERSION = "5.60";  // NovaDAW3, continua de la perdida v0.67
+static const char *NOVADAW_VERSION = "5.61";  // NovaDAW3, continua de la perdida v0.67
 NovaEngine *g_engine = nullptr;               // motor de audio en C (global, lo usa views.h)
 bool g_streamingOn = false;                   // streaming de clips desde disco: OFF por defecto
                                               // (el streaming daba reproducción MUDA; RAM suena bien).
@@ -1543,7 +1543,22 @@ public:
         if(MixerView::instance) MixerView::instance->rebuild();
         statusBar()->showMessage(QString("Audio importado en \u00AB%1\u00BB \u00B7 %2 beats \u00B7 en el mezclador y listo para Play").arg(proj.tracks[tgt].name).arg(c.lenBeat,0,'f',1),5000);
     }
+    // Captura el ESTADO de cada plugin vivo (instrumento cargado) en su Device del modelo, para que
+    // se guarde con el proyecto. Se llama antes de guardar o de hacer una copia de seguridad.
+    void capturePluginStates(){
+        if(!g_engine) return;
+        for(int mti=0; mti<proj.tracks.size(); ++mti){ Track& t=proj.tracks[mti];
+            for(int di=0; di<t.devices.size(); ++di){ Device& d=t.devices[di];
+                if(d.pluginClap || d.pluginPath.isEmpty()) continue;
+                NovaVst3* v=novaLiveVst3At(mti,di); if(!v) continue;
+                int len=0; unsigned char* s=nova_vst3_get_state(v,&len);
+                if(s && len>0){ d.state=QByteArray((const char*)s,len); }
+                if(s) free(s);
+            }
+        }
+    }
     bool saveProjectTo(const QString& path){
+        capturePluginStates();                                  // guarda el instrumento cargado en cada plugin
         QString base=QFileInfo(path).completeBaseName();        // nombre del proyecto (sin .ndaw)
         if(base.isEmpty()) base=QStringLiteral("Proyecto sin t\u00EDtulo");
         QString dir=QFileInfo(path).absolutePath();
@@ -1591,6 +1606,7 @@ public:
     void autoBackup(){
         if(m_projPath.isEmpty()) return;                 // solo si el proyecto ya se guardó alguna vez
         if(!dirty) return;                               // nada que respaldar si no hay cambios
+        capturePluginStates();                           // incluye el instrumento cargado en la copia
         QFileInfo fi(m_projPath); QString dir=fi.absolutePath(); QString base=fi.completeBaseName();
         QString bdir=dir+"/_copias"; QDir().mkpath(bdir);
         // El audio se referencia por ruta RELATIVA al .ndaw; para que la copia se pueda abrir, guardamos
@@ -3312,7 +3328,9 @@ static void buildFromProject(NovaEngine* e, const Project& P, PluginChains* clap
                         NovaVst3* v=nullptr; bool reused=false; LoadedPlugin pooled;
                         if(mainBuild && poolTake(d.pluginPath, false, pooled)){ v=pooled.vst; reused=true; }  // reutilizar (conserva Kontakt)
                         if(!v){ if(mainBuild) novaProgressSet(QString("Cargando plugin: %1").arg(QFileInfo(d.pluginPath).fileName()), -1);
-                                v=nova_vst3_open(d.pluginPath.toLocal8Bit().constData(), esr, 8192); }
+                                v=nova_vst3_open(d.pluginPath.toLocal8Bit().constData(), esr, 8192);
+                                // RESTAURA el estado guardado (instrumento cargado: Scarbee en Kontakt, etc.)
+                                if(v && !d.state.isEmpty()) nova_vst3_set_state(v, (const unsigned char*)d.state.constData(), d.state.size()); }
                         if(v){ LoadedPlugin lp; lp.vst=v; lp.chain=qBound(0,d.chain,3); lp.path=d.pluginPath; chain.push_back(lp);
                             if(mainBuild){
                                 novaLiveVst3().insert(((quint32)mti<<16)|(quint32)(di&0xffff), v);
@@ -3487,7 +3505,7 @@ extern "C" int nova_sampler_load(const char* dir);
 int main(int argc, char **argv) {
     QApplication app(argc, argv);
     nova_vst3_logline("=========================================");
-    nova_vst3_logline("NovaDAW3 ARRANCADO  v" "5.60");
+    nova_vst3_logline("NovaDAW3 ARRANCADO  v" "5.61");
     if (qEnvironmentVariableIsSet("NOVA_LIGHT")) novaLight()=true;
     // Cargar el banco de muestras del bajo realista (junto al .exe: samples/bass).
     { QString sd=QCoreApplication::applicationDirPath()+"/samples/bass";

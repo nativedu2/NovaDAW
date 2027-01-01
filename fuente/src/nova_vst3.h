@@ -14,6 +14,10 @@ void nova_vst3_process(NovaVst3* h, const float* inL, const float* inR,
 const char* nova_vst3_name(NovaVst3* h);
 void nova_vst3_close(NovaVst3* h);
 void nova_vst3_logline(const char* msg);   // escribe una línea en nova_plugin_log.txt
+/* Estado del plugin (instrumento cargado): guardar/restaurar con el proyecto.
+   get: devuelve bloque malloc() (liberar con free) y *len; set: restaura. */
+unsigned char* nova_vst3_get_state(NovaVst3* h, int* len);
+void           nova_vst3_set_state(NovaVst3* h, const unsigned char* data, int len);
 /* Transporte del host (tempo/posición/play) para que los plugins sincronicen al tempo del DAW. */
 void nova_vst3_set_transport(double bpm, double beat, int playing);
 /* Multisalida: buses de salida del plugin (para rutear a distintas pistas). */

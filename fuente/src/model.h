@@ -116,6 +116,7 @@ struct Device { QString name; QString mode="Espectro"; QVector<Param> params; bo
     QString pluginPath;        // ruta del .vst3/.clap si es un plugin externo
     bool    pluginClap=false;  // true=CLAP, false=VST3 (o efecto interno si pluginPath vacio)
     int     sidechainSrc=-1;   // fuente de sidechain (índice de pista modelo), -1 = ninguna
+    QByteArray state;          // estado interno del plugin (instrumento cargado en Kontakt/Maschine/KK) para guardar/restaurar
     int     chain=0;           // cadena del RACK (0..3): plugins de la misma cadena en serie, cadenas distintas en paralelo
     QVector<RackZone> zones;   // zonas (solo en un rack de instrumentos)
 };

@@ -11,6 +11,7 @@
 #include "pluginterfaces/vst/ivstevents.h"
 #include "pluginterfaces/vst/vstspeaker.h"
 #include "pluginterfaces/gui/iplugview.h"
+#include "pluginterfaces/base/ibstream.h"
 #include <string.h>
 #include <string>
 #include <vector>
@@ -593,6 +594,63 @@ extern "C" void nova_vst3_process(NovaVst3* h, const float* inL, const float* in
         if(outL&&inL)memcpy(outL,inL,n*sizeof(float)); if(outR&&inR)memcpy(outR,inR,n*sizeof(float)); return; }
     h->lastN=n;                               // los buses renderizados quedan en h->busL/busR (para ruteo)
     for(int i=0;i<n;i++){ if(outL)outL[i]=h->busL[0][i]; if(outR)outR[i]=h->busR[0][i]; }   // bus 0 = salida principal -> pista
+}
+
+/* ---- ESTADO del plugin (instrumento cargado en Kontakt/Maschine/KK) ----
+   IBStream en memoria para llamar a IComponent::getState/setState y guardar/restaurar el estado. */
+class NovaMemStream : public Steinberg::IBStream {
+public:
+    std::vector<char> buf; Steinberg::int64 pos=0;
+    NovaMemStream(){} NovaMemStream(const char* d,int n){ buf.assign(d,d+n); }
+    Steinberg::tresult PLUGIN_API queryInterface(const Steinberg::TUID iid, void** obj) override {
+        if(Steinberg::FUnknownPrivate::iidEqual(iid, Steinberg::IBStream::iid) ||
+           Steinberg::FUnknownPrivate::iidEqual(iid, Steinberg::FUnknown::iid)){ *obj=this; return Steinberg::kResultOk; }
+        *obj=nullptr; return Steinberg::kNoInterface;
+    }
+    Steinberg::uint32 PLUGIN_API addRef() override { return 1; }
+    Steinberg::uint32 PLUGIN_API release() override { return 1; }
+    Steinberg::tresult PLUGIN_API read(void* b,Steinberg::int32 n,Steinberg::int32* nr) override {
+        Steinberg::int64 avail=(Steinberg::int64)buf.size()-pos; if(avail<0)avail=0;
+        Steinberg::int32 k=(n<avail)?n:(Steinberg::int32)avail;
+        if(k>0){ memcpy(b, buf.data()+pos, k); pos+=k; } if(nr)*nr=k; return Steinberg::kResultOk;
+    }
+    Steinberg::tresult PLUGIN_API write(void* b,Steinberg::int32 n,Steinberg::int32* nw) override {
+        if(pos+n > (Steinberg::int64)buf.size()) buf.resize(pos+n);
+        if(n>0){ memcpy(buf.data()+pos, b, n); pos+=n; } if(nw)*nw=n; return Steinberg::kResultOk;
+    }
+    Steinberg::tresult PLUGIN_API seek(Steinberg::int64 p,Steinberg::int32 mode,Steinberg::int64* result) override {
+        if(mode==kIBSeekSet) pos=p; else if(mode==kIBSeekCur) pos+=p; else pos=(Steinberg::int64)buf.size()+p;
+        if(pos<0)pos=0; if(result)*result=pos; return Steinberg::kResultOk;
+    }
+    Steinberg::tresult PLUGIN_API tell(Steinberg::int64* p) override { if(p)*p=pos; return Steinberg::kResultOk; }
+};
+/* Guarda el estado: [4 bytes lenComp][estado del componente][4 bytes lenCtrl][estado del controlador].
+   Devuelve un bloque malloc() que el llamante libera con free(). *len recibe el tamaño. */
+extern "C" unsigned char* nova_vst3_get_state(NovaVst3* h, int* len){
+    if(len)*len=0; if(!h || !h->comp) return nullptr;
+    NovaMemStream cs, ks;
+    int okc=0, okk=0;
+    if(NOVA_PLUGIN_TRY()){ if(h->comp->getState(&cs)==kResultOk) okc=1; NOVA_PLUGIN_END(); }
+    if(h->ctrl){ if(NOVA_PLUGIN_TRY()){ if(h->ctrl->getState(&ks)==kResultOk) okk=1; NOVA_PLUGIN_END(); } }
+    if(!okc && !okk) return nullptr;
+    int lc=okc?(int)cs.buf.size():0, lk=okk?(int)ks.buf.size():0;
+    int total=8+lc+lk; unsigned char* out=(unsigned char*)malloc(total); if(!out) return nullptr;
+    memcpy(out,   &lc,4); if(lc) memcpy(out+4, cs.buf.data(), lc);
+    memcpy(out+4+lc, &lk,4); if(lk) memcpy(out+8+lc, ks.buf.data(), lk);
+    if(len)*len=total; return out;
+}
+/* Restaura el estado guardado por nova_vst3_get_state. */
+extern "C" void nova_vst3_set_state(NovaVst3* h, const unsigned char* data, int len){
+    if(!h || !h->comp || !data || len<8) return;
+    int lc=0, lk=0; memcpy(&lc, data, 4);
+    if(lc<0 || 4+lc+4 > len) return;
+    memcpy(&lk, data+4+lc, 4); if(lk<0 || 8+lc+lk > len) lk=0;
+    if(lc>0){ NovaMemStream cs((const char*)data+4, lc);
+        if(NOVA_PLUGIN_TRY()){ h->comp->setState(&cs); NOVA_PLUGIN_END(); }
+        if(h->ctrl){ cs.pos=0; if(NOVA_PLUGIN_TRY()){ h->ctrl->setComponentState(&cs); NOVA_PLUGIN_END(); } } }
+    if(lk>0 && h->ctrl){ NovaMemStream ks((const char*)data+8+lc, lk);
+        if(NOVA_PLUGIN_TRY()){ h->ctrl->setState(&ks); NOVA_PLUGIN_END(); } }
+    novaLog("estado del plugin restaurado", h->name.c_str());
 }
 
 extern "C" const char* nova_vst3_name(NovaVst3* h){ return h? h->name.c_str():""; }

@@ -40,6 +40,8 @@ inline bool save(const Project&P, const QString&path){
         if(!t.sound.isEmpty()) o<<"SND\t"<<t.sound<<"\t"<<t.iTono<<"\t"<<t.iAtaque<<"\t"<<t.iLiberacion<<"\t"<<t.iPegada<<"\t"<<t.iDrive<<"\t"<<t.iNivel<<"\n";
         for(const Device&d:t.devices){   // plugins/efectos de la pista
             o<<"DEV\t"<<d.name<<"\t"<<(d.pluginClap?1:0)<<"\t"<<d.pluginPath<<"\t"<<d.sidechainSrc<<"\t"<<d.chain<<"\n";   // chain al final (compat)
+            // ESTADO del plugin (instrumento cargado): base64 en su propia línea, tras el DEV
+            if(!d.state.isEmpty()) o<<"PSTATE\t"<<QString::fromLatin1(d.state.toBase64())<<"\n";
             for(const RackZone&z:d.zones) o<<"ZONE\t"<<z.instrument<<"\t"<<z.loKey<<"\t"<<z.hiKey<<"\t"<<z.loVel<<"\t"<<z.hiVel<<"\n";
         }
         for(const Take&tk:t.takes){ o<<"TAKE\t"<<tk.name<<"\t"<<col(tk.color)<<"\t"<<(tk.warp?1:0)
@@ -178,6 +180,8 @@ inline bool load(Project&P, const QString&path){
             if(p.size()>5) d.chain=p.value(5).toInt();
             d.mode=d.pluginPath.isEmpty()?"Plugin":(d.pluginClap?"CLAP":"VST3");
             d.params={ {"Mezcla","100%",1.0} }; cur.devices.push_back(d); }
+        else if(u.startsWith("PSTATE")){ auto p=fields(line);   // estado del plugin -> al último DEV
+            if(!cur.devices.isEmpty()) cur.devices.last().state=QByteArray::fromBase64(p.value(1).toLatin1()); }
         else if(u.startsWith("ZONE")){ auto p=fields(line); if(!cur.devices.isEmpty()){ RackZone z;
             z.instrument=p.value(1); z.loKey=p.value(2).toInt(); z.hiKey=p.value(3).toInt();
             z.loVel=p.value(4).toInt(); z.hiVel=p.value(5).toInt(); cur.devices.last().zones.push_back(z); } }

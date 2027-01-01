@@ -5,6 +5,19 @@ Historial de cambios del proyecto. La descarga está siempre en
 
 ---
 
+## v5.61 — Se guarda el ESTADO del plugin (el instrumento cargado) con el proyecto
+
+Antes, al reabrir, el proyecto recordaba que había Kontakt/Maschine pero NO lo que tenían cargado
+dentro (p. ej. el Scarbee Rickenbacker en Kontakt, o los sonidos de Maschine). Ahora:
+- Al guardar (y en las copias de seguridad) se captura el **estado interno** de cada plugin VST3
+  (`IComponent::getState` + estado del controlador) y se guarda en el `.ndaw` (base64).
+- Al abrir el proyecto, tras instanciar el plugin se le **restaura ese estado** (`setState`), así
+  Kontakt reaparece con su instrumento, Maschine con sus sonidos y Komplete Kontrol con su patch.
+- Protegido con el cortafuegos de plugins (si un plugin falla al leer/escribir su estado, no tumba
+  el programa).
+
+---
+
 ## v5.60 — Pistas por color, instrumentos graban MIDI, y el editor corre solo en el loop
 
 - **Color por tipo de pista**: en el arreglo, las pistas de audio (ámbar), instrumento/MIDI (verde) y
