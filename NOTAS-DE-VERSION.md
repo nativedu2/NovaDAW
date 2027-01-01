@@ -5,6 +5,20 @@ Historial de cambios del proyecto. La descarga está siempre en
 
 ---
 
+## v5.60 — Pistas por color, instrumentos graban MIDI, y el editor corre solo en el loop
+
+- **Color por tipo de pista**: en el arreglo, las pistas de audio (ámbar), instrumento/MIDI (verde) y
+  retorno (azul) se distinguen por un tinte de fondo, una franja de color más ancha y una etiqueta
+  (AUD / MIDI / RET).
+- **Las pistas de instrumento graban MIDI**: al añadir un instrumento VST a una pista, ésta pasa a ser
+  de INSTRUMENTO, así que grabar en ella graba MIDI (antes, si la pista seguía marcada como audio,
+  grababa audio). Las pistas de audio graban audio.
+- **Editor: la línea de tiempo corre solo en el loop**: al marcar un tramo con las asas, el transporte
+  hace bucle solo en esa zona y el cabezal se sitúa en su inicio, así recorre solo el tramo y no desde
+  el principio. Al salir del editor, ese bucle no afecta al arreglo.
+
+---
+
 ## v5.59 — Grabar en varias pistas de audio a la vez (multipista)
 
 - El motor soporta **captura multipista** (hasta 16 pistas simultáneas).

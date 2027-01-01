@@ -399,8 +399,19 @@ protected:
             // ===== CABECERA (clavada al diseno del usuario) =====
             QRect hd(0,y,HDR,h);
             g.fillRect(hd, t.indent>0?T_HDR2():T_HDR());
+            // --- TINTE DE FONDO según el TIPO de pista, para diferenciarlas de un vistazo ---
+            if(!t.isGroup){ QColor tint;
+                if(t.kind==TrackKind::Instrument) tint=QColor(0x6f,0xb0,0x6f,34);   // verde = instrumento (MIDI)
+                else if(t.kind==TrackKind::Return) tint=QColor(0x5a,0x9a,0xd0,34);  // azul = retorno
+                else tint=QColor(0xd0,0x90,0x40,30);                                // ámbar = audio
+                g.fillRect(hd, tint);
+            }
             if (i==selHeader) g.fillRect(hd, QColor(0xff,0xff,0xff,20));   // pista seleccionada (realce neutro, como Ableton)
-            g.fillRect(ind,y,3,h, t.edge);                 // franja de color de identidad
+            g.fillRect(ind,y,5,h, t.edge);                 // franja de color de identidad (más ancha)
+            // icono de tipo junto a la franja
+            if(!t.isGroup && h>14){ g.setPen(QColor(0xff,0xff,0xff,150)); QFont sf=g.font(); sf.setPointSize(7); sf.setBold(true); g.setFont(sf);
+                const char* tag = (t.kind==TrackKind::Instrument)?"MIDI":(t.kind==TrackKind::Return)?"RET":"AUD";
+                g.drawText(ind+8, y+11, tag); }
             // --- VU de nivel en el borde derecho de la cabecera (verde/amarillo/rojo, como Ableton) ---
             if(!t.isGroup && h>14){ int mw=4, mx=HDR-mw-2, my=y+3, mh=h-6;
                 g.fillRect(mx,my,mw,mh, QColor(0x10,0x10,0x10));

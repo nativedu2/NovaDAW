@@ -2053,7 +2053,10 @@ public:
         int vh=sa->viewport()->height();
         sa->verticalScrollBar()->setValue(qMax(0, y - vh/2));
     }
-    void showEvent(QShowEvent*e) override { QWidget::showEvent(e); registerEditorFns(); applyWidth(); fitToView(); scrollToContent(); }
+    void showEvent(QShowEvent*e) override { QWidget::showEvent(e); registerEditorFns(); applyWidth(); fitToView(); scrollToContent();
+        applyLoopToTransport(); }   // al abrir el editor, activa el bucle del tramo si lo hay
+    void hideEvent(QHideEvent*e) override { QWidget::hideEvent(e);
+        if(g_engine) nova_set_loop(g_engine,0,0,0); }   // al salir del editor, no dejar el bucle del tramo afectando al arreglo
     // ENCAJAR EL CLIP a su contenido: ajusta la longitud del clip (lenBeat) al final de la última
     // nota, redondeado al compás (mínimo 1 compás). Si el clip era más corto que sus notas, crece
     // para contenerlas; si era más largo, se encoge. Luego encaja la vista al clip completo.
@@ -2093,8 +2096,21 @@ public:
     // Aplica el loop del piano roll al transporte (mapea beats del clip a beats de canción).
     void applyLoopToTransport(){
         if(!g_engine) return;
-        if(loopOn && loopB>loopA) nova_set_loop(g_engine, m_clipStart+loopA, m_clipStart+loopB, 1);
+        // Un TRAMO seleccionado con las asas (aunque no esté "consolidado") hace que el transporte
+        // recorra SOLO esa zona: la línea de tiempo del editor corre solo en el loop, no desde el
+        // principio. Solo se desactiva el bucle cuando el tramo es TODO el clip.
+        bool subRegion = (loopB>loopA) && (loopA>1e-4 || loopB < m_clipLen-1e-4);
+        if(loopOn || subRegion) nova_set_loop(g_engine, m_clipStart+loopA, m_clipStart+loopB, 1);
         else nova_set_loop(g_engine, 0, 0, 0);
+    }
+    // Sitúa el cabezal al inicio del tramo para que la reproducción arranque dentro del loop.
+    void moveHeadToLoopStart(){
+        if(!g_engine) return;
+        if((loopB>loopA) && (loopA>1e-4 || loopB < m_clipLen-1e-4)){
+            double pos=nova_get_pos_beat(g_engine);
+            if(pos < m_clipStart+loopA-1e-6 || pos > m_clipStart+loopB+1e-6)
+                nova_set_pos_beat(g_engine, m_clipStart+loopA);
+        }
     }
     // Guarda las notas en el clip ligado y reconstruye el motor (para que SUENEN).
     void persist(){
@@ -2472,18 +2488,18 @@ public:
         if(boxing){ bx1=e->pos(); update(); }
     }
     void mouseReleaseEvent(QMouseEvent*) override {
-        if(loopMove){ loopMove=false; setCursor(Qt::ArrowCursor); persistLoopToClip(); applyLoopToTransport();
+        if(loopMove){ loopMove=false; setCursor(Qt::ArrowCursor); persistLoopToClip(); applyLoopToTransport(); moveHeadToLoopStart();
             if(loopOn) novaClipEdited();   // la unidad del bucle cambió de sitio: re-aplana para repetir desde ahí
             novaStatus(QString("Bucle movido a [%1 \u2013 %2] pulsos").arg(loopA,0,'f',2).arg(loopB,0,'f',2));
             update(); return; }
-        if(dragLoopEdge){ dragLoopEdge=0; setCursor(Qt::ArrowCursor); persistLoopToClip(); applyLoopToTransport();
+        if(dragLoopEdge){ dragLoopEdge=0; setCursor(Qt::ArrowCursor); persistLoopToClip(); applyLoopToTransport(); moveHeadToLoopStart();
             if(loopOn) novaClipEdited();   // cambió la unidad del bucle: re-aplana para repetir el nuevo tramo
-            novaStatus(QString("Tramo: [%1 \u2013 %2] pulsos \u00B7 bot\u00F3n \u201cLoop\u201d lo reproduce en bucle \u00B7 \u201cRecortar al tramo\u201d deja solo eso").arg(loopA,0,'f',2).arg(loopB,0,'f',2));
+            novaStatus(QString("Tramo: [%1 \u2013 %2] pulsos \u00B7 la l\u00EDnea de tiempo corre solo aqu\u00ED").arg(loopA,0,'f',2).arg(loopB,0,'f',2));
             update(); return; }  // soltar asa
         if(loopDrag){ loopDrag=false;
             if(loopB<=loopA+1e-6){ loopA=0; loopB=m_clipLen; }   // click sin arrastre: restaura las dos asas en los extremos
-            persistLoopToClip(); applyLoopToTransport();
-            novaStatus(QString("Tramo: [%1 \u2013 %2] pulsos \u00B7 \u201cLoop\u201d lo reproduce \u00B7 \u201cRecortar al tramo\u201d lo deja fijo").arg(loopA,0,'f',2).arg(loopB,0,'f',2));
+            persistLoopToClip(); applyLoopToTransport(); moveHeadToLoopStart();
+            novaStatus(QString("Tramo: [%1 \u2013 %2] pulsos \u00B7 la l\u00EDnea de tiempo corre solo aqu\u00ED").arg(loopA,0,'f',2).arg(loopB,0,'f',2));
             update(); return; }
         if(boxing){ QRect br=QRect(bx0,bx1).normalized();              // selecciona lo que toca el marco
             for(N&n:notes){ int x=keyW+int(n.start*pxPerBeat),w=int(n.len*pxPerBeat),y=pitchY(n.pitch);

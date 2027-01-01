@@ -56,7 +56,7 @@ static QString novaBackendLabel(void){
     return QString::fromUtf8(nova_audio_backend());
 }
 
-static const char *NOVADAW_VERSION = "5.59";  // NovaDAW3, continua de la perdida v0.67
+static const char *NOVADAW_VERSION = "5.60";  // NovaDAW3, continua de la perdida v0.67
 NovaEngine *g_engine = nullptr;               // motor de audio en C (global, lo usa views.h)
 bool g_streamingOn = false;                   // streaming de clips desde disco: OFF por defecto
                                               // (el streaming daba reproducción MUDA; RAM suena bien).
@@ -2756,11 +2756,17 @@ public:
             // Al meter un INSTRUMENTO, la pista toma el nombre del instrumento (como Ableton),
             // salvo que el usuario ya le haya puesto un nombre propio.
             if(isInst && !toGroup){
+                // La pista pasa a ser de INSTRUMENTO (así graba MIDI, no audio) y toma su color.
+                if(proj.tracks[ti].kind!=TrackKind::Instrument){
+                    proj.tracks[ti].kind=TrackKind::Instrument;
+                    proj.tracks[ti].edge=QColor(0x6f,0xb0,0x6f);   // verde = instrumento
+                }
                 QString cur=proj.tracks[ti].name.trimmed(), low=cur.toLower();
                 bool defName = cur.isEmpty() || low.startsWith("instrumento") || low.startsWith("audio")
                             || low.startsWith("pista") || low.startsWith("midi") || low.startsWith("track")
                             || low.startsWith("inst ");
-                if(defName){ proj.tracks[ti].name = shown; if(g_arranger) g_arranger->update(); }
+                if(defName){ proj.tracks[ti].name = shown; }
+                if(g_arranger) g_arranger->update();
             }
             if(DevicesView::instance) DevicesView::instance->showTrack(ti);
             needEngineRebuild=true;
@@ -3481,7 +3487,7 @@ extern "C" int nova_sampler_load(const char* dir);
 int main(int argc, char **argv) {
     QApplication app(argc, argv);
     nova_vst3_logline("=========================================");
-    nova_vst3_logline("NovaDAW3 ARRANCADO  v" "5.59");
+    nova_vst3_logline("NovaDAW3 ARRANCADO  v" "5.60");
     if (qEnvironmentVariableIsSet("NOVA_LIGHT")) novaLight()=true;
     // Cargar el banco de muestras del bajo realista (junto al .exe: samples/bass).
     { QString sd=QCoreApplication::applicationDirPath()+"/samples/bass";
