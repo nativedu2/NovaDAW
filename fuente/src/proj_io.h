@@ -36,7 +36,8 @@ inline bool save(const Project&P, const QString&path){
         o<<"TRACK\t"<<t.name<<"\t"<<col(t.edge)<<"\t"<<(t.isGroup?1:0)<<"\t"<<t.childCount
          <<"\t"<<(t.hasTakes?1:0)<<"\t"<<(t.autoShown?1:0)<<"\t"<<t.autoParam
          <<"\t"<<t.indent<<"\t"<<t.inputSrc<<"\t"<<t.monitor<<"\t"<<t.sendA<<"\t"<<t.sendB<<"\t"<<(t.sendPre?1:0)<<"\t"<<t.outTarget
-         <<"\t"<<t.sendC<<"\t"<<t.sendD<<"\t"<<t.tapPoint<<"\t"<<(t.rackOn?1:0)<<"\n";   // campos nuevos al final (compatibilidad)
+         <<"\t"<<t.sendC<<"\t"<<t.sendD<<"\t"<<t.tapPoint<<"\t"<<(t.rackOn?1:0)
+         <<"\t"<<(int)t.kind<<"\t"<<t.busSrcTrackMi<<"\t"<<t.busSrcIdx<<"\t"<<t.rowH<<"\n";   // tipo, ruteo de bus y altura (compat)
         if(!t.sound.isEmpty()) o<<"SND\t"<<t.sound<<"\t"<<t.iTono<<"\t"<<t.iAtaque<<"\t"<<t.iLiberacion<<"\t"<<t.iPegada<<"\t"<<t.iDrive<<"\t"<<t.iNivel<<"\n";
         for(const Device&d:t.devices){   // plugins/efectos de la pista
             o<<"DEV\t"<<d.name<<"\t"<<(d.pluginClap?1:0)<<"\t"<<d.pluginPath<<"\t"<<d.sidechainSrc<<"\t"<<d.chain<<"\n";   // chain al final (compat)
@@ -173,6 +174,10 @@ inline bool load(Project&P, const QString&path){
             if(p.size()>16) cur.sendD=p.value(16).toDouble();
             if(p.size()>17) cur.tapPoint=p.value(17).toInt();
             if(p.size()>18) cur.rackOn=(p.value(18).toInt()!=0);
+            if(p.size()>19) cur.kind=(TrackKind)p.value(19).toInt();   // tipo de pista (audio/instrumento/retorno)
+            if(p.size()>20) cur.busSrcTrackMi=p.value(20).toInt();     // ruteo: recibe bus de un instrumento
+            if(p.size()>21) cur.busSrcIdx=p.value(21).toInt();
+            if(p.size()>22) cur.rowH=p.value(22).toInt();              // altura de la pista en el arreglo
             if(cur.name.isEmpty()) cur.name="Pista"; }
         else if(u.startsWith("DEV")){ if(!inT){cur=Track();inT=true;} auto p=fields(line);
             Device d; d.name=p.value(1); d.pluginClap=p.value(2).toInt(); d.pluginPath=p.value(3);

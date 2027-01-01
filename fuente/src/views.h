@@ -1430,13 +1430,21 @@ public:
             int nFixed=in->count(); QVector<int> srcModel;   // modelIdx por cada item añadido
             if(modelIdx>=0){ for(const auto& pr: novaInputTrackSources(modelIdx)){
                 in->addItem(QString("De %1").arg(pr.first)); srcModel.append(pr.second); } }
+            int nTrackEnd=in->count();
+            // SALIDAS de instrumentos MULTISALIDA (Maschine/Kontakt): rutear un bus concreto a esta pista
+            QVector<QPair<int,int>> busSrc;   // (modelIdx del instrumento, nº de bus)
+            if(g_proj){ const Project* PP=(const Project*)g_proj; for(int i2=0;i2<PP->tracks.size();++i2){ if(i2==modelIdx) continue;
+                int nb=novaTrackOutBusCount(i2); if(nb<=1) continue;
+                for(int b=0;b<nb;b++){ in->addItem(QString("De %1 \u00B7 salida %2").arg(PP->tracks[i2].name).arg(b+1)); busSrc.append({i2,b}); } } }
             // seleccionar el item que refleje la fuente actual
             if(!inFrom.isEmpty()){ int ix=in->findText(QString("De %1").arg(inFrom.section(',',0,0).trimmed()));
                 if(ix>=0) in->setCurrentIndex(ix); else in->setCurrentIndex(qBound(0,defaultIn,nFixed-1)); }
             else in->setCurrentIndex(qBound(0,defaultIn,nFixed-1));
             v->addWidget(in);
-            QObject::connect(in,QOverload<int>::of(&QComboBox::currentIndexChanged),[name,nFixed,srcModel,modelIdx](int idx){
-                if(idx>=nFixed && modelIdx>=0){ int si=idx-nFixed; if(si>=0&&si<srcModel.size()) novaSetTrackInputFrom(modelIdx, srcModel[si]); }
+            QObject::connect(in,QOverload<int>::of(&QComboBox::currentIndexChanged),[name,nFixed,nTrackEnd,srcModel,busSrc,modelIdx](int idx){
+                if(modelIdx<0){ novaStatus(name+" \u2190 entrada"); return; }
+                if(idx>=nTrackEnd){ int bi=idx-nTrackEnd; if(bi>=0&&bi<busSrc.size()) novaSetTrackBusSource(modelIdx, busSrc[bi].first, busSrc[bi].second); }
+                else if(idx>=nFixed){ int si=idx-nFixed; if(si>=0&&si<srcModel.size()) novaSetTrackInputFrom(modelIdx, srcModel[si]); }
                 else novaStatus(name+" \u2190 entrada"); });
             // "de dónde viene el sonido": si otra(s) pista(s) rutean hacia ésta, mostrarlo.
             if(!inFrom.isEmpty()){ QLabel* src=new QLabel(QString("\u2190 de %1").arg(inFrom));

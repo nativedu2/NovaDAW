@@ -5,6 +5,17 @@ Historial de cambios del proyecto. La descarga está siempre en
 
 ---
 
+## v5.62 — Ruteo de salidas en el mezclador + persistencia de tipo de pista y ruteo
+
+- **Ruteo en el mezclador**: en la ENTRADA de cada pista de audio, el desplegable incluye ahora
+  "De <instrumento> · salida N" para traer una salida concreta de cualquier instrumento multisalida
+  (cualquier fabricante, detección por el estándar VST3). Así enrutas la salida a la pista y la grabas.
+- **Persistencia**: el proyecto ahora guarda y restaura el **tipo de pista** (audio/instrumento/retorno),
+  el **ruteo de bus** (qué salida de qué instrumento recibe cada pista) y la **altura** de pista. Antes
+  no se guardaban y se perdían al reabrir.
+
+---
+
 ## v5.61 — Se guarda el ESTADO del plugin (el instrumento cargado) con el proyecto
 
 Antes, al reabrir, el proyecto recordaba que había Kontakt/Maschine pero NO lo que tenían cargado
