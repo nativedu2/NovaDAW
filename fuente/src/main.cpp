@@ -56,7 +56,7 @@ static QString novaBackendLabel(void){
     return QString::fromUtf8(nova_audio_backend());
 }
 
-static const char *NOVADAW_VERSION = "5.63";  // NovaDAW3, continua de la perdida v0.67
+static const char *NOVADAW_VERSION = "5.64";  // NovaDAW3, continua de la perdida v0.67
 NovaEngine *g_engine = nullptr;               // motor de audio en C (global, lo usa views.h)
 bool g_streamingOn = false;                   // streaming de clips desde disco: OFF por defecto
                                               // (el streaming daba reproducción MUDA; RAM suena bien).
@@ -1251,6 +1251,21 @@ public:
                         armedAudio.push_back(i);
                 if(armedAudio.size()>=2 && g_engine){
                     m_multiRecTracks=armedAudio;
+                    // AUTO-RUTEO: si las pistas armadas no tienen ruteo propio y hay un instrumento
+                    // MULTISALIDA, asigna a cada pista una salida sucesiva de ese instrumento, para que
+                    // cada una grabe SOLO el sonido de SU salida (Maschine salida 1 -> pista 1, etc.).
+                    {
+                        int instMi=-1, nb=0;
+                        for(int i=0;i<proj.tracks.size();++i){ int c=novaTrackOutBusCount(i); if(c>1){ instMi=i; nb=c; break; } }
+                        bool anyRouted=false; for(int mi:armedAudio) if(proj.tracks[mi].busSrcTrackMi>=0) anyRouted=true;
+                        if(instMi>=0 && !anyRouted){
+                            int b=0; for(int mi:armedAudio){ if(b>=nb) break;
+                                proj.tracks[mi].busSrcTrackMi=instMi; proj.tracks[mi].busSrcIdx=b;
+                                proj.tracks[mi].inputSrc=QString("%1 · salida %2").arg(proj.tracks[instMi].name).arg(b+1); b++; }
+                            needEngineRebuild=true; rebuildEngineFromProject();   // aplica el ruteo antes de grabar
+                            statusBar()->showMessage(QString("Auto-ruteo: cada pista armada recibe una salida de «%1»").arg(proj.tracks[instMi].name),3000);
+                        }
+                    }
                     bool loopActive = m_arr && m_arr->getLoopOn() && m_arr->getLoopB()>m_arr->getLoopA();
                     if(!loopActive && m_arr) nova_set_pos_beat(g_engine, m_arr->playhead());
                     m_tr->startPlay();
@@ -3512,7 +3527,7 @@ extern "C" int nova_sampler_load(const char* dir);
 int main(int argc, char **argv) {
     QApplication app(argc, argv);
     nova_vst3_logline("=========================================");
-    nova_vst3_logline("NovaDAW3 ARRANCADO  v" "5.63");
+    nova_vst3_logline("NovaDAW3 ARRANCADO  v" "5.64");
     if (qEnvironmentVariableIsSet("NOVA_LIGHT")) novaLight()=true;
     // Cargar el banco de muestras del bajo realista (junto al .exe: samples/bass).
     { QString sd=QCoreApplication::applicationDirPath()+"/samples/bass";

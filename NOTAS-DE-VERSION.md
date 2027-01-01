@@ -5,6 +5,17 @@ Historial de cambios del proyecto. La descarga está siempre en
 
 ---
 
+## v5.64 — Grabar cada salida en su pista: cada pista solo graba el sonido de SU salida
+
+La grabación multipista ya aislaba cada pista (graba su propia salida procesada), pero ahora además:
+- **Auto-ruteo**: al armar varias pistas de audio y pulsar Grabar, si no las has ruteado y hay un
+  instrumento MULTISALIDA, cada pista armada se asigna a una **salida sucesiva** del instrumento
+  (salida 1 → pista 1, salida 2 → pista 2, …). Así cada pista graba **solo el sonido de su salida**
+  (p. ej. cada salida de Maschine en su pista), sin mezclarse.
+- Si ya habías ruteado las pistas a mano, se respeta tu ruteo.
+
+---
+
 ## v5.63 — Indicador de qué salida del plugin está sonando (para identificarla al rutear)
 
 Al listar las salidas de un instrumento para rutearlas, cada salida muestra ahora su **actividad**
