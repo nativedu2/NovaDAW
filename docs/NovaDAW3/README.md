@@ -62,7 +62,7 @@ Instala el programa, los 10 plugins (en el sistema, para todos los DAW), accesos
 desinstalador.
 
 **Opción B — Portátil.** Descarga
-[`NovaDAW3-v4.82.zip`](../../descargas/NovaDAW3/NovaDAW3-v4.82.zip), descomprime y ejecuta
+[`NovaDAW3-v4.91.zip`](../../descargas/NovaDAW3/NovaDAW3-v4.91.zip), descomprime y ejecuta
 `NovaDAW3.exe` (deja los `.dll`, `platforms\` y `VST3\` al lado).
 
 > También: [solo los plugins VST3](../../descargas/NovaDAW3/NovaDAW3-Plugins-VST3.zip) ·
