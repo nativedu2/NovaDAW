@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>NovaDAW3 — DAW libre y gratuita para Windows</title>
-<meta name="description" content="NovaDAW3: estación de audio digital completa en Qt con 10 plugins VST3 propios e IA opcional (separación de stems y audio→MIDI). Libre y gratuita para Windows. Grabación multipista, comping, warp, mezclador.">
+<meta name="description" content="NovaDAW3: estación de audio digital completa en Qt con 33 plugins VST3 propios e IA opcional (separación de stems y audio→MIDI). Libre y gratuita para Windows. Grabación multipista, comping, warp, mezclador.">
 <style>
   :root{
     --bg:#0e0e10; --bg2:#141417; --card:#17171b; --line:#2a2a30;
@@ -78,9 +78,9 @@
   <div class="wrap">
     <div class="logo"><span class="dot"></span> NOVADAW&nbsp;3</div>
     <h1>Haz música sin límites.<br><span class="fx">NovaDAW3.</span></h1>
-    <p class="sub">La versión más estable de NovaDAW hasta ahora. Una estación de audio digital completa en Qt, con <b>10 plugins VST3 propios</b> e <b>IA opcional</b>. Libre, gratuita y en español.</p>
+    <p class="sub">La versión más estable de NovaDAW hasta ahora. Una estación de audio digital completa en Qt, con <b>33 plugins VST3 propios</b> e <b>IA opcional</b>. Libre, gratuita y en español.</p>
     <div class="badges">
-      <span class="badge" style="border-color:var(--gold2);color:var(--gold2)">NovaDAW3 v5.64</span>
+      <span class="badge" style="border-color:var(--gold2);color:var(--gold2)">NovaDAW3 v5.65</span>
       <span class="badge">la build más estable</span>
       <span class="badge">Windows x64</span>
       <span class="badge">VST3 · CLAP</span>
@@ -107,7 +107,7 @@
       <div class="feat"><div class="ic">🧲</div><h3>Warp y cuantización</h3><p>Estira el audio y alinea los golpes a los pulsos de la canción con warp de alta calidad.</p></div>
       <div class="feat"><div class="ic">🎛️</div><h3>Mezclador completo</h3><p>Volumen, panorama, envíos pre/post, grupos, retornos, sidechain y automatización.</p></div>
       <div class="feat"><div class="ic">🎹</div><h3>Editores pro</h3><p>Piano roll de MIDI (con MPE) y editor de audio con ganancia, fundidos, warp y transitorios.</p></div>
-      <div class="feat"><div class="ic">🧩</div><h3>10 plugins VST3 propios</h3><p>Compresor, EQ, reverb, delay, saturación, gate, limitador, de-esser, chorus y flanger. Más tus propios VST3 / CLAP.</p></div>
+      <div class="feat"><div class="ic">🧩</div><h3>33 plugins VST3 propios</h3><p>Compresores, ecualizadores, reverbs, ecos, saturación, modulación y canales listos para voz y guitarra. Más tus propios VST3 / CLAP.</p></div>
       <div class="feat"><div class="ic">🤖</div><h3>IA opcional</h3><p>Separación de stems (Demucs) y transcripción de audio a MIDI (basic-pitch), con GPU NVIDIA si la tienes.</p></div>
       <div class="feat"><div class="ic">🥁</div><h3>Grooves por estilo</h3><p>Groove Pool ampliado: hip-hop, house, funk, jazz, latino, D&B y presets MPC.</p></div>
       <div class="feat"><div class="ic">🔌</div><h3>ASIO / WASAPI</h3><p>Mínima latencia con ASIO (p. ej. Focusrite / ASIO4ALL); también funciona con WASAPI.</p></div>
@@ -117,12 +117,13 @@
 
 <section>
   <div class="wrap">
-    <h2>10 plugins VST3 propios</h2>
+    <h2>33 plugins VST3 propios</h2>
     <p class="lead">Incluidos dentro de NovaDAW3 y, si los instalas, disponibles en cualquier otro DAW (Bitwig, Reaper…). Diseños 100 % propios, no copias de productos comerciales.</p>
     <div class="grid">
-      <div class="feat"><h3>Dinámica</h3><p>NovaComp · NovaLimiter · NovaGate · NovaDeEsser</p></div>
-      <div class="feat"><h3>EQ y espacio</h3><p>NovaEQ (3 bandas) · NovaVerb (reverb) · NovaDelay (ping-pong)</p></div>
-      <div class="feat"><h3>Carácter y modulación</h3><p>NovaDrive (saturación) · NovaChorus · NovaFlanger</p></div>
+      <div class="feat"><h3>Dinámica</h3><p>NovaComp · NovaGlue · NovaOpto · NovaFET · NovaVC160 · NovaLimiter · NovaGate · NovaDeEsser · NovaTransient · NovaSidechain</p></div>
+      <div class="feat"><h3>EQ y espacio</h3><p>NovaEQ · NovaEQGrafico · NovaPultec · NovaVerb · NovaRaum · NovaDelay · NovaReplika</p></div>
+      <div class="feat"><h3>Carácter y modulación</h3><p>NovaDrive · NovaDirt · NovaBite · NovaChorus · NovaChoral · NovaFlanger · NovaPhasis</p></div>
+      <div class="feat"><h3>Voz, guitarra y tono</h3><p>NovaVozLead · NovaVozCoros · NovaMiVoz · NovaTune · NovaAcustica · NovaElectrica · NovaEspanola · NovaMiGuitarra · NovaTonalidad</p></div>
     </div>
   </div>
 </section>
@@ -151,7 +152,7 @@
       <ul>
         <li><b>Streaming de audio desde disco:</b> los clips grandes se leen del disco por bloques mientras suenan (hilo lector + búfer por clip) en vez de cargar todo en RAM. Mucha menos memoria en proyectos grandes, con audio idéntico (float32, sin pérdida) y vuelta automática a RAM si el disco no llega.</li>
         <li><b>Apertura instantánea:</b> la onda se guarda en el propio <code>.ndaw</code>, así que abrir un proyecto grande ya no recalcula los picos de cada WAV.</li>
-        <li><b>Cada plugin con su pantalla:</b> los 10 plugins VST3 tienen interfaz propia y distinta, con mandos mapeados a sus parámetros (doble clic sobre el plugin en Dispositivos).</li>
+        <li><b>Cada plugin con su pantalla:</b> los plugins VST3 tienen interfaz propia y distinta, con mandos mapeados a sus parámetros (doble clic sobre el plugin en Dispositivos).</li>
         <li><b>Base de v4.82:</b> 10 plugins VST3 propios, comping → clip, grooves por estilo, protección de denormales y de-esser reescrito.</li>
       </ul>
       <p style="margin:14px 0 0"><a href="NOTAS-DE-VERSION.md">Ver todo el historial de cambios →</a></p>
@@ -165,7 +166,7 @@
     <p class="lead">Todo abierto: documentación, código fuente del programa y de los plugins.</p>
     <div class="docs">
       <a class="doc" href="docs/NovaDAW3/"><b>📖 Documentación de NovaDAW3</b><span>Qué es, plugins, instalación e IA.</span></a>
-      <a class="doc" href="fuente/"><b>💻 Código fuente</b><span>Programa + 10 plugins + scripts de build.</span></a>
+      <a class="doc" href="fuente/"><b>💻 Código fuente</b><span>Programa + 33 plugins + scripts de build.</span></a>
       <a class="doc" href="IA/"><b>🤖 Instalador de IA</b><span>Separación de stems y audio→MIDI.</span></a>
       <a class="doc" href="NOTAS-DE-VERSION.md"><b>📝 Notas de versión</b><span>Todo el control de cambios.</span></a>
       <a class="doc" href="PRIVACIDAD.md"><b>🔒 Privacidad</b><span>Qué datos trata (y cuáles no).</span></a>
@@ -179,7 +180,7 @@
     <h2>🌍 Un proyecto de software libre</h2>
     <p class="lead">NovaDAW3 no es solo gratis: es <b>software libre</b> (GPL-2.0). Puedes usarlo, estudiar su código, modificarlo y compartirlo. La idea es sencilla — <b>producir música no debería depender de licencias caras</b>.</p>
     <div class="grid">
-      <div class="feat"><div class="ic">📂</div><h3>Abierto de verdad</h3><p>Sin versión «pro» de pago ni funciones recortadas: el código del programa y de los 10 plugins está publicado entero.</p></div>
+      <div class="feat"><div class="ic">📂</div><h3>Abierto de verdad</h3><p>Sin versión «pro» de pago ni funciones recortadas: el código del programa y de los 33 plugins está publicado entero.</p></div>
       <div class="feat"><div class="ic">🔍</div><h3>Auditable</h3><p>Al estar el código a la vista, cualquiera puede revisar qué hace con tus datos y tu equipo (y qué no).</p></div>
       <div class="feat"><div class="ic">♾️</div><h3>Copyleft</h3><p>La GPL hace que todo lo que se construya a partir de NovaDAW3 siga siendo libre: lo que es de todos, sigue siendo de todos.</p></div>
       <div class="feat"><div class="ic">🤝</div><h3>Hombros de gigantes</h3><p>Hecho con otro software libre (Qt, Rubber Band, CLAP…), cada pieza acreditada en <a href="THIRD-PARTY.md">THIRD-PARTY.md</a>.</p></div>

@@ -10,7 +10,7 @@ VST3_INC="third_party/vst3-sdk"
 RB_INC="third_party/rubberband"
 
 # nucleo de audio en C
-for f in nova_core nova_synth nova_fx nova_audio_win nova_midi_win; do
+for f in nova_core nova_sampler nova_synth nova_fx nova_audio_win nova_midi_win; do
   $CC -std=c11 -O2 -w -c src/$f.c -o $f.o
 done
 # host CLAP
@@ -43,7 +43,7 @@ $CXX -std=c++17 -O2 -w -DUNICODE -D_UNICODE -I"$CLAP_INC" -I"$VST3_INC" \
 # (el compilador MinGW es GCC 13; sin esto, en Windows da "No se encuentra el
 #  punto de entrada ... ios_base_library_init"). Qt sigue usando sus DLLs.
 $CXX -static -static-libgcc -static-libstdc++ \
-  main.o nova_core.o nova_synth.o nova_fx.o nova_audio_win.o nova_midi_win.o nova_clap.o \
+  main.o nova_core.o nova_sampler.o nova_synth.o nova_fx.o nova_audio_win.o nova_midi_win.o nova_clap.o \
   nova_vst3.o nova_vst3_iids.o vst3_funknown.o vst3_coreiids.o nova_warp.o rbsingle.o nova_asio.o \
   $( [ -f qrc_res.o ] && echo qrc_res.o ) $( [ -f app_res.o ] && echo app_res.o ) \
   -L"$QTB/lib" -lQt5Widgets -lQt5Gui -lQt5Core -lwinmm -lole32 -loleaut32 -ladvapi32 -lgdi32 -luser32 -mwindows -o NovaDAW3.exe

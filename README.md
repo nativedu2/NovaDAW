@@ -1,11 +1,11 @@
-<p align="center"><img src="img/portada.jpg" width="100%" alt="NovaDAW: graba, edita y mezcla tu música, con 10 plugins propios"></p>
+<p align="center"><img src="img/portada.jpg" width="100%" alt="NovaDAW: graba, edita y mezcla tu música, con 33 plugins propios"></p>
 
 <h1 align="center">NovaDAW3</h1>
 
 <p align="center">Estudio de grabación completo para Windows: graba, edita, mezcla y usa tus plugins VST3 y CLAP. Gratis, de código abierto y en español e inglés.</p>
 
 <p align="center">
-  <a href="https://github.com/nativedu2/NovaDAW/raw/main/descargas/NovaDAW3/NovaDAW3-Instalador-Completo-con-Fuentes.exe"><img src="https://img.shields.io/badge/Descargar_para_Windows-5.64-d9a900?style=for-the-badge" alt="Descargar para Windows"></a>
+  <a href="https://github.com/nativedu2/NovaDAW/raw/main/descargas/NovaDAW3/NovaDAW3-Instalador-Completo-con-Fuentes.exe"><img src="https://img.shields.io/badge/Descargar_para_Windows-5.65-d9a900?style=for-the-badge" alt="Descargar para Windows"></a>
 </p>
 
 <p align="center"><a href="docs/NovaDAW3/MANUAL.md">Manual ilustrado</a> · <a href="https://nativedu2.github.io/NovaDAW/">Página web</a> · <a href="https://nativedu2.github.io/NovaDAW/tutorial.html">Tutorial</a> · <a href="NOTAS-DE-VERSION.md">Notas de versión</a> · <a href="fuente/">Código fuente</a></p>
@@ -31,30 +31,28 @@
 - **Conectar tu interfaz** por ASIO o WASAPI con baja latencia.
 - **Separar una canción en pistas** o pasar audio a MIDI con la IA opcional (Demucs y basic-pitch).
 
-## Los 10 plugins incluidos
+## Los 33 plugins incluidos
 
-| Plugin | Categoría | Parámetros principales |
-|---|---|---|
-| **NovaComp** | Dinámica | Umbral, Ratio, Ataque, Release, Makeup, Mezcla |
-| **NovaLimiter** | Dinámica | Ganancia, Techo, Release (con look-ahead) |
-| **NovaGate** | Dinámica | Umbral, Ataque, Hold, Release, Rango |
-| **NovaDeEsser** | Dinámica | Frecuencia, Umbral, Reducción |
-| **NovaEQ** | EQ | 3 bandas: graves/medios (con Q)/agudos + salida |
-| **NovaVerb** | Reverb | Tamaño, Amortiguación, Anchura, Mezcla |
-| **NovaDelay** | Delay | Tiempo, Realimentación, Tono, Ping-Pong, Mezcla |
-| **NovaDrive** | Distorsión | Drive, Tono, Mezcla, Salida |
-| **NovaChorus** | Modulación | Velocidad, Profundidad, Mezcla |
-| **NovaFlanger** | Modulación | Velocidad, Profundidad, Realimentación, Mezcla |
+| Para qué | Plugins |
+|---|---|
+| **Compresión y dinámica** | NovaComp, NovaGlue (mezcla general), NovaOpto (suave), NovaFET (rápido), NovaVC160 (batería), NovaLimiter, NovaGate, NovaDeEsser, NovaTransient (ataque y cuerpo), NovaSidechain (bombeo) |
+| **Ecualización** | NovaEQ (3 bandas), NovaEQGrafico (6 bandas con gráfica), NovaPultec (graves y agudos clásicos) |
+| **Reverb y eco** | NovaVerb, NovaRaum (tres espacios distintos), NovaDelay, NovaReplika (eco moderno, antiguo o difuso) |
+| **Saturación** | NovaDrive, NovaDirt (válvula, fuzz, diodo y cinta), NovaBite (sonido digital sucio) |
+| **Modulación** | NovaChorus, NovaChoral, NovaFlanger, NovaPhasis |
+| **Voz** | NovaVozLead (voz principal), NovaVozCoros, NovaMiVoz (voces oscuras), NovaTune (afinación en directo) |
+| **Guitarra** | NovaAcustica, NovaElectrica (con ampli y pantalla), NovaEspanola, NovaMiGuitarra (guitarras oscuras) |
+| **Análisis** | NovaTonalidad (te dice en qué tono está una canción) |
 
-Son diseños propios de NovaDAW. Una vez instalados, funcionan también en otros programas compatibles con VST3.
+Una vez instalados, funcionan también en otros programas compatibles con VST3.
 
 ## Descargas
 
 | Archivo | Para qué |
 |---|---|
-| [Instalador completo](https://github.com/nativedu2/NovaDAW/raw/main/descargas/NovaDAW3/NovaDAW3-Instalador-Completo-con-Fuentes.exe) | **Recomendado.** Versión 5.64, con los 10 plugins y el código fuente (30 MB). |
+| [Instalador completo](https://github.com/nativedu2/NovaDAW/raw/main/descargas/NovaDAW3/NovaDAW3-Instalador-Completo-con-Fuentes.exe) | **Recomendado.** Versión 5.65, con los 33 plugins y el código fuente (30 MB). |
 | [Versión portátil](https://github.com/nativedu2/NovaDAW/raw/main/descargas/NovaDAW3/NovaDAW3-v4.91.zip) | Versión 4.91, sin instalar: descomprime y abre `NovaDAW3.exe` (18 MB). |
-| [Instalador de los plugins](https://github.com/nativedu2/NovaDAW/raw/main/descargas/NovaDAW3/NovaDAW3-Plugins-Instalador.zip) | Solo los 10 plugins VST3, para usarlos en otro programa. |
+| [Instalador de los plugins](https://github.com/nativedu2/NovaDAW/raw/main/descargas/NovaDAW3/NovaDAW3-Plugins-Instalador.zip) | Diez de los plugins VST3 (los básicos), para usarlos en otro programa. |
 | [Plugins sin instalador](https://github.com/nativedu2/NovaDAW/raw/main/descargas/NovaDAW3/NovaDAW3-Plugins-VST3.zip) | Los mismos plugins, para copiarlos a mano. |
 | [IA opcional](https://github.com/nativedu2/NovaDAW/raw/main/descargas/NovaDAW3/NovaDAW3-IA.zip) | Separación de pistas y audio a MIDI. El código está en [`IA/`](IA). |
 
@@ -64,7 +62,7 @@ Necesitas Windows de 64 bits. Si Windows SmartScreen avisa la primera vez, pulsa
 
 El historial completo está en las [notas de versión](NOTAS-DE-VERSION.md). Lo más reciente:
 
-- **5.65 (solo en el código fuente):** las pistas que reciben el sonido de otra ya suenan, y el cabezal no sale del bucle.
+- **5.65:** las pistas que reciben el sonido de otra ya suenan, y el cabezal no sale del bucle.
 - **5.64:** al grabar un instrumento con varias salidas, cada pista graba solo la suya.
 - **5.63:** un indicador muestra qué salida del plugin está sonando.
 - **5.61:** el proyecto guarda el estado de cada plugin.
@@ -76,7 +74,7 @@ El código completo está en [`fuente/`](fuente). Necesitas `mingw-w64`, Qt 5.15
 
 ```bash
 bash fuente/build_cross.sh     # NovaDAW3.exe (Windows)
-bash fuente/build_plugins.sh   # los 10 plugins VST3 (+ instalador si hay NSIS)
+bash fuente/build_plugins.sh   # los 10 plugins VST3 básicos (+ instalador si hay NSIS)
 ```
 
 Detalles en [`fuente/COMO_COMPILAR.txt`](fuente/COMO_COMPILAR.txt) y en la
@@ -97,7 +95,7 @@ las herramientas son libres, el talento deja de estar limitado por el bolsillo.
 Por eso NovaDAW3:
 
 - **Es abierto de verdad.** No hay versión «pro» de pago ni funciones recortadas: todo el
-  código del programa y de los 10 plugins está publicado en este repositorio.
+  código del programa y de los 33 plugins está publicado en este repositorio.
 - **Se puede auditar.** Al estar el código a la vista, cualquiera puede revisar qué hace
   (y qué *no* hace) con sus datos y su equipo.
 - **Es copyleft.** La GPL hace que todo lo que se construya a partir de NovaDAW3 siga siendo
